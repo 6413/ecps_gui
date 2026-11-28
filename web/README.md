@@ -32,6 +32,17 @@ On Windows cmd use `set NAME=value` first, in PowerShell `$env:NAME = 'value'`.
 | `WEB_PORT` | `8080` | port the page listens on |
 | `WEB_PASSWORD` | empty | password for the page, empty means no password |
 
+## On the Oracle server
+
+Next to an ecps server set up with `nix/oracle-cloud-init.sh` (a new one does this itself), once:
+
+```bash
+curl -sL https://raw.githubusercontent.com/6413/ecps_gui/master/nix/oracle-web-setup.sh | sudo bash
+```
+
+It prints the page's https address (your-ip.sslip.io, or `DOMAIN=...` for your own) and its password. Open TCP 80 and
+443 in the VCN security list. Later `sudo ecps-update` brings the server and the page to the newest commit.
+
 ## HTTPS for phones
 
 Browsers only allow video decoding on HTTPS pages or `localhost`. A free tunnel

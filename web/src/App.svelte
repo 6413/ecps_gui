@@ -35,6 +35,15 @@
     catch {}
   }
 
+  function loadText(key) {
+    try {
+      return localStorage.getItem(key) ?? ''
+    }
+    catch {
+      return ''
+    }
+  }
+
   let status = $state('connecting')
   let password = $state('')
   let needsPassword = $state(false)
@@ -84,6 +93,24 @@
   let streamers = $state([])
   let watched = $state(null)
   let passwordNote = $state('')
+  // the name this session has on the server, and the one typed in (kept in this browser, sent on every connect)
+  let myName = $state('')
+  let nameInput = $state(loadText('ecps.name'))
+  let nameNote = $state('')
+  // the host's channel: its new name
+  let channelNameInput = $state('')
+  // the channel's chat, by id. Only once the server answered (an older one has no chat)
+  let chatReady = $state(false)
+  let chatMessages = $state([])
+  let chatInput = $state('')
+  let chatList = $state()
+  let chatEditing = $state(null)
+  let chatReply = $state(null)
+  // drawing on the stream: the server answered the Hello, the pen is on, its colour
+  let drawReady = $state(false)
+  let penOn = $state(false)
+  let penColor = $state(0)
+  let overlay = $state()
   let reconnectTimer = null
   let retryMs = 500
   let destroyed = false
@@ -177,6 +204,9 @@
         retryMs = 500
         sessionId = message.sessionId
         recorderAvailable = !!message.recorder
+        if (nameInput.trim()) {
+          send({ t: 'name', name: nameInput.trim() })
+        }
         if (pendingStream) {
           send({ t: 'share' })
         }
@@ -203,6 +233,7 @@
         current = { channel: message.channel, role: 'viewer' }
         streamers = []
         watched = null
+        resetChannelExtras()
         // the host's screen first (all an older server sends). A newer one says right after who shares, and the
         // screen is picked again from that
         {
@@ -217,6 +248,7 @@
         current = { channel: message.channel, role: 'host' }
         streamers = []
         watched = null
+        resetChannelExtras()
         startSharing()
         break
       }
@@ -245,6 +277,32 @@
         gatewayStats = message.text
         break
       }
+      case 'name': {
+        myName = message.name
+        nameNote = {
+          ok: '',
+          taken: 'That name is taken',
+          invalid: 'That name can not be used',
+          tooFast: 'Wait a moment before changing the name again'
+        }[message.result] ?? ''
+        break
+      }
+      case 'chatReady': {
+        chatReady = true
+        break
+      }
+      case 'chat': {
+        onChatMessage(message)
+        break
+      }
+      case 'drawReady': {
+        drawReady = true
+        break
+      }
+      case 'draw': {
+        onDrawPiece(message)
+        break
+      }
       case 'channelError': {
         if (message.reason == 'passwordRequired' || message.reason == 'wrongPassword') {
           lockPrompt = {
@@ -263,6 +321,395 @@
         break
       }
     }
+  }
+
+  // ---- name, chat, channel name ----
+
+  function submitName(event) {
+    event.preventDefault()
+    const name = nameInput.trim()
+    saveSetting('ecps.name', name)
+    nameNote = ''
+    send({ t: 'name', name })
+  }
+
+  function renameChannel(event) {
+    event.preventDefault()
+    if (isHost) {
+      send({ t: 'rename', name: channelNameInput.trim() })
+      channelNameInput = ''
+    }
+  }
+
+  function deleteChannel() {
+    if (isHost && confirm('Delete this channel? Everyone in it is sent out of it.')) {
+      send({ t: 'deleteChannel' })
+    }
+  }
+
+  function resetChannelExtras() {
+    chatReady = false
+    chatMessages = []
+    chatInput = ''
+    chatEditing = null
+    chatReply = null
+    drawReady = false
+    penOn = false
+    penLine = null
+    strokes.clear()
+  }
+
+  // a message the client has gets its text replaced, an empty one is a delete. The list stays in id order
+  function onChatMessage(message) {
+    const at = chatMessages.findIndex(m => m.id == message.id)
+    const nearBottom = !chatList || chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight < 40
+    if (!message.text) {
+      if (at >= 0) {
+        chatMessages = chatMessages.filter(m => m.id != message.id)
+      }
+      return
+    }
+    if (at >= 0) {
+      chatMessages[at] = message
+    }
+    else {
+      chatMessages = [...chatMessages, message].sort((a, b) => a.id - b.id)
+    }
+    if (nearBottom) {
+      queueMicrotask(() => requestAnimationFrame(() => {
+        if (chatList) {
+          chatList.scrollTop = chatList.scrollHeight
+        }
+      }))
+    }
+  }
+
+  // "[reply #12 name] quote" on the first line, "[pin #12] quote", "[unpin #12]": the same tags the app writes
+  function chatTag(text) {
+    const line = text.split('\n', 1)[0]
+    let m = /^\[reply #(\d+) ([^\]]*)\] ?(.*)$/.exec(line)
+    if (m && text.includes('\n')) {
+      return { kind: 'reply', id: Number(m[1]), name: m[2], quote: m[3], body: text.slice(line.length + 1) }
+    }
+    m = /^\[pin #(\d+)\] ?(.*)$/.exec(line)
+    if (m) {
+      return { kind: 'pin', id: Number(m[1]), quote: m[2], body: '' }
+    }
+    m = /^\[unpin #(\d+)\]/.exec(line)
+    if (m) {
+      return { kind: 'unpin', id: Number(m[1]), body: '' }
+    }
+    return { kind: 'none', body: text }
+  }
+
+  // the first words of a message, on one line
+  function snippet(text) {
+    const one = text.replace(/\s+/g, ' ').trim()
+    return one.length > 60 ? one.slice(0, 57) + '...' : one
+  }
+
+  // text and links in it, the links open in a new tab
+  function chatParts(text) {
+    const parts = []
+    const re = /\b(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'])/g
+    let last = 0
+    for (let m; (m = re.exec(text));) {
+      if (m.index > last) {
+        parts.push({ text: text.slice(last, m.index) })
+      }
+      parts.push({ text: m[1], url: m[1] })
+      last = m.index + m[1].length
+    }
+    if (last < text.length) {
+      parts.push({ text: text.slice(last) })
+    }
+    return parts
+  }
+
+  function chatTime(seconds) {
+    const d = new Date(seconds * 1000)
+    const today = new Date().toDateString() == d.toDateString()
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return today ? time : `${d.toLocaleDateString()} ${time}`
+  }
+
+  function chatBytes(text) {
+    return new TextEncoder().encode(text).length
+  }
+
+  function submitChat(event) {
+    event?.preventDefault()
+    const text = chatInput.trim()
+    if (!text || !chatReady) {
+      return
+    }
+    if (chatEditing) {
+      // a reply keeps its first line, only what was written under it changes
+      send({ t: 'chatChange', id: chatEditing.id, text: chatEditing.prefix + text })
+      chatEditing = null
+    }
+    else if (chatReply) {
+      send({ t: 'chat', text: `[reply #${chatReply.id} ${chatReply.name}] ${chatReply.quote}\n${text}` })
+      chatReply = null
+    }
+    else {
+      send({ t: 'chat', text })
+    }
+    chatInput = ''
+  }
+
+  function onChatKey(event) {
+    if (event.key == 'Enter' && !event.shiftKey) {
+      submitChat(event)
+    }
+    else if (event.key == 'Escape') {
+      chatEditing = null
+      chatReply = null
+    }
+  }
+
+  function editChat(message) {
+    const tag = chatTag(message.text)
+    const prefix = tag.kind == 'reply' ? message.text.slice(0, message.text.indexOf('\n') + 1) : ''
+    chatReply = null
+    chatEditing = { id: message.id, prefix }
+    chatInput = tag.body
+  }
+
+  function replyChat(message) {
+    chatEditing = null
+    chatReply = { id: message.id, name: message.name, quote: snippet(chatTag(message.text).body) }
+  }
+
+  function deleteChat(message) {
+    if (confirm('Delete this message?')) {
+      send({ t: 'chatChange', id: message.id, text: '' })
+    }
+  }
+
+  // ---- drawing on the stream ----
+  // The lines go to everyone watching that screen and to the one sharing it, and fade a few seconds after they were
+  // drawn, like in the app. Points run 0..1 across the picture
+
+  // RGBA, red in the lowest byte: red, yellow, green, blue, white, black
+  const PEN_COLORS = [0xff4040ff, 0xff30d8ff, 0xff50d040, 0xffff9040, 0xffffffff, 0xff000000]
+  const PEN_WIDTH = 5 // pixels on a screen 1080 high
+  const DRAW_KEEP_MS = 6000
+  const DRAW_FADE_MS = 1500
+  const DRAW_END = 1
+  const DRAW_CLEAR = 2
+  const DRAW_POINTS_MAX = 32
+  // `from:source:stroke` -> { from, source, color, width, parts: [[x, y, ...]], last }
+  const strokes = new Map()
+  let penLine = null
+  let penNextId = 1
+  let drawFrame = 0
+
+  const canDraw = $derived(drawReady && watched != null && watched != sessionId)
+
+  $effect(() => {
+    if (!canDraw) {
+      penOn = false
+    }
+  })
+
+  function cssColor(color, alpha = 1) {
+    const a = ((color >>> 24) & 0xff) / 255 * alpha
+    return `rgba(${color & 0xff}, ${(color >>> 8) & 0xff}, ${(color >>> 16) & 0xff}, ${a})`
+  }
+
+  function addPiece(from, source, stroke, color, width, flags, points) {
+    if (flags & DRAW_CLEAR) {
+      for (const [key, s] of strokes) {
+        if (s.source == source) {
+          strokes.delete(key)
+        }
+      }
+      scheduleDraw()
+      return
+    }
+    if (points.length < 2) {
+      return
+    }
+    const key = `${from}:${source}:${stroke}`
+    const s = strokes.get(key)
+    if (s) {
+      s.parts.push(points)
+      s.last = performance.now()
+    }
+    else {
+      strokes.set(key, { from, source, color, width: Math.min(Math.max(width, 1), 40), parts: [points], last: performance.now() })
+      if (strokes.size > 300) {
+        strokes.delete(strokes.keys().next().value)
+      }
+    }
+    scheduleDraw()
+  }
+
+  function onDrawPiece(piece) {
+    addPiece(piece.from, piece.source, piece.stroke, piece.color, piece.width, piece.flags, piece.points)
+  }
+
+  // the picture's element: its box inside the view, before the zoom
+  function mediaElement() {
+    return useMse ? video : canvas
+  }
+
+  function scheduleDraw() {
+    if (!drawFrame) {
+      drawFrame = requestAnimationFrame(drawStrokes)
+    }
+  }
+
+  function drawStrokes() {
+    drawFrame = 0
+    const media = mediaElement()
+    if (!overlay || !media) {
+      return
+    }
+    const w = media.offsetWidth
+    const h = media.offsetHeight
+    overlay.style.left = `${media.offsetLeft}px`
+    overlay.style.top = `${media.offsetTop}px`
+    overlay.style.width = `${w}px`
+    overlay.style.height = `${h}px`
+    const ratio = (window.devicePixelRatio || 1) * Math.max(zoom, 1)
+    const pw = Math.max(1, Math.round(w * ratio))
+    const ph = Math.max(1, Math.round(h * ratio))
+    if (overlay.width != pw || overlay.height != ph) {
+      overlay.width = pw
+      overlay.height = ph
+    }
+    const ctx = overlay.getContext('2d')
+    ctx.clearRect(0, 0, pw, ph)
+    const now = performance.now()
+    const scale = ph / 1080
+    const put = (points, color, width, alpha) => {
+      if (alpha <= 0 || points.length < 2) {
+        return
+      }
+      ctx.strokeStyle = ctx.fillStyle = cssColor(color, alpha)
+      ctx.lineWidth = Math.max(1.5, width * scale)
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+      ctx.moveTo(points[0] * pw, points[1] * ph)
+      for (let i = 2; i + 1 < points.length; i += 2) {
+        ctx.lineTo(points[i] * pw, points[i + 1] * ph)
+      }
+      if (points.length == 2) {
+        ctx.lineTo(points[0] * pw + 0.01, points[1] * ph)
+      }
+      ctx.stroke()
+    }
+    let alive = false
+    for (const [key, s] of strokes) {
+      const age = now - s.last - DRAW_KEEP_MS
+      if (age > DRAW_FADE_MS) {
+        strokes.delete(key)
+        continue
+      }
+      if (s.source != watched) {
+        continue
+      }
+      alive = true
+      const alpha = age <= 0 ? 1 : 1 - age / DRAW_FADE_MS
+      for (const part of s.parts) {
+        put(part, s.color, s.width, alpha)
+      }
+    }
+    if (penLine) {
+      alive = true
+      put(penLine.pending, penLine.color, PEN_WIDTH, 1)
+    }
+    // again while something is shown: it fades, and the picture can move or change size
+    if (alive) {
+      scheduleDraw()
+    }
+  }
+
+  // where the pointer is on the picture, 0..1 each way (the zoom included)
+  function pictureAt(e) {
+    const r = mediaElement()?.getBoundingClientRect()
+    if (!r || !r.width || !r.height) {
+      return null
+    }
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]
+  }
+
+  function penSend(end) {
+    const line = penLine
+    if (!line || line.pending.length < (line.sentAny ? 4 : 2)) {
+      if (end && line?.sentAny) {
+        send({ t: 'draw', source: line.source, stroke: line.id, color: line.color, width: PEN_WIDTH, flags: DRAW_END,
+          points: line.pending.slice(-2) })
+      }
+      return
+    }
+    const points = line.pending.slice(0, DRAW_POINTS_MAX * 2)
+    addPiece(sessionId, line.source, line.id, line.color, PEN_WIDTH, 0, points)
+    send({ t: 'draw', source: line.source, stroke: line.id, color: line.color, width: PEN_WIDTH, flags: end ? DRAW_END : 0, points })
+    // the next piece starts where this one ended, so they join up
+    line.pending = points.slice(-2)
+    line.sentAny = true
+    line.sentAt = performance.now()
+  }
+
+  function penDown(e) {
+    const at = pictureAt(e)
+    if (!at || at[0] < 0 || at[0] > 1 || at[1] < 0 || at[1] > 1) {
+      return
+    }
+    penLine = {
+      id: penNextId++,
+      source: watched,
+      color: PEN_COLORS[penColor],
+      pending: at,
+      sentAny: false,
+      sentAt: performance.now()
+    }
+    scheduleDraw()
+  }
+
+  function penMove(e) {
+    if (!penLine) {
+      return
+    }
+    const at = pictureAt(e)
+    if (!at) {
+      return
+    }
+    const x = Math.min(Math.max(at[0], 0), 1)
+    const y = Math.min(Math.max(at[1], 0), 1)
+    const r = mediaElement().getBoundingClientRect()
+    const n = penLine.pending.length
+    const dx = (x - penLine.pending[n - 2]) * r.width
+    const dy = (y - penLine.pending[n - 1]) * r.height
+    if (dx * dx + dy * dy >= 4) {
+      penLine.pending.push(x, y)
+    }
+    if (penLine.pending.length >= DRAW_POINTS_MAX * 2 ||
+      (penLine.pending.length >= 4 && performance.now() - penLine.sentAt > 40)) {
+      penSend(false)
+    }
+    scheduleDraw()
+  }
+
+  function penUp() {
+    if (penLine) {
+      penSend(true)
+      penLine = null
+      scheduleDraw()
+    }
+  }
+
+  function penClear() {
+    if (watched == null) {
+      return
+    }
+    penLine = null
+    addPiece(sessionId, watched, 0, 0, 0, DRAW_CLEAR, [])
+    send({ t: 'draw', source: watched, stroke: 0, color: 0, width: 1, flags: DRAW_CLEAR, points: [] })
   }
 
   // the screen shown: the one picked while it still shares, else the first one sharing that isn't this session
@@ -377,6 +824,7 @@
     stopSharing()
     streamers = []
     watched = null
+    resetChannelExtras()
   }
 
   // the server can't leave a channel yet, a new session does the same thing
@@ -548,11 +996,19 @@
 
   function onPointerDown(e) {
     view.setPointerCapture(e.pointerId)
+    if (penOn && e.button == 0 && !e.ctrlKey) {
+      penDown(e)
+      return
+    }
     pointers.set(e.pointerId, [e.clientX, e.clientY])
     pinchDistance = 0
   }
 
   function onPointerMove(e) {
+    if (penLine) {
+      penMove(e)
+      return
+    }
     const last = pointers.get(e.pointerId)
     if (!last) {
       return
@@ -574,11 +1030,15 @@
   }
 
   function onPointerUp(e) {
+    penUp()
     pointers.delete(e.pointerId)
     pinchDistance = 0
   }
 
   function onDoubleClick(e) {
+    if (penOn) {
+      return
+    }
     if (zoom > 1) {
       resetZoom()
     }
@@ -716,6 +1176,17 @@
       <span class="status {status}">{status}</span>
     </header>
 
+    {#if !needsPassword}
+      <form class="name-form" onsubmit={submitName}>
+        <label for="name" class="muted">Your name{myName ? `: ${myName}` : ''}</label>
+        <div class="inline">
+          <input id="name" maxlength="31" autocomplete="nickname" placeholder={myName || 'Name'} bind:value={nameInput}>
+          <button class="small" type="submit" disabled={status != 'online'}>Set</button>
+        </div>
+        {#if nameNote}<span class="error hint">{nameNote}</span>{/if}
+      </form>
+    {/if}
+
     {#if needsPassword}
       <form onsubmit={submitPassword}>
         <label for="password">Password</label>
@@ -756,6 +1227,17 @@
       </section>
 
       {#if isHost}
+        <section>
+          <h2>Channel name</h2>
+          <form onsubmit={renameChannel}>
+            <div class="inline">
+              <input maxlength="31" aria-label="New channel name" placeholder="Empty gives back your name"
+                bind:value={channelNameInput}>
+              <button class="small" type="submit">Rename</button>
+            </div>
+          </form>
+          <button class="small danger" onclick={deleteChannel}>Delete channel</button>
+        </section>
         <section>
           <h2>Channel password</h2>
           <form onsubmit={e => setChannelPassword(e)}>
@@ -804,6 +1286,57 @@
               </li>
             {/each}
           </ul>
+        </section>
+      {/if}
+
+      {#if current && chatReady}
+        <section class="chat">
+          <h2>Chat</h2>
+          <ul class="chat-list" bind:this={chatList}>
+            {#each chatMessages as message (message.id)}
+              {@const tag = chatTag(message.text)}
+              {@const mine = message.from == sessionId}
+              <li class="chat-message">
+                {#if tag.kind == 'pin' || tag.kind == 'unpin'}
+                  <span class="muted">{message.name} {tag.kind == 'pin' ? `pinned: ${tag.quote}` : 'unpinned a message'}</span>
+                {:else}
+                  <div class="chat-head">
+                    <span class="chat-name">{message.name}</span>
+                    <span class="muted chat-time">{chatTime(message.time)}</span>
+                  </div>
+                  {#if tag.kind == 'reply'}
+                    <div class="chat-quote muted">{tag.name}: {tag.quote}</div>
+                  {/if}
+                  <div class="chat-text">{#each chatParts(tag.body) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
+                  <div class="chat-actions">
+                    <button class="link" onclick={() => replyChat(message)}>Reply</button>
+                    {#if mine}
+                      <button class="link" onclick={() => editChat(message)}>Edit</button>
+                    {/if}
+                    {#if mine || isHost}
+                      <button class="link" onclick={() => deleteChat(message)}>Delete</button>
+                    {/if}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+            {#if chatMessages.length == 0}
+              <li class="muted">No messages yet.</li>
+            {/if}
+          </ul>
+          <form onsubmit={submitChat}>
+            {#if chatEditing}
+              <div class="muted hint inline">Editing a message <button class="link" type="button" onclick={() => { chatEditing = null; chatInput = '' }}>Cancel</button></div>
+            {:else if chatReply}
+              <div class="muted hint inline">Replying to {chatReply.name} <button class="link" type="button" onclick={() => { chatReply = null }}>Cancel</button></div>
+            {/if}
+            <textarea rows="2" aria-label="Message" placeholder="Message (Enter sends, Shift+Enter new line)"
+              bind:value={chatInput} onkeydown={onChatKey}></textarea>
+            {#if chatBytes(chatInput) > 1000}
+              <span class="muted hint">{chatBytes(chatInput)} / 1024 bytes, longer is cut</span>
+            {/if}
+            <button class="primary small" type="submit" disabled={!chatInput.trim()}>{chatEditing ? 'Save' : 'Send'}</button>
+          </form>
         </section>
       {/if}
 
@@ -928,9 +1461,23 @@
     >
       <canvas bind:this={canvas} class:hidden={useMse}></canvas>
       <video bind:this={video} class:hidden={!useMse} muted playsinline></video>
+      <canvas class="draw-overlay" bind:this={overlay}></canvas>
     </div>
     {#if watched != null}
+      {#if penOn}
+        <div class="pen-tools">
+          {#each PEN_COLORS as color, i (i)}
+            <button class="swatch" class:picked={penColor == i} style:background={cssColor(color)}
+              aria-label="Colour {i + 1}" onclick={() => { penColor = i }}></button>
+          {/each}
+          <button class="small" onclick={penClear}>Clear</button>
+        </div>
+      {/if}
       <div class="controls">
+        {#if canDraw}
+          <button aria-pressed={penOn} class:on={penOn} title="Draw on the stream: everyone watching it and the one sharing it see the lines"
+            onclick={() => { penOn = !penOn; penUp() }}>{penOn ? 'Stop drawing' : 'Draw'}</button>
+        {/if}
         <button aria-label="Zoom out" disabled={zoom <= 1} onclick={() => zoomAt(zoom / ZOOM_STEP)}>-</button>
         <button aria-label="Reset zoom" disabled={zoom == 1} onclick={resetZoom}>{Math.round(zoom * 100)}%</button>
         <button aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onclick={() => zoomAt(zoom * ZOOM_STEP)}>+</button>
@@ -1090,6 +1637,82 @@
     min-height: 32px;
     padding: 4px 10px;
   }
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .name-form {
+    gap: 4px;
+  }
+  .danger {
+    color: var(--danger);
+    border-color: var(--danger);
+    margin-top: 8px;
+  }
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    resize: vertical;
+  }
+  .chat-list {
+    max-height: 40vh;
+    overflow-y: auto;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .chat-message {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .chat-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .chat-name {
+    font-weight: 600;
+    color: #f2cc73;
+  }
+  .chat-time {
+    font-size: 11px;
+  }
+  .chat-quote {
+    padding-left: 6px;
+    border-left: 2px solid var(--line);
+    font-size: 13px;
+  }
+  .chat-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .chat-text a {
+    color: var(--accent);
+  }
+  .chat-text a:hover {
+    color: #8fb6ff;
+  }
+  .chat-actions {
+    display: flex;
+    gap: 10px;
+  }
+  .link {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .link:hover {
+    color: var(--text);
+  }
   .file {
     display: flex;
     flex-direction: column;
@@ -1212,6 +1835,40 @@
   .controls button {
     min-width: 40px;
     background: rgba(0, 0, 0, 0.6);
+  }
+  .controls button.on {
+    border-color: var(--accent);
+  }
+  .draw-overlay {
+    position: absolute;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
+  }
+  .pen-tools {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 8px;
+    z-index: 3;
+  }
+  .swatch {
+    width: 28px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+  }
+  .swatch.picked {
+    border-color: #fff;
+    transform: scale(1.15);
   }
   @media (max-width: 720px) {
     .app {

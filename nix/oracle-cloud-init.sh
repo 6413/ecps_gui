@@ -7,13 +7,16 @@
 # The VCN security list is separate: add ingress rules for TCP 43254 and UDP 43254 from 0.0.0.0/0 in the console.
 #
 # Progress: sudo tail -f /var/log/ecps-setup.log     Server log: journalctl -u ecps-server -f
-# Update to the newest commit later: sudo ecps-server-update
+# Update to the newest commit later: sudo ecps-server-update (or sudo ecps-update, server and web page together)
+# The web page (watch and share from a browser, on https) is set up too, WEB=0 below leaves it out. It needs TCP 80 and
+# TCP 443 in the VCN security list as well.
 set -euo pipefail
 exec > >(tee -a /var/log/ecps-setup.log) 2>&1
 echo "=== ecps server setup $(date)"
 
 PORT=43254
 FLAKE=github:6413/ecps_gui
+WEB=1
 
 if [ "$(uname -m)" != "x86_64" ]; then
   echo "This instance is $(uname -m). The ecps flake builds for x86_64 only: pick an AMD or Intel shape."
@@ -61,8 +64,14 @@ $NIX build --refresh --no-write-lock-file "$FLAKE#ecps-server" --out-link /opt/e
 if command -v getenforce >/dev/null && [ "\$(getenforce)" = "Enforcing" ]; then
   chcon -t bin_t "\$(readlink -f /opt/ecps/server/bin/ecps-server)" || true
 fi
-systemctl restart ecps-server 2>/dev/null || true
 echo "done: \$(readlink -f /opt/ecps/server)"
+# the web page ships with the server: the same commit, updated together, and the server starts it. Its update
+# restarts the server once both are new
+if [ -x /usr/local/bin/ecps-web-update ]; then
+  /usr/local/bin/ecps-web-update
+else
+  systemctl restart ecps-server 2>/dev/null || true
+fi
 EOF
 chmod +x /usr/local/bin/ecps-server-update
 # sudo on Oracle Linux does not look in /usr/local/bin, a link where it does look
@@ -115,3 +124,9 @@ fi
 echo "=== ecps server is running on port $PORT"
 systemctl --no-pager status ecps-server || true
 echo "Remember the VCN security list: ingress TCP $PORT and UDP $PORT from 0.0.0.0/0"
+
+# ---- the web page, from the same repo
+if [ "$WEB" = 1 ]; then
+  curl -sfL https://raw.githubusercontent.com/6413/ecps_gui/master/nix/oracle-web-setup.sh | ECPS_PORT=$PORT bash ||
+    echo "web page setup failed, run it again later (see nix/oracle-web-setup.sh)"
+fi

@@ -28,13 +28,14 @@
   std::uint32_t pen_next_id = 1;
 
   // the screen this client draws on: the one it watches in the channel it views, the host's by default
-  bool pen_target(ecps_backend_t::Protocol_ChannelID_t& channel_id, std::uint32_t& source) {
+  // need_known false: also a channel whose server hasn't said it can draw (the button shows, greyed)
+  bool pen_target(ecps_backend_t::Protocol_ChannelID_t& channel_id, std::uint32_t& source, bool need_known = true) {
     // watching yourself: the picture is your own screen, the pen is for others' screens
     if (show_own_stream && ecps_backend.is_streaming_to_any_channel()) {
       return false;
     }
     for (const auto& channel : ecps_backend.channel_info) {
-      if (!channel.is_viewing || !ecps_backend.draw_known(channel.channel_id)) {
+      if (!channel.is_viewing || (need_known && !ecps_backend.draw_known(channel.channel_id))) {
         continue;
       }
       channel_id = channel.channel_id;
@@ -251,10 +252,21 @@
   void render_pen_button(f32_t frame_height) {
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     std::uint32_t source = 0;
-    if (!pen_target(channel_id, source)) {
+    if (!pen_target(channel_id, source, false)) {
       return;
     }
     gui::same_line(0, 8.f);
+    // a server older than v1.1.21 doesn't pass the lines on: the pen shows, greyed, so it is clear why it does nothing
+    if (!ecps_backend.draw_known(channel_id)) {
+      pen_on = false;
+      gui::begin_disabled(true);
+      icon_button("##btn_pen", icon_e::edit, "", frame_height, icon_style_e::overlay);
+      gui::end_disabled();
+      if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
+        gui::set_tooltip("Drawing needs the server updated to v1.1.21 or newer");
+      }
+      return;
+    }
     if (icon_button("##btn_pen", icon_e::edit, pen_on ? "Stop drawing" : "Draw on the stream: everyone watching it and the one sharing it see the lines",
       frame_height, icon_style_e::overlay)) {
       pen_on = !pen_on;

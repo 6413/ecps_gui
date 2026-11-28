@@ -22,11 +22,14 @@ export const C2S = {
   FileAck: 19,
   FileCancel: 20,
   // sharing in a channel joined (not only the one made), and picking whose screen to watch, like the app
+  SetUsername: 24,
   StreamState: 25,
   ViewWatch: 26,
   // newer servers only (the ones with channel passwords): sent only for a channel that has one, or by its host
   JoinChannelPassword: 31,
-  SetChannelPassword: 32
+  SetChannelPassword: 32,
+  // only after the server answered the chat probe: an older one closes the connection on it
+  ChatSend: 33
 }
 // why a join failed, the server's JoinChannel_Error_Reason_t
 const JOIN_ERROR = ['invalidType', 'invalidChannel', 'passwordRequired', 'wrongPassword']
@@ -48,18 +51,24 @@ export const S2C = {
   FileChunk: 20,
   FileAck: 21,
   FileCancel: 22,
-  Streamers: 27
+  NameResult: 26,
+  Streamers: 27,
+  ChatMessage: 32,
+  ChatHistoryEnd: 33,
+  Draw: 35
 }
 // body size of every S2C command, in protocol order
 // (the file messages are Offer 178, Response 43, Chunk 4132, Ack 18, Cancel 10). The ones after them are read
 // and skipped, a newer server sends them to every client: host MIDI 5, view MIDI 5, host cursor 7, the session's
 // name 33 (also sent once after login), the channel's streamers 35, the log messages 7, 7 and 1041, and the voice
-// chat's members 67, a chat message 1076 and the chat history's end 2 (those only go to clients that asked for voice
-// or chat, which this one doesn't, but a size it knows can't close the connection)
+// chat's members 67, a chat message 1076, the chat history's end 2, who muted in the voice chat 67 and a piece of a
+// drawing 149 (voice only goes to clients that asked for it, which this one doesn't, but a size it knows can't close
+// the connection)
 const S2C_SIZE = [0, 80, 8, 7, 1, 7, 1, 3, 2, 4, 3, 10, 10, 10, 12, 5, 4, 4, 178, 43, 4132, 18, 10,
-  5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2]
+  5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2, 67, 149]
 
-const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3 }
+// the ones after HostAudioData are asked of a newer server and ignored by an older one, so they are safe to send
+const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9 }
 const UDP_S2C = { KeepAlive: 0, ViewStreamData: 1, ViewAudioData: 3 }
 
 const TCP_HEADER = 6
@@ -75,6 +84,13 @@ const RESET_IDR = 2
 const KEYFRAME_FLAG = 1
 const CRYPTO_CONTEXT = 'ecps udp v1'
 const MAX_OPUS = 1275
+const NAME_MAX = 32
+export const CHAT_TEXT_MAX = 1024
+const DRAW_POINTS_MAX = 32
+export const DRAW_END = 1
+export const DRAW_CLEAR = 2
+const DRAW_HELLO = 4
+const NAME_RESULT = ['ok', 'taken', 'invalid', 'tooFast']
 
 export const FRAME_KEY = 1
 export const FRAME_AUDIO = 0x80
@@ -201,9 +217,30 @@ function passwordField(password) {
   return field
 }
 
+// names and chat are UTF-8, like in the app
 function cString(b) {
   const end = b.indexOf(0)
-  return b.toString('latin1', 0, end < 0 ? b.length : end)
+  return b.toString('utf8', 0, end < 0 ? b.length : end)
+}
+
+// UTF-8 into a fixed field, cut at a whole character so it always ends in a zero
+function textField(text, size) {
+  const field = Buffer.alloc(size)
+  utf8Cut(String(text ?? ''), size - 1).copy(field)
+  return field
+}
+
+function utf8Cut(text, max) {
+  const bytes = Buffer.from(text, 'utf8')
+  if (bytes.length <= max) {
+    return bytes
+  }
+  let end = max
+  // back to the start of a character
+  while (end > 0 && (bytes[end] & 0xc0) == 0x80) {
+    --end
+  }
+  return bytes.subarray(0, end)
 }
 
 function sequenceAfter(a, b) {
@@ -274,6 +311,7 @@ export class EcpsClient extends EventEmitter {
   close() {
     this.closed = true
     clearInterval(this.keepAliveTimer)
+    clearInterval(this.extrasTimer)
     this.tcp?.destroy()
     if (this.udp) {
       try {
@@ -438,6 +476,61 @@ export class EcpsClient extends EventEmitter {
         if (joined) {
           this.requestKeyframe()
         }
+        this.askChannelExtras()
+        break
+      }
+      case S2C.NameResult: {
+        this.name = cString(body.subarray(1, 1 + NAME_MAX))
+        this.emit('name', { result: NAME_RESULT[body[0]] ?? 'invalid', name: this.name })
+        break
+      }
+      case S2C.ChatMessage: {
+        if (body.readUInt16LE(0) != this.channel?.id) {
+          break
+        }
+        const length = Math.min(body.readUInt16LE(50), CHAT_TEXT_MAX)
+        this.emit('chat', {
+          from: body.readUInt32LE(2),
+          name: cString(body.subarray(6, 6 + NAME_MAX)),
+          id: body.readUInt32LE(38),
+          time: Number(body.readBigInt64LE(42)),
+          text: body.toString('utf8', 52, 52 + length)
+        })
+        break
+      }
+      case S2C.ChatHistoryEnd: {
+        if (body.readUInt16LE(0) == this.channel?.id && !this.chatKnown) {
+          this.chatKnown = true
+          this.emit('chatReady')
+        }
+        break
+      }
+      case S2C.Draw: {
+        if (body.readUInt16LE(0) != this.channel?.id) {
+          break
+        }
+        const flags = body[19]
+        if (flags & DRAW_HELLO) {
+          if (!this.drawKnown) {
+            this.drawKnown = true
+            this.emit('drawReady')
+          }
+          break
+        }
+        const count = Math.min(body[20], DRAW_POINTS_MAX)
+        const points = []
+        for (let i = 0; i < count * 2; ++i) {
+          points.push(body.readUInt16LE(21 + i * 2) / 65535)
+        }
+        this.emit('draw', {
+          from: body.readUInt32LE(2),
+          source: body.readUInt32LE(6),
+          stroke: body.readUInt32LE(10),
+          color: body.readUInt32LE(14),
+          width: body[18],
+          flags: flags & (DRAW_END | DRAW_CLEAR),
+          points
+        })
         break
       }
       case S2C.JoinChannel_Error:
@@ -503,6 +596,117 @@ export class EcpsClient extends EventEmitter {
 
   requestChannels() {
     this.writeCommand(C2S.RequestChannelList, Buffer.alloc(1))
+  }
+
+  // the channel's id and this session's id in it, the start of every channel message
+  channelTarget() {
+    const b = Buffer.alloc(6)
+    b.writeUInt16LE(this.channel.id, 0)
+    b.writeUInt32LE(this.channel.sessionId, 2)
+    return b
+  }
+
+  // the chat and the drawings are asked for over udp, a lost ask goes again. A server without them never answers,
+  // and then nothing of them is sent (an older one would close the connection on a chat message)
+  askChannelExtras() {
+    clearInterval(this.extrasTimer)
+    this.chatKnown = false
+    this.drawKnown = false
+    let tries = 0
+    const ask = () => {
+      if (!this.channel || this.closed || ++tries > 5 || (this.chatKnown && this.drawKnown)) {
+        clearInterval(this.extrasTimer)
+        return
+      }
+      if (!this.chatKnown) {
+        this.writeUdp(UDP_C2S.ChatProbe, this.channelTarget())
+      }
+      if (!this.drawKnown) {
+        this.writeDraw(0, 0, 0, DRAW_HELLO, [], this.sessionId)
+      }
+    }
+    ask()
+    this.extrasTimer = setInterval(ask, 1000)
+  }
+
+  // what this session is called, empty goes back to the server's own name for it
+  setName(name) {
+    this.writeCommand(C2S.SetUsername, textField(name, NAME_MAX))
+  }
+
+  sendChat(text) {
+    if (!this.channel || !this.chatKnown) {
+      return false
+    }
+    const bytes = utf8Cut(String(text ?? ''), CHAT_TEXT_MAX)
+    if (!bytes.toString('utf8').trim()) {
+      return false
+    }
+    const b = Buffer.alloc(2 + CHAT_TEXT_MAX)
+    b.writeUInt16LE(bytes.length, 0)
+    bytes.copy(b, 2)
+    this.writeCommand(C2S.ChatSend, Buffer.concat([this.channelTarget(), b]))
+    return true
+  }
+
+  // edits a message of this session's, or deletes one (empty text; the host may delete anyone's). Over udp: sent a
+  // few times, the server does it once
+  changeChat(id, text) {
+    if (!this.channel || !this.chatKnown) {
+      return
+    }
+    const bytes = utf8Cut(String(text ?? ''), CHAT_TEXT_MAX)
+    const b = Buffer.alloc(4 + 2 + CHAT_TEXT_MAX)
+    b.writeUInt32LE(id >>> 0, 0)
+    b.writeUInt16LE(bytes.length, 4)
+    bytes.copy(b, 6)
+    this.writeUdpRepeated(UDP_C2S.ChatChange, Buffer.concat([this.channelTarget(), b]))
+  }
+
+  // only the host: a new name for the channel (empty gives back the host's own), or deleting it
+  renameChannel(name) {
+    if (this.channel) {
+      this.writeUdpRepeated(UDP_C2S.Rename, Buffer.concat([this.channelTarget(), textField(name, NAME_MAX)]))
+    }
+  }
+
+  deleteChannel() {
+    if (this.channel) {
+      this.writeUdpRepeated(UDP_C2S.Delete, this.channelTarget())
+    }
+  }
+
+  writeUdpRepeated(command, body, copies = 3) {
+    for (let i = 0; i < copies; ++i) {
+      setTimeout(() => this.writeUdp(command, body), i * 150)
+    }
+  }
+
+  // a piece of a line on Source's screen: points are x, y pairs 0..1. A Clear goes three times
+  draw(source, stroke, color, width, flags, points) {
+    if (!this.channel || !this.drawKnown) {
+      return
+    }
+    const copies = flags & DRAW_CLEAR ? 3 : 1
+    for (let i = 0; i < copies; ++i) {
+      this.writeDraw(stroke, color, width, flags & (DRAW_END | DRAW_CLEAR), points, source)
+    }
+  }
+
+  writeDraw(stroke, color, width, flags, points, source) {
+    const count = Math.min(Math.floor(points.length / 2), DRAW_POINTS_MAX)
+    const b = Buffer.alloc(4 + 4 + 4 + 1 + 1 + 1 + DRAW_POINTS_MAX * 4)
+    b.writeUInt32LE(source >>> 0, 0)
+    b.writeUInt32LE(stroke >>> 0, 4)
+    b.writeUInt32LE(color >>> 0, 8)
+    b[12] = Math.min(Math.max(width | 0, 1), 40)
+    b[13] = flags
+    b[14] = count
+    for (let i = 0; i < count * 2; ++i) {
+      const v = Number(points[i])
+      b.writeUInt16LE(Math.round(Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), 1) * 65535), 15 + i * 2)
+    }
+    this.writeUdp(UDP_C2S.Draw, Buffer.concat([this.channelTarget(), b]))
   }
 
   requestUsers(channel) {
@@ -752,4 +956,9 @@ export class EcpsClient extends EventEmitter {
   // the server has said who shares (S2C.Streamers): it knows the commands to pick a screen and to announce sharing.
   // An older one closes the connection on them
   multiStream = false
+  // the server answered the chat probe / the drawing Hello in this channel
+  chatKnown = false
+  drawKnown = false
+  extrasTimer = null
+  name = ''
 }

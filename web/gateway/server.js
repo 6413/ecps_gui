@@ -18,7 +18,9 @@ const transcodeAvailable = canTranscode()
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const distDir = path.join(here, '..', 'dist')
-const knownHostsPath = path.join(here, 'known_hosts')
+// where the server's key is pinned: next to the gateway, or where ECPS_KNOWN_HOSTS says (a service whose folder is
+// replaced on every update)
+const knownHostsPath = process.env.ECPS_KNOWN_HOSTS || path.join(here, 'known_hosts')
 
 const ecpsHost = process.env.ECPS_HOST ?? '127.0.0.1'
 const ecpsPort = Number(process.env.ECPS_PORT ?? 43254)
@@ -94,6 +96,11 @@ function bridge(ws) {
       ecps.on(t, channel => send({ t, channel }))
     }
     ecps.on('channelError', (reason, channel) => send({ t: 'channelError', reason, channel }))
+    ecps.on('name', info => send({ t: 'name', ...info }))
+    ecps.on('chat', message => send({ t: 'chat', ...message }))
+    ecps.on('chatReady', () => send({ t: 'chatReady' }))
+    ecps.on('drawReady', () => send({ t: 'drawReady' }))
+    ecps.on('draw', piece => send({ t: 'draw', ...piece }))
     ecps.on('keyframeWanted', () => send({ t: 'keyframe' }))
     ecps.on('closed', reason => {
       send({ t: 'closed', reason })
@@ -201,6 +208,41 @@ function bridge(ws) {
       }
       case 'keyframe': {
         ecps.requestKeyframe()
+        break
+      }
+      case 'name': {
+        if (typeof message.name == 'string') {
+          ecps.setName(message.name)
+        }
+        break
+      }
+      case 'chat': {
+        if (typeof message.text == 'string') {
+          ecps.sendChat(message.text)
+        }
+        break
+      }
+      case 'chatChange': {
+        if (Number.isInteger(message.id) && typeof message.text == 'string') {
+          ecps.changeChat(message.id, message.text)
+        }
+        break
+      }
+      case 'rename': {
+        if (typeof message.name == 'string') {
+          ecps.renameChannel(message.name)
+        }
+        break
+      }
+      case 'deleteChannel': {
+        ecps.deleteChannel()
+        break
+      }
+      case 'draw': {
+        if (Number.isInteger(message.source) && Array.isArray(message.points) && message.points.length <= 64) {
+          ecps.draw(message.source >>> 0, message.stroke >>> 0, message.color >>> 0, message.width | 0, message.flags & 3,
+            message.points)
+        }
         break
       }
       case 'fileSend': {

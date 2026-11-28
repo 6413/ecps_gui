@@ -11,6 +11,7 @@
 #include <array>
 #include <bitset>
 #include <vector>
+#include <filesystem> // web_gateway.h: before the imports, a later include clashes with them
 
 #include <WITCH/WITCH.h>
 #include <WITCH/STR/psh.h>
@@ -31,6 +32,8 @@ import fan.event.types;
 import fan.time;
 import fan.print;
 import fan.network.crypto;
+
+#include "web_gateway.h"
 
 #include "Base.h"
 #include "../client/version.h"
@@ -762,6 +765,10 @@ int main(int argc, char** argv) {
     std::exit(1);
   }
   EV_event_start(&g_pile->listener, &g_pile->TCP->ev);
+
+  // the web page ships with the server and runs with it
+  web_gateway::start(&g_pile->listener, port);
+  std::atexit(web_gateway::stop);
 
   g_pile->InputSize = 0;
 
