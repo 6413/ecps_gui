@@ -136,6 +136,9 @@
   std::uint32_t auto_join_session = 0;
   std::chrono::steady_clock::time_point next_auto_join_list;
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> auto_join_tried;
+  // channels left by hand: nothing joins them by itself again (auto join, Open automatically, an update's rejoin)
+  // until they are joined by hand or the program starts again. The settings stay as they are
+  std::unordered_set<std::string> left_channels;
 
   // ---- stream settings that stay -----------------------------------------------------------------------------
 
@@ -277,5 +280,10 @@
   bool watch_active = false;
   std::uint32_t watch_channel = 0;
   std::uint32_t watch_source = 0;
+  // Nobody picked: no stream comes. The server is told to send this client its own screen, which it never sends
+  // back, so nothing comes and an older server needs no change. The channels it was told in
+  bool watch_nobody = false;
+  std::unordered_set<std::uint32_t> watch_nobody_sent;
+  void set_watch_nobody();
   std::unordered_map<std::uint32_t, bool> stream_state_sent;
   std::chrono::steady_clock::time_point stream_state_sent_at;

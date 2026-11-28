@@ -947,9 +947,9 @@ void render_thread_t::ecps_gui_t::render_chat_message_menu(ecps_backend_t::Proto
     gui::end_popup();
   }
 
-void render_thread_t::ecps_gui_t::chat_draw_link_line(const std::string& line, const std::string& line_id, const std::string& after) {
+void render_thread_t::ecps_gui_t::chat_draw_link_line(const std::string& line, const std::string& line_id, const std::string& after,
+  const std::vector<chat_link_part_t>& links) {
     fan::vec2 start = gui::get_cursor_screen_pos();
-    std::size_t at = 0;
     std::size_t plain_start = 0;
     int part = 0;
     auto draw_plain = [&](std::size_t from, std::size_t to) {
@@ -959,20 +959,31 @@ void render_thread_t::ecps_gui_t::chat_draw_link_line(const std::string& line, c
       gui::text(line.substr(from, to - from));
       gui::same_line(0, 0.f);
     };
-    while (at < line.size()) {
-      std::size_t end = 0;
-      if (!chat_link_at(line, at, end)) {
-        ++at;
+    for (const auto& link : links) {
+      std::size_t at = std::min(link.from, line.size());
+      std::size_t end = std::min(link.to, line.size());
+      if (end <= at || at < plain_start) {
         continue;
       }
       draw_plain(plain_start, at);
-      std::string url = line.substr(at, end - at);
+      std::string shown = line.substr(at, end - at);
+      const std::string& url = link.url;
       gui::push_id(line_id + std::to_string(part++));
-      gui::text(gui::palette_color(gui::widget_palette.accent_text), url);
+      // brighter while the mouse is on it (on any of its lines): hovered in this frame or the one before
+      auto now = std::chrono::steady_clock::now();
+      bool lit = chat_link_hovered == url && now - chat_link_hovered_at < std::chrono::milliseconds(100);
+      auto color = gui::palette_color(gui::widget_palette.accent_text);
+      if (lit) {
+        color = fan::color(color.r + (1.f - color.r) * 0.45f, color.g + (1.f - color.g) * 0.45f, color.b + (1.f - color.b) * 0.45f, color.a);
+      }
+      gui::text(color, shown);
       fan::vec2 lo = gui::get_item_rect_min();
       fan::vec2 hi = gui::get_item_rect_max();
-      gui::get_window_draw_list()->AddLine(fan::vec2(lo.x, hi.y - 1.f), fan::vec2(hi.x, hi.y - 1.f), accent_hover_u32, 1.f);
+      gui::get_window_draw_list()->AddLine(fan::vec2(lo.x, hi.y - 1.f), fan::vec2(hi.x, hi.y - 1.f), lit ? ((std::uint32_t)(color.a * 255.f) << 24 | (std::uint32_t)(color.b * 255.f) << 16 | (std::uint32_t)(color.g * 255.f) << 8 | (std::uint32_t)(color.r * 255.f)) : accent_hover_u32, lit ? 1.5f : 1.f);
       if (gui::is_item_hovered()) {
+        chat_link_hovered = url;
+        chat_link_hovered_at = now;
+        gui::set_mouse_cursor(gui::mouse_cursor_hand);
         gui::set_tooltip("Open link");
         if (fan::window::is_mouse_clicked(0)) {
           chat_open_path(chat_link_url(url));
@@ -981,7 +992,6 @@ void render_thread_t::ecps_gui_t::chat_draw_link_line(const std::string& line, c
       }
       gui::pop_id();
       gui::same_line(0, 0.f);
-      at = end;
       plain_start = end;
     }
     draw_plain(plain_start, line.size());
@@ -998,13 +1008,48 @@ void render_thread_t::ecps_gui_t::chat_plain_lines(const std::string& text, cons
       chat_wrap(wrapped, text, width);
     }
     gui::push_style_var(gui::style_var_item_spacing, fan::vec2(gui::get_style().ItemSpacing.x, 1.f));
+    // links are found in the text without the added line breaks, so one cut by the wrap stays a link on every line
+    const std::string& shown_text = wrapped.shown;
+    std::string joined;
+    std::vector<std::size_t> joined_at; // joined position -> shown position
+    joined.reserve(shown_text.size());
+    joined_at.reserve(shown_text.size() + 1);
+    for (std::size_t i = 0, soft_i = 0; i < shown_text.size(); ++i) {
+      while (soft_i < wrapped.soft_breaks.size() && wrapped.soft_breaks[soft_i] < i) {
+        ++soft_i;
+      }
+      if (soft_i < wrapped.soft_breaks.size() && wrapped.soft_breaks[soft_i] == i) {
+        continue;
+      }
+      joined += shown_text[i];
+      joined_at.push_back(i);
+    }
+    joined_at.push_back(shown_text.size());
+    struct span_t { std::size_t from, to; std::string url; };
+    std::vector<span_t> spans; // in shown positions
+    for (std::size_t at = 0; at < joined.size();) {
+      std::size_t end = 0;
+      if (!chat_link_at(joined, at, end)) {
+        ++at;
+        continue;
+      }
+      spans.push_back({joined_at[at], joined_at[end - 1] + 1, joined.substr(at, end - at)});
+      at = end;
+    }
     std::size_t begin = 0;
     while (true) {
       std::size_t stop = wrapped.shown.find('\n', begin);
       bool soft = stop != std::string::npos &&
         std::find(wrapped.soft_breaks.begin(), wrapped.soft_breaks.end(), stop) != wrapped.soft_breaks.end();
       std::string line = wrapped.shown.substr(begin, stop == std::string::npos ? std::string::npos : stop - begin);
-      chat_draw_link_line(line.empty() ? std::string(" ") : line, id, soft ? "" : "\n");
+      std::size_t line_end = begin + line.size();
+      std::vector<chat_link_part_t> parts;
+      for (const auto& span : spans) {
+        if (span.to > begin && span.from < line_end) {
+          parts.push_back({std::max(span.from, begin) - begin, std::min(span.to, line_end) - begin, span.url});
+        }
+      }
+      chat_draw_link_line(line.empty() ? std::string(" ") : line, id, soft ? "" : "\n", parts);
       if (stop == std::string::npos) {
         break;
       }

@@ -119,6 +119,9 @@
   std::unordered_map<std::string, chat_wrapped_t> chat_wrap_cache;
 
   bool chat_url_clicked = false;
+  // the link under the mouse (all its lines light up), and when it was last under it
+  std::string chat_link_hovered;
+  std::chrono::steady_clock::time_point chat_link_hovered_at;
 
   // http(s):// and www. links in a line of chat, up to the first space or bracket
   static bool chat_link_at(const std::string& s, std::size_t at, std::size_t& end) {
@@ -387,7 +390,14 @@
   }
 
   // one drawn line: plain text, with links blue, underlined and clickable
-  void chat_draw_link_line(const std::string& line, const std::string& line_id, const std::string& after);
+  // a link's part on one shown line: from, to in the line, and the whole link (it can go on over the next lines)
+  struct chat_link_part_t {
+    std::size_t from = 0;
+    std::size_t to = 0;
+    std::string url;
+  };
+  void chat_draw_link_line(const std::string& line, const std::string& line_id, const std::string& after,
+    const std::vector<chat_link_part_t>& links);
 
 
   // a plain part of a message, wrapped to the width, one kept line each

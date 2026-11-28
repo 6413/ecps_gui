@@ -26,6 +26,13 @@
 
     static void set_sharing(bool on) {
       if (!on) {
+        // a stop is final: nothing from before an update starts the share again
+        if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
+          rt->ecps_gui.resume_share.active = false;
+        }
+        if (ecps_backend.is_streaming_to_any_channel()) {
+          fan::print("share: stopped");
+        }
         for (const auto& channel : ecps_backend.channel_info) {
           if (channel.is_streaming) {
             ecps_backend.set_channel_streaming(channel.channel_id, false);
@@ -41,6 +48,9 @@
       ecps_backend.share.m_NetworkFlow.TimerLastCallAt = fan::event::now();
       ecps_backend.share.m_NetworkFlow.TimerCallCount = 0;
       ecps_backend.share.CalculateNetworkFlowBucket();
+      if (!ecps_backend.is_channel_streaming(own)) {
+        fan::print("share: started into channel " + std::to_string(own.i));
+      }
       ecps_backend.set_channel_streaming(own, true);
     }
 

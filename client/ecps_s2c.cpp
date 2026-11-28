@@ -436,7 +436,9 @@ ecps_backend_t::ecps_backend_t() {
   s2c(Channel_ScreenShare_View_InformationToViewCursor) {
     s2c_read(Channel_ScreenShare_View_InformationToViewCursor);
     auto* rt = get_render_thread();
-    if (rt && backend.is_channel_viewing(msg->ChannelID)) {
+    // not while watching yourself: the pointer there is your own (update_host_cursor)
+    bool own_shown = rt && rt->ecps_gui.show_own_stream && backend.is_streaming_to_any_channel();
+    if (rt && !own_shown && backend.is_channel_viewing(msg->ChannelID)) {
       rt->host_cursor.x.store(msg->X / 65535.f);
       rt->host_cursor.y.store(msg->Y / 65535.f);
       rt->host_cursor.visible.store(msg->Visible != 0);

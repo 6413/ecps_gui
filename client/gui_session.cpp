@@ -401,9 +401,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       for (const auto& channel : ecps_backend.channel_info) {
         have_own |= ecps_backend.is_hosting_channel(channel.channel_id);
       }
-      if (!have_own) {
+      std::string own_name = ecps_backend.own_channel_title.empty() ? ecps_backend.get_current_username() : ecps_backend.own_channel_title;
+      if (!have_own && !left_channels.count(own_name)) {
         auto_host_next_try = now + std::chrono::seconds(6);
-        std::string own_name = ecps_backend.own_channel_title.empty() ? ecps_backend.get_current_username() : ecps_backend.own_channel_title;
         const ecps_backend_t::channel_list_info_t* kept = nullptr;
         for (const auto& channel : ecps_backend.available_channels) {
           bool someone_hosts = channel.host_session_id.i != decltype(channel.host_session_id.i)(-1);
@@ -445,7 +445,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       wanted.push_back(auto_join_host);
     }
     for (const auto& channel : ecps_backend.available_channels) {
-      if (std::find(wanted.begin(), wanted.end(), channel.name) == wanted.end()) {
+      if (std::find(wanted.begin(), wanted.end(), channel.name) == wanted.end() || left_channels.count(channel.name)) {
         continue;
       }
       if (channel.host_session_id.i == ecps_backend.session_id.i) {
@@ -630,9 +630,13 @@ void render_thread_t::ecps_gui_t::update_resume_capture() {
         capture.target_monitor = resume_capture.monitor;
       }
     }
-    if (capture_window_open(resume_capture.window)) {
+    std::uintptr_t window = find_resume_window(resume_capture.window, resume_capture.title);
+    if (window) {
       capture_window_title = resume_capture.title;
-      capture.target_window = resume_capture.window;
+      capture.target_window = window;
+    }
+    else if (resume_capture.window) {
+      fan::print("share source after the update: the window '" + resume_capture.title + "' is gone");
     }
     fan::print("share source after the update: " + std::string(capture.target_window.load() ? "window " + capture_window_title
       : capture.target_monitor.load() ? "a monitor" : "the main display"));
@@ -795,9 +799,26 @@ std::string render_thread_t::ecps_gui_t::session_label(ecps_backend_t::Protocol_
     return "user " + std::to_string(session);
   }
 
+void render_thread_t::ecps_gui_t::set_watch_nobody() {
+    ecps_flick("watching nobody");
+    watch_nobody = true;
+    watch_nobody_sent.clear();
+    watch_active = false;
+    if (show_own_stream) {
+      set_own_stream_shown(false);
+    }
+    if (auto* rt = get_render_thread()) {
+      rt->host_cursor.visible.store(false);
+      rt->network_frame.set_image(owner->engine.default_texture);
+    }
+    update_watch();
+  }
+
 void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
     ecps_flick("watching session {} in channel {} (before: {}session {} in channel {})", source, (int)channel_id.i,
       watch_active ? "" : "nothing, ", watch_source, watch_channel);
+    watch_nobody = false;
+    watch_nobody_sent.clear();
     watch_active = true;
     watch_channel = (std::uint32_t)channel_id.i;
     watch_source = source;
@@ -867,7 +888,21 @@ void render_thread_t::ecps_gui_t::update_stale_picture() {
 void render_thread_t::ecps_gui_t::update_watch() {
     if (ecps_backend.session_id.i == 0) {
       watch_active = false;
+      // a new connection starts watching again
+      watch_nobody = false;
+      watch_nobody_sent.clear();
       stream_state_sent.clear();
+      return;
+    }
+    if (watch_nobody) {
+      // each channel, also one joined later, is told once
+      for (const auto& channel : ecps_backend.channel_info) {
+        if (watch_nobody_sent.insert((std::uint32_t)channel.channel_id.i).second) {
+          backend_queue([id = channel.channel_id, session = channel.session_id, me = ecps_backend.session_id]() -> fan::event::task_t {
+            co_await ecps_backend.send_watch(id, session, me);
+          });
+        }
+      }
       return;
     }
     auto options = streamer_options();
@@ -924,6 +959,9 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
     bool sharing = ecps_backend.is_streaming_to_any_channel();
     if (sharing && show_own_stream) {
       return "Watching yourself";
+    }
+    if (watch_nobody) {
+      return "Watching nobody";
     }
     std::string preview = options.empty() && !sharing ? "Nobody is sharing" : "Pick who to watch";
     for (const auto& option : options) {
@@ -983,11 +1021,16 @@ void render_thread_t::ecps_gui_t::render_watch_picker(f32_t width) {
     if (gui::begin_combo("##watch_picker", preview)) {
       // your own shared screen, the same as Preview own stream: the frames you send, shown here
       bool sharing = ecps_backend.is_streaming_to_any_channel();
+      // stops the picture: no stream comes until someone is picked
+      bool nobody_selected = watch_nobody && !(sharing && show_own_stream);
+      if (gui::selectable("Nobody##watch_nobody", nobody_selected) && !nobody_selected) {
+        set_watch_nobody();
+      }
       if (sharing && gui::selectable("Yourself##watch_self", show_own_stream) && !show_own_stream) {
         set_own_stream_shown(true);
       }
       for (const auto& option : options) {
-        bool selected = !(sharing && show_own_stream) && watch_active && (std::uint32_t)option.channel.i == watch_channel &&
+        bool selected = !(sharing && show_own_stream) && !watch_nobody && watch_active && (std::uint32_t)option.channel.i == watch_channel &&
           option.session == watch_source;
         if (gui::selectable(option.name + "##watch" + std::to_string(option.channel.i) + "_" + std::to_string(option.session), selected)) {
           if (show_own_stream) {

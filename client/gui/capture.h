@@ -186,6 +186,34 @@
     return handle && IsWindow((HWND)handle);
   }
 
+  // the window shared before an update: the same one only if it is still open, answering and has the same title
+  // (Windows reuses a closed window's handle). Else a window of that title (the program started again), else 0
+  std::uintptr_t find_resume_window(std::uintptr_t handle, const std::string& title) {
+    if (capture_window_open(handle) && !IsHungAppWindow((HWND)handle)) {
+      wchar_t text[256];
+      int length = GetWindowTextW((HWND)handle, text, 256);
+      std::string now_title;
+      if (length > 0) {
+        int bytes = WideCharToMultiByte(CP_UTF8, 0, text, length, nullptr, 0, nullptr, nullptr);
+        now_title.assign(bytes, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text, length, now_title.data(), bytes, nullptr, nullptr);
+      }
+      if (title.empty() || now_title == title) {
+        return handle;
+      }
+    }
+    if (!handle || title.empty()) {
+      return 0;
+    }
+    refresh_capture_windows();
+    for (const auto& w : capture_windows) {
+      if (w.title == title && !IsHungAppWindow((HWND)w.handle)) {
+        return w.handle;
+      }
+    }
+    return 0;
+  }
+
   // thumb_pixels gets the picture as rgba, at most max_width wide. handle 0 is the screen
   bool grab_window_rgba(std::uintptr_t handle, int max_width, fan::vec2i& size) {
     HWND hwnd = (HWND)handle;
@@ -214,7 +242,7 @@
       height = GetSystemMetrics(SM_CYSCREEN);
     }
     else {
-      if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, &rect)) {
+      if (!IsWindow(hwnd) || IsIconic(hwnd) || IsHungAppWindow(hwnd) || !GetWindowRect(hwnd, &rect)) {
         return false;
       }
       width = rect.right - rect.left;
@@ -691,6 +719,13 @@
       nx >= 0.f && nx <= 1.f && ny >= 0.f && ny <= 1.f;
     std::uint16_t x = (std::uint16_t)(std::clamp(nx, 0.f, 1.f) * 65535.f);
     std::uint16_t y = (std::uint16_t)(std::clamp(ny, 0.f, 1.f) * 65535.f);
+    // watching yourself: your pointer over your own picture, as the viewers see it
+    if (show_own_stream) {
+      rt->host_cursor.x.store(std::clamp(nx, 0.f, 1.f));
+      rt->host_cursor.y.store(std::clamp(ny, 0.f, 1.f));
+      rt->host_cursor.visible.store(visible);
+      rt->host_cursor.updated_ms.store(steady_ms());
+    }
 
     bool changed = (int)visible != cursor_last_visible || (visible && (x != cursor_last_x || y != cursor_last_y));
     bool repeat = now - cursor_sent_at > std::chrono::seconds(1);
