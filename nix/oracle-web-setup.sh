@@ -1,7 +1,7 @@
 #!/bin/bash
 # Adds the web page (watch and share from a browser) next to the ecps server on an Oracle instance.
 # Run once on an instance that has the server (oracle-cloud-init.sh):
-#   curl -sL https://raw.githubusercontent.com/6413/ecps_gui/master/nix/oracle-web-setup.sh | sudo bash
+#   curl -sL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | sudo bash
 #
 # What it does: the ecps server starts the web gateway itself (on 127.0.0.1:8080, from /opt/ecps/web-src/web), and
 # Caddy puts it on https (browsers only decode video on https pages) with a free certificate. Without a domain of your own the address is
@@ -70,7 +70,7 @@ set -euo pipefail
 $NIX build --refresh nixpkgs#nodejs_22 --out-link /opt/ecps/node
 $NIX build nixpkgs#caddy --out-link /opt/ecps/caddy
 if [ -d /opt/ecps/web-src/.git ]; then
-  git -C /opt/ecps/web-src fetch --depth 1 origin master
+  git -C /opt/ecps/web-src fetch --depth 1 origin HEAD
   git -C /opt/ecps/web-src reset --hard FETCH_HEAD
 else
   git clone --depth 1 $REPO /opt/ecps/web-src

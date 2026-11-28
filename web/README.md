@@ -37,7 +37,7 @@ On Windows cmd use `set NAME=value` first, in PowerShell `$env:NAME = 'value'`.
 Next to an ecps server set up with `nix/oracle-cloud-init.sh` (a new one does this itself), once:
 
 ```bash
-curl -sL https://raw.githubusercontent.com/6413/ecps_gui/master/nix/oracle-web-setup.sh | sudo bash
+curl -sL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | sudo bash
 ```
 
 It prints the page's https address (your-ip.sslip.io, or `DOMAIN=...` for your own) and its password. Open TCP 80 and

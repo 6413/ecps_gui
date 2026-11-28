@@ -207,7 +207,8 @@
         if (nameInput.trim()) {
           send({ t: 'name', name: nameInput.trim() })
         }
-        if (pendingStream) {
+        if (pendingStream || pendingCreate) {
+          pendingCreate = false
           send({ t: 'share' })
         }
         else if (pendingJoin != null) {
@@ -246,6 +247,7 @@
       }
       case 'created': {
         current = { channel: message.channel, role: 'host' }
+        selectedChannel = message.channel
         streamers = []
         watched = null
         resetChannelExtras()
@@ -374,6 +376,9 @@
     }
     else {
       chatMessages = [...chatMessages, message].sort((a, b) => a.id - b.id)
+      if (!showChat && chatReady && message.from != sessionId) {
+        chatUnread = true
+      }
     }
     if (nearBottom) {
       queueMicrotask(() => requestAnimationFrame(() => {
@@ -1157,6 +1162,107 @@
     connect()
   }
 
+
+  // ---- the layout, as in the app: the channels at the left, the stream between, the chat at the right. A panel
+  // closed with its X opens again from the bar under the stream
+  let showChannels = $state(loadSetting('ecps.showChannels', true))
+  let showChat = $state(loadSetting('ecps.showChat', true))
+  // the channel whose details show under the list: the one you are in, else the one clicked
+  let selectedChannel = $state(null)
+  let channelSearch = $state('')
+  let detailTab = $state('users')
+  let nameOpen = $state(false)
+  let shareMenu = $state(false)
+  let chatUnread = $state(false)
+  let toolbarShown = $state(true)
+  let toolbarTimer = null
+  // a channel asked for with New channel, made once the next session is ready
+  let pendingCreate = false
+
+  const shownChannels = $derived(channels.filter(c => !channelSearch.trim() ||
+    c.name.toLowerCase().includes(channelSearch.trim().toLowerCase())))
+  const detailChannel = $derived(channels.find(c => c.id == (current?.channel ?? selectedChannel)) ?? null)
+  const detailJoined = $derived(detailChannel != null && detailChannel.id == current?.channel)
+
+  function togglePanel(which) {
+    if (which == 'channels') {
+      showChannels = !showChannels
+      saveSetting('ecps.showChannels', showChannels)
+    }
+    else {
+      showChat = !showChat
+      saveSetting('ecps.showChat', showChat)
+      if (showChat) {
+        chatUnread = false
+      }
+    }
+  }
+
+  // a channel of your own, without sharing anything yet
+  function newChannel() {
+    error = ''
+    if (current) {
+      pendingCreate = true
+      freshSession()
+    }
+    else {
+      send({ t: 'share' })
+    }
+  }
+
+  function clickChannel(channel) {
+    selectedChannel = channel.id
+    if (channel.id != current?.channel) {
+      detailTab = 'users'
+    }
+  }
+
+  // the bar under the stream: shown while the mouse moves over the stream, gone when it rests
+  function pokeToolbar() {
+    toolbarShown = true
+    clearTimeout(toolbarTimer)
+    toolbarTimer = setTimeout(() => { toolbarShown = false }, 1800)
+  }
+
+  function startShare(camera) {
+    shareMenu = false
+    share(camera)
+  }
+
+  function closeMenus(event) {
+    if (!event.target.closest?.('.menu-anchor')) {
+      shareMenu = false
+      nameOpen = false
+    }
+  }
+
+  // the app's icons, drawn as lines like its own
+  const ICONS = {
+    server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    speaker: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+    muted: '<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+    pen: '<path d="M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4z"/>',
+    full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3-3 3 3"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    camera: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    leave: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>',
+    join: '<path d="M10 17l5-5-5-5M15 12H3M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
+    back: '<path d="M15 6l-6 6 6 6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    zoomIn: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/>',
+    zoomOut: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'
+  }
+  const iconSvg = name => `<svg viewBox="0 0 24 24">${ICONS[name] ?? ''}</svg>`
+
   connect()
 
   onDestroy(() => {
@@ -1169,45 +1275,76 @@
 
 <input type="file" multiple class="hidden" bind:this={fileInput} onchange={onFilesPicked}>
 
-<div class="app" class:dragging ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} role="presentation">
-  <aside class="side">
-    <header>
-      <h1>ECPS</h1>
-      <span class="status {status}">{status}</span>
-    </header>
+{#snippet ico(name)}<span class="ico" aria-hidden="true">{@html iconSvg(name)}</span>{/snippet}
 
+<div class="app" class:dragging
+  onclick={closeMenus} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} role="presentation">
+  <nav class="topbar">
+    <span class="brand">ECPS</span>
+    <span class="conn {status}" title={status}><span class="dot"></span>{status}</span>
+    <span class="grow"></span>
     {#if !needsPassword}
-      <form class="name-form" onsubmit={submitName}>
-        <label for="name" class="muted">Your name{myName ? `: ${myName}` : ''}</label>
-        <div class="inline">
-          <input id="name" maxlength="31" autocomplete="nickname" placeholder={myName || 'Name'} bind:value={nameInput}>
-          <button class="small" type="submit" disabled={status != 'online'}>Set</button>
-        </div>
-        {#if nameNote}<span class="error hint">{nameNote}</span>{/if}
-      </form>
-    {/if}
-
-    {#if needsPassword}
-      <form onsubmit={submitPassword}>
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password" bind:value={password}>
-        <button class="primary" type="submit">Enter</button>
-      </form>
-    {:else}
-      <section>
-        <h2>Channels</h2>
-        {#if visibleChannels.length == 0}
-          <p class="muted">No channels yet.</p>
+      <div class="menu-anchor">
+        <button class="chip" onclick={() => { nameOpen = !nameOpen }} title="Your name">
+          {@render ico('user')}<span>{myName || 'Set your name'}</span>
+        </button>
+        {#if nameOpen}
+          <form class="popover" onsubmit={e => { submitName(e); if (!nameNote) nameOpen = false }}>
+            <label for="name" class="muted">Your name</label>
+            <div class="inline">
+              <!-- svelte-ignore a11y_autofocus -->
+              <input id="name" maxlength="31" autocomplete="nickname" autofocus placeholder={myName || 'Name'} bind:value={nameInput}>
+              <button class="btn accent" type="submit" disabled={status != 'online'}>Set</button>
+            </div>
+            {#if nameNote}<span class="error hint">{nameNote}</span>{/if}
+          </form>
         {/if}
-        <ul>
-          {#each visibleChannels as channel (channel.id)}
-            <li class:active={current?.channel == channel.id}>
-              <button class="row" disabled={status != 'online' || !viewSupported} onclick={() => join(channel.id)}>
-                <span>
-                  {#if channel.locked}<span class="lock" title="Has a password" aria-label="Has a password">&#128274;</span>{/if}
-                  {channel.name}{channel.hostSessionId == sessionId ? ' (you)' : ''}
-                </span>
-                <span class="muted">{watching(channel)} watching</span>
+      </div>
+    {/if}
+  </nav>
+
+  <div class="body">
+  {#if showChannels}
+    <aside class="panel left">
+      <div class="panel-head">
+        <span class="panel-tab">{@render ico('server')}Channels</span>
+        <span class="grow"></span>
+        <button class="icon-btn" title="Close" onclick={() => togglePanel('channels')}>{@render ico('close')}</button>
+      </div>
+
+      {#if needsPassword}
+        <form class="pad" onsubmit={submitPassword}>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" bind:value={password}>
+          <button class="btn accent" type="submit">Enter</button>
+        </form>
+      {:else}
+        <div class="search-row">
+          <label class="search">
+            {@render ico('search')}
+            <input placeholder="Search channels" aria-label="Search channels" bind:value={channelSearch}>
+          </label>
+          {#if current}
+            <button class="icon-btn" title="Leave the channel" onclick={leave}>{@render ico('leave')}</button>
+          {/if}
+          <button class="icon-btn" title="New channel" disabled={status != 'online'} onclick={newChannel}>{@render ico('plus')}</button>
+        </div>
+
+        <ul class="channels">
+          {#each shownChannels as channel (channel.id)}
+            {@const mine = channel.hostSessionId == sessionId}
+            {@const joined = current?.channel == channel.id}
+            {@const live = joined && streamers.length > 0}
+            <li>
+              <button class="channel" class:selected={detailChannel?.id == channel.id}
+                disabled={status != 'online'} title="Double click to join"
+                onclick={() => clickChannel(channel)} ondblclick={() => { if (!joined && viewSupported) join(channel.id) }}>
+                <span class="live-dot" class:live></span>
+                <span class="channel-name">{channel.name}</span>
+                {#if mine}<span class="tag accent">yours</span>{:else if joined}<span class="tag green">joined</span>{/if}
+                {#if channel.locked}<span class="lock" title="Has a password">{@render ico('lock')}</span>{/if}
+                <span class="grow"></span>
+                <span class="viewers">{watching(channel)} {watching(channel) == 1 ? 'viewer' : 'viewers'}</span>
               </button>
               {#if lockPrompt?.channel == channel.id}
                 <form class="lock-form" onsubmit={submitChannelPassword}>
@@ -1215,236 +1352,171 @@
                   <!-- svelte-ignore a11y_autofocus -->
                   <input type="password" placeholder="Channel password" autocomplete="off" autofocus
                     aria-label="Channel password" bind:value={lockPrompt.text}>
-                  <div class="file-actions">
-                    <button class="primary small" type="submit" disabled={!lockPrompt.text}>Join</button>
-                    <button class="small" type="button" onclick={() => { lockPrompt = null }}>Cancel</button>
+                  <div class="row-btns">
+                    <button class="btn accent" type="submit" disabled={!lockPrompt.text}>Join</button>
+                    <button class="btn" type="button" onclick={() => { lockPrompt = null }}>Cancel</button>
                   </div>
                 </form>
               {/if}
             </li>
           {/each}
-        </ul>
-      </section>
-
-      {#if isHost}
-        <section>
-          <h2>Channel name</h2>
-          <form onsubmit={renameChannel}>
-            <div class="inline">
-              <input maxlength="31" aria-label="New channel name" placeholder="Empty gives back your name"
-                bind:value={channelNameInput}>
-              <button class="small" type="submit">Rename</button>
-            </div>
-          </form>
-          <button class="small danger" onclick={deleteChannel}>Delete channel</button>
-        </section>
-        <section>
-          <h2>Channel password</h2>
-          <form onsubmit={e => setChannelPassword(e)}>
-            <input type="password" autocomplete="new-password" aria-label="New channel password"
-              placeholder={currentLocked ? 'New password' : 'No password, anyone can join'} bind:value={newChannelPassword}>
-            <div class="file-actions">
-              <button class="primary small" type="submit" disabled={!newChannelPassword}>Set</button>
-              {#if currentLocked}
-                <button class="small" type="button" onclick={e => setChannelPassword(e, true)}>Remove</button>
-              {/if}
-            </div>
-          </form>
-          {#if passwordNote}<p class="muted hint">{passwordNote}</p>{/if}
-        </section>
-      {/if}
-
-      {#if current && streamers.some(id => id != sessionId)}
-        <section>
-          <h2>Watching</h2>
-          <ul>
-            {#each streamers.filter(id => id != sessionId) as id (id)}
-              <li class:active={watched == id}>
-                <button class="row" disabled={!viewSupported} onclick={() => watchSource(id)}>
-                  <span>{userName(id)}</span>
-                  <span class="muted">{watched == id ? 'showing' : 'sharing'}</span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
-      {#if current}
-        <section>
-          <h2>Users</h2>
-          <ul>
-            {#each users as user (user.sessionId)}
-              <li class="user">
-                <span>
-                  {user.name}{user.sessionId == sessionId ? ' (you)' : ''}
-                  {#if user.isHost}<span class="muted">host</span>{/if}
-                </span>
-                {#if user.sessionId != sessionId}
-                  <button class="small" onclick={() => pickFile(user.sessionId)}>Send file</button>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
-      {#if current && chatReady}
-        <section class="chat">
-          <h2>Chat</h2>
-          <ul class="chat-list" bind:this={chatList}>
-            {#each chatMessages as message (message.id)}
-              {@const tag = chatTag(message.text)}
-              {@const mine = message.from == sessionId}
-              <li class="chat-message">
-                {#if tag.kind == 'pin' || tag.kind == 'unpin'}
-                  <span class="muted">{message.name} {tag.kind == 'pin' ? `pinned: ${tag.quote}` : 'unpinned a message'}</span>
-                {:else}
-                  <div class="chat-head">
-                    <span class="chat-name">{message.name}</span>
-                    <span class="muted chat-time">{chatTime(message.time)}</span>
-                  </div>
-                  {#if tag.kind == 'reply'}
-                    <div class="chat-quote muted">{tag.name}: {tag.quote}</div>
-                  {/if}
-                  <div class="chat-text">{#each chatParts(tag.body) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
-                  <div class="chat-actions">
-                    <button class="link" onclick={() => replyChat(message)}>Reply</button>
-                    {#if mine}
-                      <button class="link" onclick={() => editChat(message)}>Edit</button>
-                    {/if}
-                    {#if mine || isHost}
-                      <button class="link" onclick={() => deleteChat(message)}>Delete</button>
-                    {/if}
-                  </div>
-                {/if}
-              </li>
-            {/each}
-            {#if chatMessages.length == 0}
-              <li class="muted">No messages yet.</li>
-            {/if}
-          </ul>
-          <form onsubmit={submitChat}>
-            {#if chatEditing}
-              <div class="muted hint inline">Editing a message <button class="link" type="button" onclick={() => { chatEditing = null; chatInput = '' }}>Cancel</button></div>
-            {:else if chatReply}
-              <div class="muted hint inline">Replying to {chatReply.name} <button class="link" type="button" onclick={() => { chatReply = null }}>Cancel</button></div>
-            {/if}
-            <textarea rows="2" aria-label="Message" placeholder="Message (Enter sends, Shift+Enter new line)"
-              bind:value={chatInput} onkeydown={onChatKey}></textarea>
-            {#if chatBytes(chatInput) > 1000}
-              <span class="muted hint">{chatBytes(chatInput)} / 1024 bytes, longer is cut</span>
-            {/if}
-            <button class="primary small" type="submit" disabled={!chatInput.trim()}>{chatEditing ? 'Save' : 'Send'}</button>
-          </form>
-        </section>
-      {/if}
-
-      {#if dropPending}
-        <section>
-          <h2>Send {dropPending.length == 1 ? dropPending[0].name : `${dropPending.length} files`} to</h2>
-          <ul>
-            {#each others as user (user.sessionId)}
-              <li><button class="row" onclick={() => dropSend(user.sessionId)}>{user.name}</button></li>
-            {/each}
-          </ul>
-          <button onclick={() => { dropPending = null }}>Cancel</button>
-        </section>
-      {/if}
-
-      {#if transfers.length}
-        <section>
-          <h2>Files</h2>
-          <ul>
-            {#each transfers as item (item.handle)}
-              <li class="file">
-                <div class="file-head">
-                  <span class="name">{item.name}</span>
-                  <span class="muted">{formatBytes(item.size)}</span>
-                </div>
-                <div class="muted">{item.outgoing ? 'to' : 'from'} {userName(item.peer)}</div>
-                {#if item.state == 'transferring'}
-                  <progress max={item.size} value={item.transferred}></progress>
-                  <div class="muted">{percent(item)} {formatBytes(item.transferred)}</div>
-                {:else}
-                  <div class="muted">{item.status}</div>
-                {/if}
-                {#if item.code}
-                  <div class="muted">Code {item.code}</div>
-                {/if}
-                {#if !item.outgoing && item.state == 'offered'}
-                  <div class="file-actions">
-                    <button class="primary small" onclick={() => files.accept(item.handle)}>Accept</button>
-                    <button class="small" onclick={() => files.decline(item.handle)}>Decline</button>
-                  </div>
-                {:else if !isFinished(item)}
-                  <div class="file-actions">
-                    <button class="small" onclick={() => files.cancel(item.handle)}>Cancel</button>
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          <p class="muted hint">
-            End-to-end encrypted. If the code matches on both sides, nobody in between could read or change the file.
-            {#if !canStreamToDisk}
-              This browser keeps received files in memory (up to {formatBytes(memoryLimit)}). Use Chrome or Edge for bigger ones.
-            {/if}
-          </p>
-          {#if transfers.some(isFinished)}
-            <button class="small" onclick={() => files.clearFinished()}>Clear finished</button>
+          {#if channels.length == 0}
+            <li class="empty-list">
+              <span class="muted">No channels yet</span>
+              <button class="btn accent" disabled={status != 'online'} onclick={newChannel}>Create a channel</button>
+            </li>
+          {:else if shownChannels.length == 0}
+            <li class="empty-list"><span class="muted">No channel matches</span></li>
           {/if}
-        </section>
+        </ul>
+
+        {#if detailChannel}
+          <section class="details">
+            <div class="details-title">
+              <span class="title">{detailChannel.name}</span>
+              {#if detailChannel.hostSessionId == sessionId}<span class="tag accent">yours</span>{/if}
+            </div>
+            {#if detailJoined}
+              <div class="tabs">
+                <button class:on={detailTab == 'users'} onclick={() => { detailTab = 'users' }}>Users</button>
+                {#if isHost}
+                  <button class:on={detailTab == 'manage'} onclick={() => { detailTab = 'manage' }}>Manage</button>
+                {/if}
+                {#if transfers.length}
+                  <button class:on={detailTab == 'files'} onclick={() => { detailTab = 'files' }}>Files</button>
+                {/if}
+              </div>
+
+              {#if detailTab == 'manage' && isHost}
+                <div class="tab-body">
+                  {#if (shareSupported || cameraSupported) && audioShareSupported}
+                    <label class="check">
+                      <input type="checkbox" bind:checked={shareAudio} onchange={toggleShareAudio} disabled={sharing}>
+                      Share audio
+                    </label>
+                  {/if}
+                  <form onsubmit={renameChannel}>
+                    <span class="label">Channel name</span>
+                    <div class="inline">
+                      <input maxlength="31" aria-label="New channel name" placeholder="Empty gives back your name"
+                        bind:value={channelNameInput}>
+                      <button class="btn" type="submit">Rename</button>
+                    </div>
+                  </form>
+                  <form onsubmit={e => setChannelPassword(e)}>
+                    <span class="label">Password</span>
+                    <div class="inline">
+                      <input type="password" autocomplete="new-password" aria-label="New channel password"
+                        placeholder={currentLocked ? 'New password' : 'None, anyone can join'} bind:value={newChannelPassword}>
+                      <button class="btn accent" type="submit" disabled={!newChannelPassword}>Set</button>
+                    </div>
+                    {#if currentLocked}
+                      <button class="btn" type="button" onclick={e => setChannelPassword(e, true)}>Remove password</button>
+                    {/if}
+                    {#if passwordNote}<span class="muted hint">{passwordNote}</span>{/if}
+                  </form>
+                  <button class="btn danger" onclick={deleteChannel}>Delete channel</button>
+                </div>
+              {:else if detailTab == 'files' && transfers.length}
+                <div class="tab-body">
+                  <ul class="files">
+                    {#each transfers as item (item.handle)}
+                      <li class="file">
+                        <div class="file-head">
+                          <span class="name">{item.name}</span>
+                          <span class="muted">{formatBytes(item.size)}</span>
+                        </div>
+                        <div class="muted">{item.outgoing ? 'to' : 'from'} {userName(item.peer)}</div>
+                        {#if item.state == 'transferring'}
+                          <progress max={item.size} value={item.transferred}></progress>
+                          <div class="muted">{percent(item)} {formatBytes(item.transferred)}</div>
+                        {:else}
+                          <div class="muted">{item.status}</div>
+                        {/if}
+                        {#if item.code}<div class="muted">Code {item.code}</div>{/if}
+                        {#if !item.outgoing && item.state == 'offered'}
+                          <div class="row-btns">
+                            <button class="btn accent" onclick={() => files.accept(item.handle)}>Accept</button>
+                            <button class="btn" onclick={() => files.decline(item.handle)}>Decline</button>
+                          </div>
+                        {:else if !isFinished(item)}
+                          <div class="row-btns">
+                            <button class="btn" onclick={() => files.cancel(item.handle)}>Cancel</button>
+                          </div>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  <p class="muted hint">
+                    End-to-end encrypted. If the code matches on both sides, nobody in between could read or change the file.
+                    {#if !canStreamToDisk}
+                      This browser keeps received files in memory (up to {formatBytes(memoryLimit)}). Use Chrome or Edge for bigger ones.
+                    {/if}
+                  </p>
+                  {#if transfers.some(isFinished)}
+                    <button class="btn" onclick={() => files.clearFinished()}>Clear finished</button>
+                  {/if}
+                </div>
+              {:else}
+                <ul class="users">
+                  {#each users as user (user.sessionId)}
+                    {@const me = user.sessionId == sessionId}
+                    {@const userLive = streamers.includes(user.sessionId)}
+                    <li class="user" class:watched={watched == user.sessionId}>
+                      <span class="user-name">{user.name}</span>
+                      {#if me}<span class="muted">(you)</span>{/if}
+                      {#if user.isHost}<span class="tag accent">host</span>{/if}
+                      {#if userLive}<span class="tag red">live</span>{/if}
+                      <span class="dim">#{user.sessionId}</span>
+                      <span class="grow"></span>
+                      {#if userLive && !me}
+                        <button class="icon-btn" class:on={watched == user.sessionId} title="Watch" disabled={!viewSupported}
+                          onclick={() => watchSource(user.sessionId)}>{@render ico('eye')}</button>
+                      {/if}
+                      {#if !me}
+                        <button class="icon-btn" title="Send a file" onclick={() => pickFile(user.sessionId)}>{@render ico('file')}</button>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {:else}
+              <div class="tab-body">
+                <span class="muted">{watching(detailChannel)} watching{detailChannel.locked ? ', has a password' : ''}</span>
+                <button class="btn accent" disabled={status != 'online' || !viewSupported} onclick={() => join(detailChannel.id)}>
+                  {@render ico('join')}Join
+                </button>
+              </div>
+            {/if}
+          </section>
+        {/if}
       {/if}
 
-      <div class="actions">
-        {#if (shareSupported || cameraSupported) && audioShareSupported}
-          <label class="check">
-            <input type="checkbox" bind:checked={shareAudio} onchange={toggleShareAudio} disabled={sharing}>
-            Share audio
-          </label>
-        {/if}
-        {#if shareSupported}
-          <button class="primary" disabled={status != 'online' || sharing} onclick={() => share(false)}>
-            Share screen
-          </button>
-        {/if}
-        {#if cameraSupported}
-          <button disabled={status != 'online' || sharing} onclick={() => share(true)}>
-            Share camera
-          </button>
-        {/if}
-        {#if sharing}
-          <button onclick={stopSharing}>Stop sharing</button>
-        {/if}
-        {#if current}
-          <button onclick={leave}>Leave</button>
-        {/if}
-      </div>
-    {/if}
+      {#if !viewSupported || error || (!shareSupported && !cameraSupported && !needsPassword && status == 'online')}
+        <div class="notes">
+          {#if !viewSupported}
+            <p class="error">This browser can't play H.264 streams here. Open the https:// link, or try Chrome.</p>
+          {/if}
+          {#if !shareSupported && !cameraSupported && !needsPassword && status == 'online'}
+            <p class="muted hint">
+              {#if !window.isSecureContext}
+                Sharing needs the https:// link.
+              {:else if !encodesItself && (canRecordScreen() || canRecordCamera())}
+                Sharing from this browser needs ffmpeg on the computer that runs the web gateway (on its PATH, or named by
+                FFMPEG). Chrome and Edge share without it.
+              {:else}
+                This browser can't share video, it can only watch. Use Chrome or Edge, on a phone Chrome (Android) or Safari
+                (iPhone).
+              {/if}
+            </p>
+          {/if}
+          {#if error}<p class="error">{error}</p>{/if}
+        </div>
+      {/if}
+    </aside>
+  {/if}
 
-    {#if !viewSupported}
-      <p class="error">This browser can't play H.264 streams here. Open the https:// link, or try Chrome.</p>
-    {/if}
-    {#if !shareSupported && !cameraSupported && !needsPassword && status == 'online'}
-      <p class="muted hint">
-        {#if !window.isSecureContext}
-          Sharing needs the https:// link.
-        {:else if !encodesItself && (canRecordScreen() || canRecordCamera())}
-          Sharing from this browser needs ffmpeg on the computer that runs the web gateway (on its PATH, or named by
-          FFMPEG). Chrome and Edge share without it.
-        {:else}
-          This browser can't share video, it can only watch. Use Chrome or Edge, on a phone Chrome (Android) or Safari
-          (iPhone).
-        {/if}
-      </p>
-    {/if}
-    {#if error}
-      <p class="error">{error}</p>
-    {/if}
-  </aside>
-
-  <main class="stage" bind:this={stage}>
+  <main class="stage" bind:this={stage} onpointermove={pokeToolbar} onpointerdown={pokeToolbar}>
     <div
       class="view"
       class:hidden={watched == null}
@@ -1463,36 +1535,34 @@
       <video bind:this={video} class:hidden={!useMse} muted playsinline></video>
       <canvas class="draw-overlay" bind:this={overlay}></canvas>
     </div>
-    {#if watched != null}
-      {#if penOn}
-        <div class="pen-tools">
-          {#each PEN_COLORS as color, i (i)}
-            <button class="swatch" class:picked={penColor == i} style:background={cssColor(color)}
-              aria-label="Colour {i + 1}" onclick={() => { penColor = i }}></button>
-          {/each}
-          <button class="small" onclick={penClear}>Clear</button>
-        </div>
-      {/if}
-      <div class="controls">
-        {#if canDraw}
-          <button aria-pressed={penOn} class:on={penOn} title="Draw on the stream: everyone watching it and the one sharing it see the lines"
-            onclick={() => { penOn = !penOn; penUp() }}>{penOn ? 'Stop drawing' : 'Draw'}</button>
+
+    {#if watched == null}
+      <div class="empty-stage">
+        {#if needsPassword}
+          <span class="muted">Enter the page password at the left.</span>
+        {:else if sharing}
+          <span class="muted">You are sharing your {sharingCamera ? 'camera' : 'screen'}. Nobody else here shares.</span>
+        {:else if current}
+          <span class="muted">Nobody shares here yet. Share your screen, or wait for someone.</span>
+        {:else if channels.length == 0}
+          <span class="muted">No channels yet</span>
+          <button class="btn accent" disabled={status != 'online'} onclick={newChannel}>Create a channel</button>
+        {:else}
+          <span class="muted">Pick a channel to watch</span>
         {/if}
-        <button aria-label="Zoom out" disabled={zoom <= 1} onclick={() => zoomAt(zoom / ZOOM_STEP)}>-</button>
-        <button aria-label="Reset zoom" disabled={zoom == 1} onclick={resetZoom}>{Math.round(zoom * 100)}%</button>
-        <button aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onclick={() => zoomAt(zoom * ZOOM_STEP)}>+</button>
-        {#if audioPlaySupported}
-          <button aria-pressed={!audioMuted} onclick={toggleMute}>{audioMuted ? 'Unmute' : 'Mute'}</button>
-        {/if}
-        <button onclick={fullscreen}>Fullscreen</button>
       </div>
-    {:else if sharing}
-      <p class="muted">You are sharing your {sharingCamera ? 'camera' : 'screen'}. Nobody else here shares.</p>
-    {:else if current}
-      <p class="muted">Nobody shares here yet. Share your screen, or wait for someone.</p>
-    {:else}
-      <p class="muted">Pick a channel to watch.</p>
     {/if}
+
+    {#if watched != null && penOn}
+      <div class="pen-tools">
+        {#each PEN_COLORS as color, i (i)}
+          <button class="swatch" class:picked={penColor == i} style:background={cssColor(color)}
+            aria-label="Colour {i + 1}" onclick={() => { penColor = i }}></button>
+        {/each}
+        <button class="btn" onclick={penClear}>Clear</button>
+      </div>
+    {/if}
+
     {#if ownStream}
       <!-- what goes out, mirrored like a mirror for the camera -->
       <div class="own">
@@ -1502,291 +1572,656 @@
         {#if gatewayStats}<span class="own-stats">{gatewayStats}</span>{/if}
       </div>
     {/if}
+
+    {#if dropPending}
+      <div class="drop-popup">
+        <span class="title">Send {dropPending.length == 1 ? dropPending[0].name : `${dropPending.length} files`} to</span>
+        <ul>
+          {#each others as user (user.sessionId)}
+            <li><button class="btn wide" onclick={() => dropSend(user.sessionId)}>{user.name}</button></li>
+          {/each}
+        </ul>
+        <button class="btn" onclick={() => { dropPending = null }}>Cancel</button>
+      </div>
+    {/if}
+
+    {#if !needsPassword}
+      <div class="toolbar" class:shown={toolbarShown || watched == null || shareMenu}>
+        <div class="tb-side">
+          <button class="icon-btn" class:on={showChannels} title="Channels" onclick={() => togglePanel('channels')}>{@render ico('server')}</button>
+          {#if audioPlaySupported && watched != null}
+            <button class="icon-btn" title={audioMuted ? 'Unmute' : 'Mute'} onclick={toggleMute}>{@render ico(audioMuted ? 'muted' : 'speaker')}</button>
+          {/if}
+          <span class="conn-dot {status}" title={status}></span>
+          {#if canDraw}
+            <button class="icon-btn" class:on={penOn} aria-pressed={penOn}
+              title="Draw on the stream: everyone watching it and the one sharing it see the lines"
+              onclick={() => { penOn = !penOn; penUp() }}>{@render ico('pen')}</button>
+          {/if}
+          {#if watched != null}
+            <button class="icon-btn" title="Zoom out" disabled={zoom <= 1} onclick={() => zoomAt(zoom / ZOOM_STEP)}>{@render ico('zoomOut')}</button>
+            <button class="zoom-text" title="Reset zoom" disabled={zoom == 1} onclick={resetZoom}>{Math.round(zoom * 100)}%</button>
+            <button class="icon-btn" title="Zoom in" disabled={zoom >= MAX_ZOOM} onclick={() => zoomAt(zoom * ZOOM_STEP)}>{@render ico('zoomIn')}</button>
+          {/if}
+        </div>
+
+        <div class="tb-center">
+          {#if sharing}
+            <button class="pill stop" onclick={stopSharing}>{@render ico('stop')}Stop sharing</button>
+          {:else if shareSupported || cameraSupported}
+            <div class="menu-anchor pill-group">
+              <button class="pill go" disabled={status != 'online'} onclick={() => startShare(!shareSupported)}>
+                {@render ico(shareSupported ? 'monitor' : 'camera')}{shareSupported ? 'Share screen' : 'Share camera'}
+              </button>
+              {#if shareSupported && cameraSupported}
+                <button class="pill go more" title="More" disabled={status != 'online'} onclick={() => { shareMenu = !shareMenu }}>{@render ico('chevron')}</button>
+              {/if}
+              {#if shareMenu}
+                <div class="popover up">
+                  <button class="menu-item" onclick={() => startShare(false)}>{@render ico('monitor')}Share screen</button>
+                  <button class="menu-item" onclick={() => startShare(true)}>{@render ico('camera')}Share camera</button>
+                  {#if audioShareSupported}
+                    <label class="check menu-item">
+                      <input type="checkbox" bind:checked={shareAudio} onchange={toggleShareAudio}>
+                      Share audio
+                    </label>
+                  {/if}
+                </div>
+              {/if}
+            </div>
+          {/if}
+        </div>
+
+        <div class="tb-side right">
+          {#if current && chatReady}
+            <button class="icon-btn" class:on={showChat} title="Chat" onclick={() => togglePanel('chat')}>
+              {@render ico('chat')}{#if chatUnread && !showChat}<span class="unread"></span>{/if}
+            </button>
+          {/if}
+          <button class="icon-btn" title="Fullscreen" onclick={fullscreen}>{@render ico('full')}</button>
+        </div>
+      </div>
+    {/if}
   </main>
+
+  {#if showChat && current && chatReady}
+    <aside class="panel right">
+      <div class="panel-head">
+        <span class="panel-tab">{@render ico('chat')}Chat</span>
+        <span class="grow"></span>
+        <button class="icon-btn" title="Close" onclick={() => togglePanel('chat')}>{@render ico('close')}</button>
+      </div>
+      <ul class="chat-list" bind:this={chatList}>
+        {#each chatMessages as message (message.id)}
+          {@const tag = chatTag(message.text)}
+          {@const mine = message.from == sessionId}
+          <li class="chat-message">
+            {#if tag.kind == 'pin' || tag.kind == 'unpin'}
+              <span class="muted">{message.name} {tag.kind == 'pin' ? `pinned: ${tag.quote}` : 'unpinned a message'}</span>
+            {:else}
+              <div class="chat-head">
+                <span class="chat-name">{message.name}</span>
+                <span class="muted chat-time">{chatTime(message.time)}</span>
+              </div>
+              {#if tag.kind == 'reply'}
+                <div class="chat-quote muted">{tag.name}: {tag.quote}</div>
+              {/if}
+              <div class="chat-text">{#each chatParts(tag.body) as part, i (i)}{#if part.url}<a href={part.url} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</div>
+              <div class="chat-actions">
+                <button class="link" onclick={() => replyChat(message)}>Reply</button>
+                {#if mine}
+                  <button class="link" onclick={() => editChat(message)}>Edit</button>
+                {/if}
+                {#if mine || isHost}
+                  <button class="link" onclick={() => deleteChat(message)}>Delete</button>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+        {#if chatMessages.length == 0}
+          <li class="muted">No messages yet.</li>
+        {/if}
+      </ul>
+      <form class="chat-form" onsubmit={submitChat}>
+        {#if chatEditing}
+          <div class="muted hint inline">Editing a message <button class="link" type="button" onclick={() => { chatEditing = null; chatInput = '' }}>Cancel</button></div>
+        {:else if chatReply}
+          <div class="muted hint inline">Replying to {chatReply.name} <button class="link" type="button" onclick={() => { chatReply = null }}>Cancel</button></div>
+        {/if}
+        <textarea rows="2" aria-label="Message" placeholder="Message (Enter sends, Shift+Enter new line)"
+          bind:value={chatInput} onkeydown={onChatKey}></textarea>
+        {#if chatBytes(chatInput) > 1000}
+          <span class="muted hint">{chatBytes(chatInput)} / 1024 bytes, longer is cut</span>
+        {/if}
+        <button class="btn accent" type="submit" disabled={!chatInput.trim()}>{chatEditing ? 'Save' : 'Send'}</button>
+      </form>
+    </aside>
+  {/if}
+  </div>
 </div>
 
 <style>
   :global(:root) {
-    --bg: #101114;
-    --panel: #181a1f;
-    --line: #2a2d34;
-    --text: #e8e9ec;
-    --muted: #9195a0;
-    --accent: #4f8cff;
-    --danger: #ff6b6b;
+    --accent: #1959ff;
+    --accent-hover: #337aff;
+    --bg: #070b18;
+    --panel: rgba(14, 20, 40, 0.72);
+    --surface: rgba(255, 255, 255, 0.05);
+    --surface-hover: rgba(255, 255, 255, 0.09);
+    --line: rgba(255, 255, 255, 0.07);
+    --text: #e6e6e6;
+    --muted: #909090;
+    --dim: #6a6a6a;
+    --danger: #ff4040;
+    --green: #3ccf6e;
   }
   :global(html, body, #app) {
     height: 100%;
     margin: 0;
   }
   :global(body) {
-    background: var(--bg);
+    background:
+      radial-gradient(ellipse at 20% 0%, rgba(25, 89, 255, 0.22), transparent 60%),
+      radial-gradient(ellipse at 100% 100%, rgba(25, 89, 255, 0.12), transparent 55%),
+      var(--bg);
     color: var(--text);
-    font: 15px/1.45 system-ui, sans-serif;
+    font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
   }
   .app {
-    display: grid;
-    grid-template-columns: 280px 1fr;
-    height: 100dvh;
-  }
-  .side {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 16px;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
-    overflow-y: auto;
+    padding: 0 6px 6px;
+    height: 100dvh;
+    box-sizing: border-box;
   }
-  header {
+  .body {
+    flex: 1;
+    display: flex;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  /* ---- top bar */
+  .topbar {
+    flex: none;
+    height: 40px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
+    padding: 0 6px;
   }
-  h1 {
-    margin: 0;
-    font-size: 18px;
+  .brand {
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #fff;
   }
-  h2 {
-    margin: 0 0 8px;
+  .conn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     color: var(--muted);
     font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
-  ul {
+  .dot, .conn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #777;
+  }
+  .conn.online .dot, .conn-dot.online { background: var(--green); }
+  .conn-dot { margin: 0 6px; }
+  .grow { flex: 1; }
+
+  /* ---- panels */
+  .panel {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 0 24px rgba(25, 89, 255, 0.08);
   }
-  button, input {
+  .panel.left, .panel.right { flex: none; width: 300px; }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 4px 0 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: rgba(25, 89, 255, 0.35);
+    border-radius: 6px 6px 0 0;
+    border-bottom: 2px solid var(--accent);
+    font-weight: 600;
+  }
+  .pad { padding: 10px; }
+
+  /* ---- controls */
+  button, input, textarea {
     font: inherit;
     color: inherit;
   }
-  button {
-    min-height: 40px;
-    padding: 8px 12px;
-    background: transparent;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    cursor: pointer;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  input {
+  button { cursor: pointer; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  input, textarea {
     width: 100%;
     box-sizing: border-box;
-    min-height: 40px;
-    padding: 8px;
-    background: var(--bg);
+    padding: 6px 8px;
+    background: rgba(0, 0, 0, 0.35);
     border: 1px solid var(--line);
     border-radius: 6px;
+    outline: none;
   }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; }
   form {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 4px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); }
+  .btn.accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.accent:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn.danger { color: var(--danger); border-color: rgba(255, 64, 64, 0.5); }
+  .btn.danger:hover:not(:disabled) { background: rgba(255, 64, 64, 0.15); }
+  .btn.wide { width: 100%; justify-content: flex-start; }
+  .icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+  .icon-btn.on { color: #fff; background: rgba(25, 89, 255, 0.35); }
+  .ico { display: inline-flex; width: 18px; height: 18px; }
+  .ico :global(svg) {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  .chip:hover { background: var(--surface-hover); }
+  .menu-anchor { position: relative; }
+  .popover {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    min-width: 240px;
+    padding: 10px;
+    background: rgba(14, 20, 40, 0.96);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  .popover.up {
+    top: auto;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    min-width: 180px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .menu-item:hover { background: var(--surface-hover); }
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .row-btns { display: flex; gap: 6px; }
   .check {
     display: flex;
     align-items: center;
     gap: 8px;
     cursor: pointer;
   }
-  .check input {
-    width: auto;
-    min-height: 0;
-    margin: 0;
-  }
-  .primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
-  .row {
+  .check input { width: auto; margin: 0; accent-color: var(--accent); }
+  .label { color: var(--muted); font-size: 12px; }
+
+  /* ---- channels */
+  .search-row {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    padding: 8px;
+  }
+  .search {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: var(--muted);
+  }
+  .search .ico { position: absolute; left: 8px; width: 15px; height: 15px; }
+  .search input { padding-left: 30px; }
+  ul {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .channels {
+    gap: 2px;
+    padding: 0 8px 8px;
+    overflow-y: auto;
+    flex: 1 1 40%;
+    min-height: 80px;
+  }
+  .channel {
+    position: relative;
+    display: flex;
+    align-items: center;
     gap: 8px;
     width: 100%;
+    padding: 8px 10px 8px 14px;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
     text-align: left;
   }
-  li.active .row {
-    border-color: var(--accent);
+  .channel:hover:not(:disabled) { background: var(--surface-hover); }
+  .channel.selected { background: rgba(25, 89, 255, 0.22); }
+  .channel.selected::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
   }
-  .lock {
-    margin-right: 4px;
-    font-size: 0.85em;
+  .live-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #666;
   }
-  .lock-form {
-    margin-top: 6px;
+  .live-dot.live { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+  .channel-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lock { display: inline-flex; color: var(--muted); }
+  .lock .ico { width: 13px; height: 13px; }
+  .viewers { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .tag {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .tag.accent { background: rgba(25, 89, 255, 0.3); color: #9db8ff; }
+  .tag.green { background: rgba(60, 207, 110, 0.2); color: var(--green); }
+  .tag.red { background: rgba(255, 64, 64, 0.22); color: #ff7b7b; }
+  .empty-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 20px 0;
+  }
+  .lock-form { padding: 6px 10px 8px; }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 60%;
+    min-height: 0;
+    border-top: 1px solid var(--line);
+  }
+  .details-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px 4px;
+  }
+  .title { font-weight: 700; font-size: 15px; }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    padding: 4px 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs button {
+    padding: 6px 12px;
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+  }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: #fff; border-bottom-color: var(--accent); }
+  .tab-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 10px 12px;
+    overflow-y: auto;
+  }
+  .users {
+    gap: 2px;
+    padding: 6px 8px;
+    overflow-y: auto;
   }
   .user {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 0;
-  }
-  .small {
+    gap: 6px;
     min-height: 32px;
-    padding: 4px 10px;
-  }
-  .inline {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .name-form {
-    gap: 4px;
-  }
-  .danger {
-    color: var(--danger);
-    border-color: var(--danger);
-    margin-top: 8px;
-  }
-  textarea {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 8px;
-    font: inherit;
-    color: inherit;
-    background: var(--bg);
-    border: 1px solid var(--line);
+    padding: 0 6px;
     border-radius: 6px;
-    resize: vertical;
   }
-  .chat-list {
-    max-height: 40vh;
-    overflow-y: auto;
-    gap: 8px;
-    margin-bottom: 8px;
-  }
-  .chat-message {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .chat-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .chat-name {
-    font-weight: 600;
-    color: #f2cc73;
-  }
-  .chat-time {
-    font-size: 11px;
-  }
-  .chat-quote {
-    padding-left: 6px;
-    border-left: 2px solid var(--line);
-    font-size: 13px;
-  }
-  .chat-text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .chat-text a {
-    color: var(--accent);
-  }
-  .chat-text a:hover {
-    color: #8fb6ff;
-  }
-  .chat-actions {
-    display: flex;
-    gap: 10px;
-  }
-  .link {
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .link:hover {
-    color: var(--text);
-  }
+  .user:hover { background: var(--surface); }
+  .user.watched { background: rgba(25, 89, 255, 0.15); }
+  .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dim { color: var(--dim); font-size: 12px; }
+  .files { gap: 6px; }
   .file {
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: 8px;
-    border: 1px solid var(--line);
+    background: var(--surface);
     border-radius: 6px;
   }
-  .file-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
+  .file-head { display: flex; justify-content: space-between; gap: 8px; }
+  .name { overflow-wrap: anywhere; }
+  progress { width: 100%; accent-color: var(--accent); }
+  .notes { padding: 8px 12px; border-top: 1px solid var(--line); }
+
+  /* ---- chat */
+  .chat-list {
+    flex: 1;
+    gap: 10px;
+    padding: 10px 12px;
+    overflow-y: auto;
   }
-  .name {
-    overflow-wrap: anywhere;
-  }
-  .file-actions {
-    display: flex;
-    gap: 8px;
-  }
-  .hint {
-    margin: 8px 0;
-    font-size: 12px;
-  }
-  progress {
-    width: 100%;
-  }
-  .app.dragging .stage {
-    outline: 3px dashed var(--accent);
-    outline-offset: -6px;
-  }
-  .actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: auto;
-  }
-  .muted {
-    color: var(--muted);
-  }
-  .error {
-    margin: 0;
-    color: var(--danger);
-  }
-  .status {
+  .chat-message { display: flex; flex-direction: column; gap: 2px; }
+  .chat-head { display: flex; justify-content: space-between; gap: 8px; }
+  .chat-name { font-weight: 600; color: #f2cc73; }
+  .chat-time { font-size: 11px; }
+  .chat-quote { padding-left: 6px; border-left: 2px solid var(--accent); font-size: 13px; }
+  .chat-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-text a { color: #5b8cff; }
+  .chat-text a:hover { color: #8fb0ff; }
+  .chat-actions { display: flex; gap: 10px; }
+  .chat-form { padding: 8px; border-top: 1px solid var(--line); }
+  .link {
+    padding: 0;
+    background: none;
+    border: 0;
     color: var(--muted);
     font-size: 12px;
   }
-  .status.online {
-    color: #4cd08a;
-  }
+  .link:hover { color: var(--text); }
+
+  .muted { color: var(--muted); }
+  .error { margin: 0; color: var(--danger); }
+  .hint { margin: 4px 0; font-size: 12px; }
+  .hidden { display: none; }
+
+  /* ---- stream */
   .stage {
+    flex: 1;
     position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     min-width: 0;
     min-height: 0;
-    background: #000;
-  }
-  canvas, video {
-    max-width: 100%;
-    max-height: 100%;
-  }
-  .hidden {
-    display: none;
-  }
-  .stage {
     overflow: hidden;
+    background: #000;
+    border-radius: 8px;
+  }
+  .app.dragging .stage { outline: 3px dashed var(--accent); outline-offset: -6px; }
+  canvas, video { max-width: 100%; max-height: 100%; }
+  .view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+  }
+  .view.zoomed { cursor: grab; }
+  .view.hidden { display: none; }
+  .draw-overlay {
+    position: absolute;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
+  }
+  .empty-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px 60px;
+    text-align: center;
+  }
+  .toolbar {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: calc(100% - 24px);
+    padding: 6px 8px;
+    background: rgba(14, 20, 40, 0.82);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .toolbar.shown, .toolbar:hover, .toolbar:focus-within { opacity: 1; pointer-events: auto; }
+  .tb-side { display: flex; align-items: center; gap: 2px; }
+  .zoom-text {
+    min-width: 46px;
+    padding: 4px;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .zoom-text:hover:not(:disabled) { background: var(--surface-hover); }
+  .pill-group { display: flex; gap: 1px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 999px;
+    color: #fff;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill.go { background: #1a720d; }
+  .pill.go:hover:not(:disabled) { background: #269c12; }
+  .pill.stop { background: #990d0d; }
+  .pill.stop:hover { background: #c91212; }
+  .pill-group .pill.go:first-child:not(:last-child) { border-radius: 999px 0 0 999px; padding-right: 12px; }
+  .pill.more { border-radius: 0 999px 999px 0; padding: 0 10px; }
+  .unread {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
   }
   .own {
     position: absolute;
     right: 12px;
-    bottom: 12px;
+    top: 12px;
     width: min(28%, 240px);
     display: flex;
     flex-direction: column;
@@ -1801,49 +2236,12 @@
     border-radius: 6px;
     background: #000;
   }
+  .own-preview.mirrored { transform: scaleX(-1); }
   .own-stats {
     font-size: 11px;
     color: var(--muted);
     text-align: right;
     text-shadow: 0 0 3px #000;
-  }
-  .own-preview.mirrored {
-    transform: scaleX(-1);
-  }
-  .view {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-  }
-  .view.zoomed {
-    cursor: grab;
-  }
-  .view.hidden {
-    display: none;
-  }
-  .controls {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    display: flex;
-    gap: 4px;
-  }
-  .controls button {
-    min-width: 40px;
-    background: rgba(0, 0, 0, 0.6);
-  }
-  .controls button.on {
-    border-color: var(--accent);
-  }
-  .draw-overlay {
-    position: absolute;
-    pointer-events: none;
-    max-width: none;
-    max-height: none;
   }
   .pen-tools {
     position: absolute;
@@ -1854,34 +2252,39 @@
     flex-direction: column;
     gap: 6px;
     padding: 6px;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(14, 20, 40, 0.82);
     border-radius: 8px;
     z-index: 3;
   }
   .swatch {
-    width: 28px;
-    min-height: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.3);
   }
-  .swatch.picked {
-    border-color: #fff;
-    transform: scale(1.15);
+  .swatch.picked { border-color: #fff; transform: scale(1.15); }
+  .drop-popup {
+    position: absolute;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 240px;
+    padding: 12px;
+    background: rgba(14, 20, 40, 0.96);
+    border: 1px solid var(--line);
+    border-radius: 8px;
   }
+  .drop-popup ul { gap: 4px; }
+
+  /* ---- phones: the stream on top, the panels under it */
   @media (max-width: 720px) {
-    .app {
-      grid-template-columns: 1fr;
-      grid-template-rows: 56dvh 1fr;
-    }
-    .stage {
-      grid-row: 1;
-    }
-    .side {
-      grid-row: 2;
-      border-right: 0;
-      border-top: 1px solid var(--line);
-    }
+    .app { height: auto; min-height: 100dvh; }
+    .body { flex-direction: column; }
+    .stage { flex: none; height: 50dvh; order: -1; }
+    .panel.left, .panel.right { width: auto; max-height: 70dvh; }
+    .toolbar { gap: 6px; }
+    .pill { padding: 0 12px; }
   }
 </style>

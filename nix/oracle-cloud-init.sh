@@ -127,6 +127,6 @@ echo "Remember the VCN security list: ingress TCP $PORT and UDP $PORT from 0.0.0
 
 # ---- the web page, from the same repo
 if [ "$WEB" = 1 ]; then
-  curl -sfL https://raw.githubusercontent.com/6413/ecps_gui/master/nix/oracle-web-setup.sh | ECPS_PORT=$PORT bash ||
+  curl -sfL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | ECPS_PORT=$PORT bash ||
     echo "web page setup failed, run it again later (see nix/oracle-web-setup.sh)"
 fi
