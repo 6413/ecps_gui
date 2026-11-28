@@ -658,15 +658,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               if (gui::begin_child("HostControls", fan::vec2(0, 0), gui::child_flags_always_use_window_padding)) {
                 gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 10.f));
                 if (gui::settings_switch("Preview own stream", &gui_ptr->show_own_stream, "Shows your own shared screen here")) {
-                  if (auto rt = get_render_thread(); rt) {
-                    if (gui_ptr->show_own_stream) {
-                      rt->screen_encoder.encode_write_flags |= codec_update_e::force_keyframe;
-                    }
-                    else {
-                      ecps_flick("picture cleared: own preview turned off");
-                      rt->network_frame.set_image(engine.default_texture);
-                    }
-                  }
+                  gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
                 }
                 gui_ptr->render_share_audio_checkbox();
                 gui_ptr->render_channel_password_controls(gui_ptr->selected_channel_id);

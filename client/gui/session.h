@@ -254,6 +254,25 @@
   // who to watch
   void render_watch_picker(f32_t width);
 
+  // your own shared screen in the stream view (Preview own stream, and Yourself in the watch picker)
+  void set_own_stream_shown(bool shown) {
+    show_own_stream = shown;
+    auto rt = get_render_thread();
+    if (!rt) {
+      return;
+    }
+    if (shown) {
+      rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+    }
+    else {
+      ecps_flick("picture cleared: own preview turned off");
+      rt->network_frame.set_image(engine.default_texture);
+      // the one watched starts again from its next keyframe
+      ecps_backend.view_need_keyframe = true;
+      request_idr_reset();
+    }
+  }
+
 
   bool watch_active = false;
   std::uint32_t watch_channel = 0;

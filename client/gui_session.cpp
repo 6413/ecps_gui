@@ -921,7 +921,11 @@ void render_thread_t::ecps_gui_t::update_stream_state() {
   }
 
 std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streamer_option_t>& options) const {
-    std::string preview = options.empty() ? "Nobody is sharing" : "Pick who to watch";
+    bool sharing = ecps_backend.is_streaming_to_any_channel();
+    if (sharing && show_own_stream) {
+      return "Watching yourself";
+    }
+    std::string preview = options.empty() && !sharing ? "Nobody is sharing" : "Pick who to watch";
     for (const auto& option : options) {
       if (watch_active && (std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
         preview = "Watching " + option.name;
@@ -931,9 +935,9 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
   }
 
 void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
-    // with nobody sharing there is nobody to pick
+    // with nobody sharing there is nobody to pick (yourself counts while you share)
     auto options = streamer_options();
-    if (options.empty()) {
+    if (options.empty() && !ecps_backend.is_streaming_to_any_channel()) {
       top_overlay_alpha = 0.f;
       return;
     }
@@ -977,9 +981,18 @@ void render_thread_t::ecps_gui_t::render_watch_picker(f32_t width) {
     std::string preview = watch_preview(options);
     gui::push_item_width(width);
     if (gui::begin_combo("##watch_picker", preview)) {
+      // your own shared screen, the same as Preview own stream: the frames you send, shown here
+      bool sharing = ecps_backend.is_streaming_to_any_channel();
+      if (sharing && gui::selectable("Yourself##watch_self", show_own_stream) && !show_own_stream) {
+        set_own_stream_shown(true);
+      }
       for (const auto& option : options) {
-        bool selected = watch_active && (std::uint32_t)option.channel.i == watch_channel && option.session == watch_source;
+        bool selected = !(sharing && show_own_stream) && watch_active && (std::uint32_t)option.channel.i == watch_channel &&
+          option.session == watch_source;
         if (gui::selectable(option.name + "##watch" + std::to_string(option.channel.i) + "_" + std::to_string(option.session), selected)) {
+          if (show_own_stream) {
+            set_own_stream_shown(false);
+          }
           set_watch(option.channel, option.session);
         }
       }

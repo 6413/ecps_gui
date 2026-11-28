@@ -29,6 +29,10 @@
 
   // the screen this client draws on: the one it watches in the channel it views, the host's by default
   bool pen_target(ecps_backend_t::Protocol_ChannelID_t& channel_id, std::uint32_t& source) {
+    // watching yourself: the picture is your own screen, the pen is for others' screens
+    if (show_own_stream && ecps_backend.is_streaming_to_any_channel()) {
+      return false;
+    }
     for (const auto& channel : ecps_backend.channel_info) {
       if (!channel.is_viewing || !ecps_backend.draw_known(channel.channel_id)) {
         continue;
@@ -188,6 +192,10 @@
     if (!pen_target(channel_id, source)) {
       pen_on = false;
       pen_stop();
+      // your own screen shown: the lines the viewers draw on it
+      if (show_own_stream && ecps_backend.is_streaming_to_any_channel()) {
+        draw_strokes(gui::get_window_draw_list(), frame_min, frame_size, (std::uint32_t)ecps_backend.session_id.i);
+      }
       return;
     }
     // what the pen draws on changed: the line ends
