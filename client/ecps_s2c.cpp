@@ -409,6 +409,25 @@ ecps_backend_t::ecps_backend_t() {
       }
     }
   #endif
+    // a stream started or stopped in a channel we're in: a sound. Not for the first list after joining
+    if (backend.is_channel_joined(msg->ChannelID)) {
+      auto old = backend.channel_streamers.find((std::uint32_t)msg->ChannelID.i);
+      if (old != backend.channel_streamers.end()) {
+        auto has = [](const std::vector<std::uint32_t>& list, std::uint32_t id) {
+          return std::find(list.begin(), list.end(), id) != list.end();
+        };
+        for (auto s : streamers) {
+          if (!has(old->second, s)) {
+            notify_sounds.request(notify_sounds_t::stream_start);
+          }
+        }
+        for (auto s : old->second) {
+          if (!has(streamers, s)) {
+            notify_sounds.request(notify_sounds_t::stream_stop);
+          }
+        }
+      }
+    }
     backend.channel_streamers[(std::uint32_t)msg->ChannelID.i] = std::move(streamers);
     co_return;
   };

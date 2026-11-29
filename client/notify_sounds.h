@@ -1,10 +1,11 @@
-// Short, soft notification sounds: a chat message from someone else, someone joining the channel, someone leaving.
+// Short, soft notification sounds: a chat message from someone else, someone joining the channel, someone leaving,
+// a stream starting or stopping.
 // Made here from sine notes (soft attack, slow fade, a touch of the octave above) instead of shipped as files.
 // The network thread only marks a sound as wanted (request), the gui thread plays it (tick), so the audio
 // system is used from one thread. Several of one kind within a short time play once
 
 struct notify_sounds_t {
-  enum kind_e : std::uint32_t { message, join, leave, kind_count };
+  enum kind_e : std::uint32_t { message, join, leave, stream_start, stream_stop, kind_count };
 
   // any thread
   void request(kind_e kind) {
@@ -44,9 +45,9 @@ private:
 
   // stereo float32
   static std::vector<f32_t> render(std::initializer_list<note_t> notes, f32_t volume) {
-    constexpr f32_t attack = 0.006f;  // fast enough to sound like a tap, slow enough not to click
-    constexpr f32_t fade = 0.11f;     // time constant of the fade out
-    constexpr f32_t length = 0.45f;   // each note, by then it's quiet
+    constexpr f32_t attack = 0.025f;  // a soft swell, not a tap
+    constexpr f32_t fade = 0.2f;      // time constant of the fade out
+    constexpr f32_t length = 0.8f;    // each note, by then it's quiet
     f32_t end = 0.f;
     for (auto& n : notes) {
       end = std::max(end, n.start + length);
@@ -64,7 +65,7 @@ private:
         // the last 20 ms go to zero, no click at the end
         envelope *= std::min((length - t) / 0.02f, 1.f);
         f32_t phase = 2.f * 3.14159265f * n.frequency * t;
-        f32_t s = (std::sin(phase) + 0.12f * std::sin(2.f * phase)) * envelope * n.loudness * volume;
+        f32_t s = (std::sin(phase) + 0.04f * std::sin(2.f * phase)) * envelope * n.loudness * volume;
         pcm[i * 2] += s;
         pcm[i * 2 + 1] += s;
       }
@@ -76,11 +77,14 @@ private:
   }
 
   void build(f32_t volume) {
-    // G5 then C6, quieter than the others: it's the one heard most
-    pcm[message] = render({{783.99f, 0.f, 0.14f}, {1046.5f, 0.085f, 0.12f}}, volume);
-    // C5 E5 G5 up for a join, the same down for a leave
-    pcm[join] = render({{523.25f, 0.f, 0.15f}, {659.25f, 0.07f, 0.15f}, {783.99f, 0.14f, 0.14f}}, volume);
-    pcm[leave] = render({{783.99f, 0.f, 0.14f}, {659.25f, 0.07f, 0.15f}, {523.25f, 0.14f, 0.15f}}, volume);
+    // low and calm notes. G4 then C5, quieter than the others: it's the one heard most
+    pcm[message] = render({{392.f, 0.f, 0.15f}, {523.25f, 0.11f, 0.13f}}, volume);
+    // C4 E4 G4 up for a join, the same down for a leave
+    pcm[join] = render({{261.63f, 0.f, 0.18f}, {329.63f, 0.1f, 0.17f}, {392.f, 0.2f, 0.16f}}, volume);
+    pcm[leave] = render({{392.f, 0.f, 0.16f}, {329.63f, 0.1f, 0.17f}, {261.63f, 0.2f, 0.18f}}, volume);
+    // A3 up to E4 when a stream starts, down when it stops
+    pcm[stream_start] = render({{220.f, 0.f, 0.2f}, {329.63f, 0.16f, 0.17f}}, volume);
+    pcm[stream_stop] = render({{329.63f, 0.f, 0.17f}, {220.f, 0.16f, 0.2f}}, volume);
     for (std::uint32_t k = 0; k < kind_count; ++k) {
       if (!started[k]) {
         started[k] = players[k].start();
