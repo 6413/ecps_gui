@@ -285,14 +285,24 @@ ecps_backend_t::ecps_backend_t() {
         };
         auto me = backend.session_id.i;
         if (has(old->second, me)) {
-          for (const auto& s : sessions) {
-            if (s.session_id.i != me && !has(old->second, s.session_id.i)) {
-              notify_sounds.request(notify_sounds_t::join);
-            }
-          }
+          auto now = fan::event::now();
           for (const auto& s : old->second) {
             if (s.session_id.i != me && !has(sessions, s.session_id.i)) {
               notify_sounds.request(notify_sounds_t::leave);
+              backend.left_at_ns[s.username] = now;
+            }
+          }
+          for (const auto& s : sessions) {
+            if (s.session_id.i != me && !has(old->second, s.session_id.i)) {
+              notify_sounds.request(notify_sounds_t::join);
+              // the same name back within a few minutes: an update or a lost connection, not someone new
+              auto left = backend.left_at_ns.find(s.username);
+              if (left != backend.left_at_ns.end()) {
+                if (now - left->second < backend.came_back_window_ns) {
+                  backend.came_back_ns[s.username] = now;
+                }
+                backend.left_at_ns.erase(left);
+              }
             }
           }
         }

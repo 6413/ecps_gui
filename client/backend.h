@@ -608,6 +608,11 @@ inline struct ecps_backend_t {
   // An older server drops a connection that sends it a message it doesn't know. This turns true when the server
   // sends the name message right after login, which only a newer one does, and every newer message waits for it
   std::atomic<bool> server_new {false};
+  // someone who left and came back soon after (an update, a lost connection) gets a blue dot by their name for a
+  // while. By name: coming back gives them a new session id
+  std::unordered_map<std::string, std::uint64_t> left_at_ns;
+  std::unordered_map<std::string, std::uint64_t> came_back_ns;
+  static constexpr std::uint64_t came_back_window_ns = 180'000'000'000ull;
   // filled when the connection is lost, taken by the gui (resume_join) to join them again
   std::mutex rejoin_mutex;
   std::vector<std::string> rejoin_after_reconnect;

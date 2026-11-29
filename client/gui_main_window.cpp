@@ -567,7 +567,26 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
 
                     // in a narrow panel the name and badges stop where the buttons start, they don't run under them
                     gui::push_clip_rect(row_at, fan::vec2(row_at.x + std::max(hit_width - 4.f, 0.f), row_at.y + row_height), true);
-                    gui::set_cursor_screen_pos(row_at + fan::vec2(10.f, (row_height - gui::get_font_size()) * 0.5f));
+                    // a blue dot for someone who just came back (an update, a lost connection): full for 20 s, then it
+                    // fades out over 10 s
+                    f32_t name_x = 10.f;
+                    if (auto back = ecps_backend.came_back_ns.find(session.username); back != ecps_backend.came_back_ns.end()) {
+                      f64_t since = (f64_t)(fan::event::now() - back->second) / 1e9;
+                      if (since < 30.0) {
+                        f32_t alpha = since < 20.0 ? 1.f : (f32_t)(1.0 - (since - 20.0) / 10.0);
+                        f32_t radius = gui::get_font_size() * 0.25f;
+                        fan::vec2 center = row_at + fan::vec2(10.f + radius, row_height * 0.5f);
+                        gui::get_window_draw_list()->AddCircleFilled(center, radius, ((std::uint32_t)(alpha * 255.f) << 24) | 0x00ffa050u, 16);
+                        name_x += radius * 2.f + 6.f;
+                        if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
+                          gui::set_tooltip("Came back just now: an update or a lost connection");
+                        }
+                      }
+                      else {
+                        ecps_backend.came_back_ns.erase(back);
+                      }
+                    }
+                    gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, (row_height - gui::get_font_size()) * 0.5f));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
                     if (is_me) {
                       gui::same_line(0, 6.f);
