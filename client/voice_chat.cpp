@@ -217,7 +217,10 @@ void voice_chat_t::on_packet(channel_id_t channel_id, std::uint32_t session, con
       speaker->norm_level = 0.f;
     }
     for (std::int16_t i = 0; speaker->receiving && i < std::min<std::int16_t>(gap, max_concealed); ++i) {
-      if (speaker->decoder.conceal(pcm.data()) > 0) {
+      // the one right before this packet comes back from the copy this packet carries of it (FEC), the rest guessed
+      bool rebuilt = i == gap - 1 &&
+        speaker->decoder.decode_fec(data + sizeof(header_t), (std::int32_t)(size - sizeof(header_t)), pcm.data()) > 0;
+      if (rebuilt || speaker->decoder.conceal(pcm.data()) > 0) {
         if (normalizing) {
           // a gap filled in: the gain the voice has now, without learning from it
           for (f32_t& sample : pcm) {

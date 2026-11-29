@@ -80,25 +80,43 @@ struct top_bar_t {
       bool online = ecps_backend.connected && ecps_backend.session_id.i != 0;
       bool has_server = !ecps_backend.ip.empty();
       std::string label = online ? std::string() : has_server ? "Reconnecting..." : "Offline";
-      std::uint32_t color = online ? 0xff60d060u : has_server ? 0xff30b0ffu : 0xff909090u;
+      // connected: signal bars, fewer and warmer as the ping grows (green, amber over 80 ms, red over 150 ms)
+      f32_t ping = (f32_t)ecps_backend.ping_ms;
+      int bars = ping <= 0.f || ping < 80.f ? 3 : ping < 150.f ? 2 : 1;
+      std::uint32_t color = !online ? (has_server ? 0xff30b0ffu : 0xff909090u)
+        : bars == 3 ? 0xff60d060u : bars == 2 ? 0xff30b0ffu : 0xff5050ffu;
       f32_t dot = 4.f;
       f32_t font = gui::get_font_size();
-      f32_t box_width = dot * 2.f + (label.empty() ? 0.f : 6.f + gui::calc_text_size(label).x);
+      f32_t signal = font * 1.15f;
+      f32_t box_width = online ? signal : dot * 2.f + 6.f + gui::calc_text_size(label).x;
       right -= 12.f + box_width;
       gui::set_cursor_pos(fan::vec2(right, text_y));
       fan::vec2 at = gui::get_cursor_screen_pos();
       bool clicked = gui::invisible_button("##connection_status", fan::vec2(box_width, font));
       if (gui::is_item_hovered()) {
         std::string where = ecps_backend.ip + ":" + std::to_string(ecps_backend.port);
-        gui::set_tooltip(online ? "Connected to " + where
+        gui::set_tooltip(online ? (ping > 0.f ? "Ping " + fan::number_text(ping, 0) + " ms" + std::string(1, '\n') : std::string()) +
+            "Connected to " + where
           : has_server ? "Lost the connection to " + where + ", trying again. Click to pick a server"
           : "Not connected. Click to connect to a server");
       }
       if (clicked && !online) {
         gui.drop_down_server.toggle_render_server_connect = true;
       }
-      list->AddCircleFilled(at + fan::vec2(dot, font * 0.5f), dot, faded(color), 12);
-      if (!label.empty()) {
+      if (online) {
+        // a dot and three arcs above it, opening upwards
+        fan::vec2 base = at + fan::vec2(signal * 0.5f, font * 0.92f);
+        f32_t thickness = std::max(1.5f, font * 0.13f);
+        std::uint32_t off = 0x50ffffffu;
+        list->AddCircleFilled(base, thickness * 0.85f, faded(color), 8);
+        for (int i = 0; i < 3; ++i) {
+          f32_t r = font * (0.3f + 0.27f * i);
+          list->PathArcTo(base, r, -3.14159265f * 0.75f, -3.14159265f * 0.25f, 10);
+          list->PathStroke(faded(i < bars ? color : off), 0, thickness);
+        }
+      }
+      else {
+        list->AddCircleFilled(at + fan::vec2(dot, font * 0.5f), dot, faded(color), 12);
         list->AddText(at + fan::vec2(dot * 2.f + 6.f, 0.f), faded(color), label.c_str());
       }
     }
