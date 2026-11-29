@@ -87,7 +87,9 @@
     fan::vec2 mouse_in = fan::vec2(io.MousePos) - fan::vec2(viewport->Pos.x, viewport->Pos.y);
     fan::vec2 window_size = fan::vec2(viewport->Size.x, viewport->Size.y);
     int edges = mini_resize_edges;
-    if (!edges && hovered && !over_button && !mini_dragging) {
+    // Wayland: the window keeps its frame (a program can't move its own window there), the frame moves and sizes it
+    bool own_frame = !engine.window.is_wayland();
+    if (!edges && own_frame && hovered && !over_button && !mini_dragging) {
       constexpr f32_t grip = 7.f;
       edges = (mouse_in.x < grip ? 1 : 0) | (mouse_in.x > window_size.x - grip ? 2 : 0) |
         (mouse_in.y < grip ? 4 : 0) | (mouse_in.y > window_size.y - grip ? 8 : 0);
@@ -141,7 +143,7 @@
       return;
     }
     // the mouse is read in the window: moving the window by the mouse's way from where it was grabbed keeps it there
-    if (hovered && !over_button && io.MouseClicked[0]) {
+    if (own_frame && hovered && !over_button && io.MouseClicked[0]) {
       mini_dragging = true;
       mini_grab = fan::vec2(io.MousePos) - fan::vec2(viewport->Pos.x, viewport->Pos.y);
     }

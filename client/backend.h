@@ -546,6 +546,7 @@ inline struct ecps_backend_t {
       my_username.clear();
     }
     fail_active_file_transfers("connection to the server was lost");
+    notify_sounds.request(notify_sounds_t::disconnect);
     fan::print("disconnected from server:", reason);
   }
   fan::event::task_t supervise() {

@@ -173,6 +173,7 @@
     if (offer && !popup_shown) {
       gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
       gui::open_popup("Incoming file");
+      notify_sounds.request(notify_sounds_t::notification);
       popup_shown = true;
     }
     if (!popup_shown) {

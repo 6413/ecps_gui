@@ -224,7 +224,7 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
     std::vector<column_t> columns;
     columns.push_back({"Stream", "Stream sound", stream_settings.audio_volume, 0});
     columns.push_back({"Voice", "Voice chat", stream_settings.voice_volume, 1});
-    columns.push_back({"Alerts", "Message, join and leave sounds", stream_settings.notify_volume, 2});
+    columns.push_back({"Alerts", "Message, join, leave, stream, disconnect and file offer sounds", stream_settings.notify_volume, 2});
     int voice_channel = voice_chat.wanted_channel.load();
     if (voice_chat.is_active() && voice_channel >= 0) {
       ecps_backend_t::Protocol_ChannelID_t channel_id;
