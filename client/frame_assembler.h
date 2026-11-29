@@ -93,6 +93,7 @@ struct frame_assembler_t {
     if (ahead > sequence_mask / 2) {
       // behind what was handed on: a resend that came too late, or a duplicate
       ++stats.late;
+      learn_lateness(sequence, now);
       return;
     }
     if (ahead >= restart_distance) {
@@ -105,7 +106,7 @@ struct frame_assembler_t {
     }
     // no room for it: the oldest frames are given up on until there is
     while (ahead >= slot_count) {
-      drop_next();
+      drop_next(now);
       ahead = distance(next, sequence);
     }
     if (distance(newest, sequence) <= sequence_mask / 2) {
@@ -161,6 +162,11 @@ struct frame_assembler_t {
     if (!started) {
       return;
     }
+    // the learned extra wait fades when resends come in time again: a busy moment shouldn't slow losses for good
+    if (extra_ns && now - extra_since > 10'000'000'000ull) {
+      extra_ns /= 2;
+      extra_since = now;
+    }
     std::uint16_t span = distance(next, newest);
     // everything that came was handed on: next is one past the newest, nothing waits
     if (span > sequence_mask / 2) {
@@ -200,7 +206,7 @@ struct frame_assembler_t {
       if (!waiting || now - slot.stalled_since < give_up_ns()) {
         break;
       }
-      drop_next();
+      drop_next(now);
     }
   }
 
@@ -263,7 +269,33 @@ private:
   // a resend comes back in about a round trip: ask again after that, give up after about two and a half
   std::uint64_t retry_ns() const { return std::max<std::uint64_t>(rtt_ns + rtt_ns / 4, 8'000'000ull); }
   std::uint64_t give_up_ns() const {
-    return std::clamp<std::uint64_t>(rtt_ns * 5 / 2 + 15'000'000ull, 40'000'000ull, 300'000'000ull);
+    return std::clamp<std::uint64_t>(rtt_ns * 5 / 2 + 15'000'000ull, 40'000'000ull, 300'000'000ull) + extra_ns;
+  }
+
+  // when each recent frame was given up on, to see how late its resends came after that
+  std::array<std::uint64_t, slot_count> dropped_at {};
+  std::array<std::uint16_t, slot_count> dropped_sequence {};
+  // added to the give up time: resends can come much later than the ping says (a full upload, a busy computer), and
+  // a frame given up on a moment before its resend arrives costs a wait for a keyframe, often a second
+  std::uint64_t extra_ns = 0;
+  std::uint64_t extra_since = 0;
+  static constexpr std::uint64_t max_extra_ns = 250'000'000ull;
+
+  void learn_lateness(std::uint16_t sequence, std::uint64_t now) {
+    std::size_t i = sequence % slot_count;
+    if (dropped_sequence[i] != sequence || dropped_at[i] == 0) {
+      return;
+    }
+    std::uint64_t late_by = now - dropped_at[i];
+    dropped_at[i] = 0;
+    if (late_by > max_extra_ns) {
+      return;
+    }
+    std::uint64_t want = std::min(extra_ns + late_by + 10'000'000ull, max_extra_ns);
+    if (want > extra_ns) {
+      extra_ns = want;
+    }
+    extra_since = now;
   }
 
   slot_t& slot_for(std::uint16_t sequence, std::uint64_t now) {
@@ -325,7 +357,7 @@ private:
     }
   }
 
-  void drop_next() {
+  void drop_next(std::uint64_t now) {
     slot_t& slot = slots[next % slot_count];
     ++stats.dropped;
     if (slot.used && slot.sequence == next) {
@@ -340,6 +372,8 @@ private:
     }
     slot.clear();
     loss_pending = true;
+    dropped_at[next % slot_count] = now;
+    dropped_sequence[next % slot_count] = next;
     next = (next + 1) & sequence_mask;
     deliver();
   }

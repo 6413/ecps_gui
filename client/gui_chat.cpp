@@ -705,16 +705,26 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
     }
     auto& io = gui::get_io();
     fan::vec2 middle = pos + area * 0.5f;
-    f32_t fit = std::min({1.f, area.x * 0.9f / std::max(picture.size.x, 1.f), area.y * 0.85f / std::max(picture.size.y, 1.f)});
+    // fits the whole window, the aspect ratio kept
+    f32_t fit = std::min(area.x / std::max(picture.size.x, 1.f), area.y / std::max(picture.size.y, 1.f));
 
-    // the wheel zooms at the mouse: the point under it stays there
+    // zooming in goes toward the mouse (the point under it stays there), zooming out goes back to the middle: at
+    // the fitted size or smaller the picture is centred again
     if (gui::is_window_hovered() && io.MouseWheel != 0.f) {
       f32_t old_zoom = chat_viewer_zoom;
-      chat_viewer_zoom = std::clamp(chat_viewer_zoom * std::pow(1.2f, io.MouseWheel), 0.2f, 40.f / std::max(fit, 0.01f));
-      fan::vec2 center = middle + chat_viewer_offset;
-      fan::vec2 mouse = io.MousePos;
-      center = mouse + (center - mouse) * (chat_viewer_zoom / old_zoom);
-      chat_viewer_offset = center - middle;
+      chat_viewer_zoom = std::clamp(chat_viewer_zoom * std::pow(1.2f, io.MouseWheel), 0.2f, std::max(40.f / std::max(fit, 0.01f), 1.f));
+      if (chat_viewer_zoom <= 1.f) {
+        chat_viewer_offset = 0;
+      }
+      else if (chat_viewer_zoom > old_zoom) {
+        fan::vec2 center = middle + chat_viewer_offset;
+        fan::vec2 mouse = io.MousePos;
+        center = mouse + (center - mouse) * (chat_viewer_zoom / old_zoom);
+        chat_viewer_offset = center - middle;
+      }
+      else {
+        chat_viewer_offset *= (chat_viewer_zoom - 1.f) / (old_zoom - 1.f);
+      }
     }
     fan::vec2 shown = picture.size * fit * chat_viewer_zoom;
     fan::vec2 image_min = middle + chat_viewer_offset - shown * 0.5f;

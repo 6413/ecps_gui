@@ -359,6 +359,15 @@ void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
   }
 
 void render_thread_t::ecps_gui_t::update_auto_join() {
+    {
+      std::lock_guard<std::mutex> lock(ecps_backend.rejoin_mutex);
+      for (auto& name : ecps_backend.rejoin_after_reconnect) {
+        if (!left_channels.count(name) && std::find(resume_join.begin(), resume_join.end(), name) == resume_join.end()) {
+          resume_join.push_back(std::move(name));
+        }
+      }
+      ecps_backend.rejoin_after_reconnect.clear();
+    }
     if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host) {
       return;
     }

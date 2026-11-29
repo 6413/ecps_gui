@@ -529,6 +529,22 @@ inline struct ecps_backend_t {
     if (!connected) {
       return;
     }
+    // the channels we were in, joined again once the connection is back (connect() forgets them): without this only
+    // a "Join automatically" channel came back, the rest needed a restart
+    {
+      std::lock_guard<std::mutex> lock(rejoin_mutex);
+      for (const auto& joined : channel_info) {
+        if (joined.is_own) {
+          continue;
+        }
+        for (const auto& channel : available_channels) {
+          if (channel.channel_id.i == joined.channel_id.i && !channel.name.empty() &&
+            std::find(rejoin_after_reconnect.begin(), rejoin_after_reconnect.end(), channel.name) == rejoin_after_reconnect.end()) {
+            rejoin_after_reconnect.push_back(channel.name);
+          }
+        }
+      }
+    }
     connected = false;
     tcp_secure_ready = false;
     should_stop_tcp_read.store(true);
@@ -592,6 +608,9 @@ inline struct ecps_backend_t {
   // An older server drops a connection that sends it a message it doesn't know. This turns true when the server
   // sends the name message right after login, which only a newer one does, and every newer message waits for it
   std::atomic<bool> server_new {false};
+  // filled when the connection is lost, taken by the gui (resume_join) to join them again
+  std::mutex rejoin_mutex;
+  std::vector<std::string> rejoin_after_reconnect;
 
   // the name this client wants (from the config) and what the server last answered
   std::string desired_username;
