@@ -96,6 +96,33 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
             rti.own_frame.set_tc_size(fan::vec2((f32_t)own_shown.image_size.x / own_shown.stride[0].x, 1));
             rti.own_frame.reload(own_shown.pixel_format, planes.data(),
               fan::vec2ui(own_shown.stride[0].x, own_shown.image_size.y));
+            // the CPU frame as it went up, for a preview that shows dark, green or the empty pattern: the first few,
+            // then every 10 s. Brightness is the Y plane's average over a few rows (0 black, 255 white)
+            static int cpu_told = 0;
+            static auto cpu_told_at = std::chrono::steady_clock::time_point();
+            auto cpu_now = std::chrono::steady_clock::now();
+            if (cpu_told < 3 || cpu_now - cpu_told_at > std::chrono::seconds(10)) {
+              ++cpu_told;
+              cpu_told_at = cpu_now;
+              std::uint64_t sum = 0, count = 0;
+              const auto& y = own_shown.data[0];
+              std::size_t row = own_shown.stride[0].x;
+              for (std::uint32_t r = 0; row && r < own_shown.image_size.y; r += std::max(1u, own_shown.image_size.y / 8)) {
+                for (std::size_t x = 0; x < own_shown.image_size.x && r * row + x < y.size(); x += 16) {
+                  sum += y[r * row + x];
+                  ++count;
+                }
+              }
+              std::string text = "own preview in the corner: CPU frame format " + std::to_string((int)own_shown.pixel_format) +
+                " size " + std::to_string(own_shown.image_size.x) + "x" + std::to_string(own_shown.image_size.y) + ", planes";
+              for (std::size_t i = 0; i < 4; ++i) {
+                text += " [" + std::to_string(own_shown.stride[i].x) + " stride, " + std::to_string(own_shown.data[i].size()) + " bytes]";
+              }
+              text += ", brightness " + std::to_string(count ? sum / count : 0);
+              text += std::string(", image ") + (rti.own_frame.get_image() == rti.engine.default_texture ? "EMPTY (default texture)" : "set");
+              text += ", drawn size " + std::to_string((int)rti.own_frame.get_size().x) + "x" + std::to_string((int)rti.own_frame.get_size().y);
+              fan::print(text);
+            }
           }
         });
         (void)uploaded;
