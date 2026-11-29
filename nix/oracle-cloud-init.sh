@@ -7,7 +7,7 @@
 # The VCN security list is separate: add ingress rules for TCP 43254 and UDP 43254 from 0.0.0.0/0 in the console.
 #
 # Progress: sudo tail -f /var/log/ecps-setup.log     Server log: journalctl -u ecps-server -f
-# Update to the newest commit later: sudo ecps-server-update (or sudo ecps-update, server and web page together)
+# Updates itself every 10 minutes when GitHub has a new commit, or by hand: sudo ecps-update (server and web page)
 # The web page (watch and share from a browser, on https) is set up too, WEB=0 below leaves it out. It needs TCP 80 and
 # TCP 443 in the VCN security list as well.
 set -euo pipefail
@@ -129,4 +129,10 @@ echo "Remember the VCN security list: ingress TCP $PORT and UDP $PORT from 0.0.0
 if [ "$WEB" = 1 ]; then
   curl -sfL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | ECPS_PORT=$PORT bash ||
     echo "web page setup failed, run it again later (see nix/oracle-web-setup.sh)"
+fi
+
+# ---- updates itself when GitHub has a new commit (every 10 minutes), AUTO_UPDATE=0 before running leaves it off
+if [ "${AUTO_UPDATE:-1}" = 1 ]; then
+  curl -sfL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-auto-update.sh | bash ||
+    echo "auto update setup failed, run it again later (see nix/oracle-auto-update.sh)"
 fi

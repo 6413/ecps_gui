@@ -757,6 +757,15 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
     if (gui::is_item_hovered()) {
       gui::set_mouse_cursor(on_picture ? gui::mouse_cursor_resize_all : gui::mouse_cursor_arrow);
     }
+    // right-click: the same menu the picture has in the chat
+    if (gui::is_item_hovered() && on_picture && fan::window::is_mouse_clicked(1)) {
+      gui::open_popup("##viewer_menu");
+    }
+    if (gui::begin_popup("##viewer_menu")) {
+      std::string viewed = chat_viewer_path;
+      chat_picture_menu_items(viewed, chat_viewer_message, true);
+      gui::end_popup();
+    }
 
     std::string info = name + "   " + std::to_string((int)picture.size.x) + " x " + std::to_string((int)picture.size.y) +
       "   " + std::to_string((int)std::round(fit * chat_viewer_zoom * 100.f)) + "%   Wheel zooms, drag moves, double click fits";
@@ -1180,6 +1189,7 @@ bool render_thread_t::ecps_gui_t::render_chat_picture(const std::string& text, s
     bool on_icon = gui::is_mouse_hovering_rect(icon_min, icon_max);
     auto view = [&] {
       chat_viewer_path = path;
+      chat_viewer_message = message_id;
       chat_viewer_zoom = 1.f;
       chat_viewer_offset = 0;
     };
@@ -1202,15 +1212,7 @@ bool render_thread_t::ecps_gui_t::render_chat_picture(const std::string& text, s
       draw_icon(list, icon_e::download, (icon_min + icon_max) * 0.5f, icon_box * 0.6f, on_icon ? 0xffffffffu : 0xffd0d0d0u);
     }
     if (gui::begin_popup("##chat_picture_menu" + id)) {
-      if (gui::menu_item("Reply")) {
-        chat_reply_request = message_id;
-      }
-      if (gui::menu_item("View")) {
-        view();
-      }
-      if (gui::menu_item("Save a copy")) {
-        chat_save_copy(path);
-      }
+      chat_picture_menu_items(path, message_id, false);
       gui::end_popup();
     }
     gui::text_wrapped_disabled(name + "  " + text.substr(paren + 2, text.size() - paren - 3));

@@ -654,9 +654,47 @@
     });
   }
 
+  // the picture itself onto the clipboard, to paste it into another program
+  void chat_copy_picture(const std::string& path) {
+  #if defined(_WIN32)
+    void* window = (void*)engine.window.get_win32_handle();
+  #else
+    void* window = nullptr;
+  #endif
+    if (!clipboard_set_image(path, window)) {
+      fan::printcl("could not copy the picture to the clipboard");
+    }
+  }
+
+  // the menu a chat picture has on right-click, in the chat and in the viewer
+  void chat_picture_menu_items(const std::string& path, std::uint32_t message_id, bool in_viewer) {
+    if (gui::menu_item("Reply")) {
+      chat_reply_request = message_id;
+      if (in_viewer) {
+        chat_viewer_path.clear();
+      }
+    }
+    if (!in_viewer && gui::menu_item("View")) {
+      chat_viewer_path = path;
+      chat_viewer_message = message_id;
+      chat_viewer_zoom = 1.f;
+      chat_viewer_offset = 0;
+    }
+    if (gui::menu_item("Copy")) {
+      chat_copy_picture(path);
+    }
+    if (gui::menu_item("Save a copy")) {
+      chat_save_copy(path);
+    }
+    if (gui::menu_item("Open in another program")) {
+      chat_open_path(path);
+    }
+  }
+
   // ---- the picture viewer: a clicked chat picture over the whole window. The wheel (with or without Ctrl) zooms
   // at the mouse, dragging moves it, a double click goes back to fitting, Esc or a click beside it closes it
   std::string chat_viewer_path;
+  std::uint32_t chat_viewer_message = 0; // for Reply in its menu
   f32_t chat_viewer_zoom = 1.f; // times the size that fits the window
   fan::vec2 chat_viewer_offset = 0;
   bool chat_viewer_dragged = false;

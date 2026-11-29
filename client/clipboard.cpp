@@ -111,6 +111,89 @@ bool clipboard_has_image() {
   return (png_format && IsClipboardFormatAvailable(png_format)) || IsClipboardFormatAvailable(CF_BITMAP) ||
     IsClipboardFormatAvailable(CF_DIB) || IsClipboardFormatAvailable(CF_DIBV5);
 }
+
+// a picture from the chat onto the clipboard, to paste it into another program: as a bitmap (CF_DIB, what every
+// program takes) and as PNG (browsers and editors keep its transparency). The window owns the clipboard, Windows
+// refuses SetClipboardData without one
+bool clipboard_set_image(const std::string& path, void* window) {
+  auto loaded = ecps_load_image(path);
+  if (!loaded || !loaded->valid() || (loaded->channels != 3 && loaded->channels != 4)) {
+    return false;
+  }
+  auto& image = *loaded;
+  int width = (int)image.size.x, height = (int)image.size.y, channels = image.channels;
+  const std::uint8_t* src = image.data.get();
+  std::vector<std::uint8_t> rgba((std::size_t)width * height * 4);
+  for (std::size_t i = 0, n = (std::size_t)width * height; i < n; ++i) {
+    rgba[i * 4 + 0] = src[i * channels + 0];
+    rgba[i * 4 + 1] = src[i * channels + 1];
+    rgba[i * 4 + 2] = src[i * channels + 2];
+    rgba[i * 4 + 3] = channels == 4 ? src[i * channels + 3] : 255;
+  }
+  // the PNG: written by stb into a temporary file and read back
+  std::error_code ec;
+  auto png_path = std::filesystem::temp_directory_path(ec) / "ecps_clipboard.png";
+  fan::stb::write(png_path.string(), rgba.data(), fan::vec2i(width, height), 4);
+  std::string png;
+  {
+    std::ifstream in(png_path, std::ios::binary);
+    png.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
+  std::filesystem::remove(png_path, ec);
+
+  std::size_t pixels_size = (std::size_t)width * height * 4;
+  HGLOBAL dib = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + pixels_size);
+  if (!dib) {
+    return false;
+  }
+  {
+    auto* header = (BITMAPINFOHEADER*)GlobalLock(dib);
+    *header = {};
+    header->biSize = sizeof(BITMAPINFOHEADER);
+    header->biWidth = width;
+    header->biHeight = height; // bottom-up, what the most programs read right
+    header->biPlanes = 1;
+    header->biBitCount = 32;
+    header->biCompression = BI_RGB;
+    header->biSizeImage = (DWORD)pixels_size;
+    auto* out = (std::uint8_t*)(header + 1);
+    for (int y = 0; y < height; ++y) {
+      const std::uint8_t* row = rgba.data() + (std::size_t)(height - 1 - y) * width * 4;
+      std::uint8_t* to = out + (std::size_t)y * width * 4;
+      for (int x = 0; x < width; ++x) {
+        to[x * 4 + 0] = row[x * 4 + 2];
+        to[x * 4 + 1] = row[x * 4 + 1];
+        to[x * 4 + 2] = row[x * 4 + 0];
+        to[x * 4 + 3] = row[x * 4 + 3];
+      }
+    }
+    GlobalUnlock(dib);
+  }
+  HGLOBAL png_memory = png.empty() ? nullptr : GlobalAlloc(GMEM_MOVEABLE, png.size());
+  if (png_memory) {
+    std::memcpy(GlobalLock(png_memory), png.data(), png.size());
+    GlobalUnlock(png_memory);
+  }
+  if (!OpenClipboard((HWND)window)) {
+    GlobalFree(dib);
+    if (png_memory) {
+      GlobalFree(png_memory);
+    }
+    return false;
+  }
+  EmptyClipboard();
+  // the clipboard owns the memory once it is set, only what it refused is freed here
+  bool ok = SetClipboardData(CF_DIB, dib) != nullptr;
+  if (!ok) {
+    GlobalFree(dib);
+  }
+  static UINT png_format = RegisterClipboardFormatW(L"PNG");
+  if (png_memory && (!png_format || !SetClipboardData(png_format, png_memory))) {
+    GlobalFree(png_memory);
+  }
+  CloseClipboard();
+  return ok;
+}
 #endif
 
 
@@ -149,6 +232,36 @@ std::string clipboard_image_file() {
 // background and simply comes back empty when the clipboard has no image
 bool clipboard_has_image() {
   return false;
+}
+
+// a picture from the chat onto the clipboard: Wayland's wl-copy or xclip on X11, as PNG. Those programs stay in the
+// background holding it (both fork by themselves), so this returns right away
+bool clipboard_set_image(const std::string& path, void*) {
+  std::string png = path;
+  std::error_code ec;
+  std::ifstream in(path, std::ios::binary);
+  std::uint8_t head[8] = {};
+  in.read((char*)head, 8);
+  static const std::uint8_t signature[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+  if (in.gcount() != 8 || std::memcmp(head, signature, 8) != 0) {
+    // not a PNG: made into one first
+    auto loaded = ecps_load_image(path);
+    if (!loaded || !loaded->valid()) {
+      return false;
+    }
+    png = (std::filesystem::temp_directory_path(ec) / "ecps_clipboard.png").string();
+    fan::stb::write(png, loaded->data.get(), fan::vec2i((int)loaded->size.x, (int)loaded->size.y), loaded->channels);
+  }
+  // single quotes around the path, a quote in it closed and escaped
+  std::string quoted = "'";
+  for (char c : png) {
+    quoted += c == '\'' ? std::string("'\''") : std::string(1, c);
+  }
+  quoted += "'";
+  bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
+  std::string command = wayland ? "wl-copy --type image/png < " + quoted + " 2>/dev/null" :
+    "xclip -selection clipboard -t image/png -i " + quoted + " 2>/dev/null";
+  return std::system(command.c_str()) == 0;
 }
 #endif
 

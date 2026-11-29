@@ -432,7 +432,7 @@ struct updater_t {
     // A Nix build: the probe read the new commits already (git's ref listing, not rate limited), so the update is
     // offered from them. Going through check() asked GitHub's API, 60 requests an hour for everyone behind the same
     // address: once over, the check failed, nothing was offered and "Update automatically" never started a build
-    if (changed && !windows && !build_info_path().empty()) {
+    if (changed && !windows && !build_info_path().empty() && is_commit(build_info("ecps"))) {
       std::string ecps = probe_ecps_commit;
       std::string fan = probe_fan_commit;
       std::string built_fan = build_info("fan");
@@ -1129,15 +1129,16 @@ private:
       // a Nix build: a new commit on ecps_gui's main or fan's master, from git's own ref listing
       std::string built_ecps = build_info("ecps");
       std::string built_fan = build_info("fan");
-      if (!is_commit(built_ecps)) {
-        return false;   // check() would offer every look the same "doesn't know its commit" update
-      }
+      // a build that doesn't know its commit (a local or nixpkgs-style build, build-info says unknown) compares the
+      // version number below instead, else it never saw an update
+      if (is_commit(built_ecps)) {
     std::string ecps = branch_commit("6413/ecps_gui", "main");
     std::string fan = branch_commit("6413/fan", "master");
     probe_ecps_commit = ecps;
     probe_fan_commit = fan;
     last_probe_failed = ecps.empty() && fan.empty();
     return (is_commit(ecps) && ecps != built_ecps) || (is_commit(fan) && is_commit(built_fan) && fan != built_fan);
+      }
     }
     // anything else compares version.h, read from GitHub's file host
     std::string found = parse_version(run_capture(std::string("curl -fsSL --max-time 10 ") + version_url));
