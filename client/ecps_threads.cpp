@@ -6,7 +6,7 @@
 // This process's class in the GPU scheduler. The capture raises it to HIGH when it starts (fan's
 // wgc::raise_gpu_priority), so a game in front can't starve the capture and the encoder. It covers every GPU job of the
 // process, this window's draws too: in front, drawn at the monitor's rate with HIGH, they went ahead of every other
-// program on the card and the desktop froze. So HIGH only while sharing with ECPS in the background (then the window
+// program on the card and the desktop froze. So HIGH only while sharing or watching with ECPS in the background (then the window
 // draws 20-30 times a second), NORMAL otherwise. Set again every second: the capture sets HIGH whenever it restarts
 static void pace_gpu_priority(bool sharing, bool background) {
 #if defined(_WIN32)
@@ -26,7 +26,7 @@ static void pace_gpu_priority(bool sharing, bool background) {
   }();
   if (set_class && set_class(GetCurrentProcess(), wanted) == 0) {
     if (wanted != applied) {
-      fan::print(std::string("GPU priority: ") + (wanted == 4 ? "high (sharing, in the background)" : "normal"));
+      fan::print(std::string("GPU priority: ") + (wanted == 4 ? "high (sharing or watching, in the background)" : "normal"));
     }
     applied = wanted;
   }
@@ -175,7 +175,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       // In front it follows the settings (Target Framerate, vsync), also while sharing: the GPU priority is normal
       // then (pace_gpu_priority), so drawing at the monitor's rate takes no more than any other program's fair share
       bool background = !render_thread_instance.engine.window.is_focused();
-      pace_gpu_priority(ecps_backend.is_streaming_to_any_channel(), background);
+      // watching too: with a game in front the decode and the upload waited for the game, the decode queue filled and
+      // the picture froze until a keyframe came
+      pace_gpu_priority(ecps_backend.is_streaming_to_any_channel() || ecps_backend.is_viewing_any_channel(), background);
       if (background) {
         // a video background plays at its own rate also behind other windows (not while minimized)
         f64_t least_fps = 20.0;

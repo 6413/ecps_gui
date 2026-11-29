@@ -14,6 +14,86 @@ addToLibrary({
     height: 0,
     timestamp: 0,
     frames: 0,
+    clipboard: '',
+    sound: null,
+    // filled in by ecps_clipboard_init: an object literal here is flattened to a plain object by the library's
+    // loading, and only a Map made at runtime has get/set
+    pictures: null,
+    pictureRelease: function(picture) {
+      if (picture.view) {
+        WebGPU.mgrTextureView.release(picture.view)
+        picture.view = 0
+      }
+      picture.texture?.destroy()
+      picture.texture = null
+      picture.width = 0
+      picture.height = 0
+      picture.state = 0
+    },
+    pictureDecode: async function(device_id, key, picture) {
+      try {
+        const bitmap = await createImageBitmap(picture.blob)
+        // a newer picture with the same name replaced it while it was decoding
+        if (ecps.pictures.get(key) !== picture) {
+          bitmap.close()
+          return
+        }
+        const device = WebGPU.mgrDevice.get(device_id)
+        picture.texture = device.createTexture({
+          size: [bitmap.width, bitmap.height],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        })
+        device.queue.copyExternalImageToTexture({ source: bitmap }, { texture: picture.texture }, [bitmap.width, bitmap.height])
+        picture.view = WebGPU.mgrTextureView.create(picture.texture.createView())
+        picture.width = bitmap.width
+        picture.height = bitmap.height
+        picture.state = 2
+        bitmap.close()
+        ecps.trimPictures()
+      }
+      catch {
+        picture.state = 3
+      }
+    },
+    // pictures far out of view give their textures back; about 64 MB of them are kept
+    trimPictures: function() {
+      const limit = 64 * 1024 * 1024
+      let total = 0
+      for (const picture of ecps.pictures.values()) {
+        if (picture.state == 2) {
+          total += picture.width * picture.height * 4
+        }
+      }
+      if (total <= limit) {
+        return
+      }
+      // one drawn in the last second is on screen: dropping it would decode it again at once and push out another
+      // one in view, over and over. Those stay even when they are over the limit together (two 4K screenshots)
+      const now = performance.now()
+      const ready = [...ecps.pictures.entries()].filter(([, picture]) => picture.state == 2 && now - (picture.used ?? 0) > 1000)
+      ready.sort((a, b) => a[1].used - b[1].used)
+      for (const [key, picture] of ready) {
+        if (total <= limit * 0.75) {
+          break
+        }
+        total -= picture.width * picture.height * 4
+        ecps.pictureRelease(picture)
+        ecps.pictures.delete(key)
+      }
+    },
+    // older browsers and plain http have no navigator.clipboard: a temporary field and the old copy command still
+    // reach the system clipboard
+    copyToSystem: function(text) {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.position = 'fixed'
+      area.style.left = '-1000px'
+      document.body.appendChild(area)
+      area.select()
+      document.execCommand('copy')
+      area.remove()
+    },
     send: function(message) {
       if (ecps.ws?.readyState == 1) {
         ecps.ws.send(JSON.stringify(message))
@@ -143,6 +223,38 @@ addToLibrary({
     return stringToNewUTF8(JSON.stringify(out))
   },
 
+  // the gui's clipboard: ImGui's platform functions call these instead of GLFW's clipboard stubs, which do nothing in
+  // this emscripten build. A page can't read its clipboard on demand, so the text comes from the paste event, which
+  // the browser sends before the next frame
+  ecps_clipboard_init__deps: ['$ecps'],
+  ecps_clipboard_init: () => {
+    ecps.pictures = new Map()
+    document.addEventListener('paste', e => {
+      const text = e.clipboardData?.getData('text/plain')
+      if (text != null) {
+        ecps.clipboard = text
+      }
+    })
+  },
+
+  // C++ asks for the text when ImGui handles Ctrl+V in the same frame
+  ecps_clipboard_read__deps: ['$ecps', '$stringToNewUTF8'],
+  ecps_clipboard_read: () => stringToNewUTF8(ecps.clipboard),
+
+  // C++ hands over what ImGui copied: keep it for the next paste and put it into the browser's clipboard. ImGui
+  // copies one frame after Ctrl+C, so the page's copy event is too early to use and this write is what reaches
+  // the system clipboard
+  ecps_clipboard_write__deps: ['$ecps'],
+  ecps_clipboard_write: text => {
+    ecps.clipboard = UTF8ToString(text)
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(ecps.clipboard).catch(() => ecps.copyToSystem(ecps.clipboard))
+    }
+    else {
+      ecps.copyToSystem(ecps.clipboard)
+    }
+  },
+
   ecps_video_supported: () => typeof VideoDecoder != 'undefined',
 
   ecps_video_reset__deps: ['$ecps'],
@@ -184,5 +296,75 @@ addToLibrary({
   },
 
   ecps_video_frames__deps: ['$ecps'],
-  ecps_video_frames: () => ecps.frames
+  ecps_video_frames: () => ecps.frames,
+
+  // pictures in the chat: bridge.js keeps the received (or sent) file's bytes, these decode them once and give the
+  // gui a texture. state 1 is decoding, 2 ready, 3 failed; the size is 0 until it is decoded
+  ecps_picture_update__deps: ['$ecps', '$WebGPU'],
+  ecps_picture_update: (device_id, name, size) => {
+    const key = UTF8ToString(name)
+    const blob = globalThis.ecpsPictures?.get(key)
+    let picture = ecps.pictures.get(key)
+    if (!blob) {
+      if (picture) {
+        ecps.pictureRelease(picture)
+        ecps.pictures.delete(key)
+      }
+      HEAP32[size >> 2] = 0
+      HEAP32[(size >> 2) + 1] = 0
+      return 0
+    }
+    if (!picture || picture.blob !== blob) {
+      if (picture) {
+        ecps.pictureRelease(picture)
+      }
+      picture = { blob, state: 1, view: 0, texture: null, width: 0, height: 0, used: performance.now() }
+      ecps.pictures.set(key, picture)
+      ecps.pictureDecode(device_id, key, picture)
+    }
+    picture.used = performance.now()
+    HEAP32[size >> 2] = picture.width
+    HEAP32[(size >> 2) + 1] = picture.height
+    return picture.state == 2 ? picture.view : 0
+  },
+
+  ecps_picture_release__deps: ['$ecps'],
+  ecps_picture_release: (name, size) => {
+    const key = UTF8ToString(name)
+    const picture = ecps.pictures.get(key)
+    if (picture) {
+      ecps.pictureRelease(picture)
+      ecps.pictures.delete(key)
+    }
+    HEAP32[size >> 2] = 0
+    HEAP32[(size >> 2) + 1] = 0
+  },
+
+  // notification sounds: the client's samples, at 48 kHz, interleaved stereo. One AudioContext for all of them;
+  // browsers keep it asleep until the page has been clicked
+  ecps_sound_play__deps: ['$ecps'],
+  ecps_sound_play: (kind, ptr, frames) => {
+    if (!ecps.sound) {
+      ecps.sound = new AudioContext({ sampleRate: 48000 })
+      const resume = () => ecps.sound?.resume().catch(() => {})
+      document.addEventListener('pointerdown', resume)
+      document.addEventListener('keydown', resume)
+    }
+    const ctx = ecps.sound
+    if (ctx.state == 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+    const buffer = ctx.createBuffer(2, frames, 48000)
+    const left = buffer.getChannelData(0)
+    const right = buffer.getChannelData(1)
+    const pcm = HEAPF32.subarray(ptr >> 2, (ptr >> 2) + frames * 2)
+    for (let i = 0; i < frames; ++i) {
+      left[i] = pcm[i * 2]
+      right[i] = pcm[i * 2 + 1]
+    }
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    source.start()
+  }
 })

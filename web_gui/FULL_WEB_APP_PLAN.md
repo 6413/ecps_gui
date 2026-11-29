@@ -197,3 +197,14 @@ file offer. It is header-only math plus a player.
 - Voice works in both directions between web and desktop, with mute and members shown.
 - Sounds play for the same events as on the desktop.
 - Side by side with the desktop client at the same size, it reads as the same app.
+
+## Progress
+
+Done in the web gui: pasting and copying; the theme fields, icons and the drifting backdrop shared with the client;
+pictures in the chat (send with the button, a drop or a paste; receive; viewer with Copy, Save a copy, Open; auto-take
+an announced picture); voice chat (join, mute, deafen, per-person volume, speaking marks, members from the server);
+notification sounds with a volume; code blocks with Copy, clickable links, mentions, unread and history; the watch
+list with * Nobody; settings with theme presets and volume sliders; stream size and fps.
+
+Not done yet: remote control of the host, picture-in-picture, inline bold and italic, saved themes and the client's
+picture/video backgrounds in the browser.

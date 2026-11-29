@@ -454,11 +454,14 @@ inline struct ecps_backend_t {
             static std::uint16_t last_head = 0;
             static bool have_last = false;
             std::int16_t step = (std::int16_t)(std::uint16_t)(p.sequence - last_head);
+            // frame numbers wrap at 4096: 4095 to 0 is the next frame, not a jump
+            step = (std::int16_t)(((std::uint16_t)(p.sequence - last_head) + 2048) % 4096) - 2048;
             if (have_last && (step <= 0 || step > 30)) {
               ecps_flick("frame number jumped from {} to {} ({}): two streams mixed, a restart, or a long gap",
                 last_head, p.sequence, (int)step);
             }
-            if (p.keyframe) {
+            // only keyframes that were waited for: the regular ones every few seconds only fill the log
+            if (p.keyframe && view_need_keyframe.load(std::memory_order_relaxed)) {
               ecps_flick("keyframe {} arriving", p.sequence);
             }
             last_head = p.sequence;

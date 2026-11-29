@@ -130,17 +130,9 @@
   // ---- the colours the user picks ---------------------------------------------------------------------------
   // A theme is one accent colour and a few sliders: the dark colour behind the panels, the soft lights of the
   // backdrop and the buttons' blues all follow the accent, so nothing else has to be picked. The accent is in the
-  // gui's own colour space (what the colour picker shows is what the buttons look like)
-  struct theme_t {
-    fan::color accent = fan::color(0.1f, 0.35f, 1.f, 1.f);
-    // the backdrop's own colour, picked separately from the accent (gui colour space like the accent). Only its hue
-    // and how colourful it is count, how light the backdrop is comes from the slider below
-    fan::color background = fan::color(0.0245f, 0.2f, 0.7f, 1.f);
-    f32_t background_brightness = 0.14f; // how light the backdrop is
-    f32_t panel_opacity = 0.72f;         // how see-through the panels and fields are
-    f32_t glow = 1.f;                    // how strong the soft lights in the backdrop are
-    f32_t contrast = 0.f;                // 0 normal, 1 high contrast: white text, solid panels, clear borders
-  };
+  // gui's own colour space (what the colour picker shows is what the buttons look like). The fields are shared with
+  // the web gui (theme_shared.h)
+  using theme_t = ecps_theme::theme_t;
   theme_t theme;
   // themes the user saved, alongside the built-in presets; kept in config.json under saved_themes
   struct saved_theme_t {

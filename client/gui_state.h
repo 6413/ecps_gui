@@ -6,6 +6,8 @@
 #include "core_state.h"
 #endif
 
+#include "gui/theme_shared.h"
+
 struct render_thread_t {
   render_thread_t();
 

@@ -359,13 +359,19 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
   // With "Preview own stream" on while sharing, the own frames go to the decoder: the watched stream's frames
   // put in between would make the picture jump between the two screens, and each stream's frames would be decoded
   // on top of the other's. The preview wins while it gets frames
+  // checked by the setting, not by when an own frame last came: a still screen sends no frames for seconds, and
+  // watched frames slipping in then made the decoder switch codec back and forth
   {
-    uint64_t own_at = ecps_backend.own_preview_pushed_at.load(std::memory_order_relaxed);
-    if (own_at && fan::event::now() - own_at < 1000000000ull) {
-      ecps_flick("watched frame {} not decoded: own preview is on and uses the picture", frame.sequence);
+    static bool told = false;
+    auto* rt = render_thread_ptr.load(std::memory_order_acquire);
+    if (rt && rt->ecps_gui.show_own_stream && ecps_backend.is_streaming_to_any_channel()) {
+      if (!std::exchange(told, true)) {
+        ecps_flick("watched frames not decoded: own preview is on and uses the picture (from frame {})", frame.sequence);
+      }
       frame_index++;
       return;
     }
+    told = false;
   }
   if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size))) {
     this->m_stats.Frame_Drop++;

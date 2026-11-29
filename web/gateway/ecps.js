@@ -29,7 +29,9 @@ export const C2S = {
   JoinChannelPassword: 31,
   SetChannelPassword: 32,
   // only after the server answered the chat probe: an older one closes the connection on it
-  ChatSend: 33
+  ChatSend: 33,
+  // the bits are: 1 in the voice chat, 2 microphone muted, 4 tell me who is muted
+  VoiceJoin: 30
 }
 // why a join failed, the server's JoinChannel_Error_Reason_t
 const JOIN_ERROR = ['invalidType', 'invalidChannel', 'passwordRequired', 'wrongPassword']
@@ -55,7 +57,9 @@ export const S2C = {
   Streamers: 27,
   ChatMessage: 32,
   ChatHistoryEnd: 33,
-  Draw: 35
+  Draw: 35,
+  VoiceMembers: 31,
+  VoiceMuted: 34
 }
 // body size of every S2C command, in protocol order
 // (the file messages are Offer 178, Response 43, Chunk 4132, Ack 18, Cancel 10). The ones after them are read
@@ -68,8 +72,8 @@ const S2C_SIZE = [0, 80, 8, 7, 1, 7, 1, 3, 2, 4, 3, 10, 10, 10, 12, 5, 4, 4, 178
   5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2, 67, 149]
 
 // the ones after HostAudioData are asked of a newer server and ignored by an older one, so they are safe to send
-const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9 }
-const UDP_S2C = { KeepAlive: 0, ViewStreamData: 1, ViewAudioData: 3 }
+const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, VoiceData: 4, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9 }
+const UDP_S2C = { KeepAlive: 0, ViewStreamData: 1, ViewAudioData: 3, VoiceData: 4 }
 
 const TCP_HEADER = 6
 const UDP_HEADER = 18
@@ -93,6 +97,7 @@ const DRAW_HELLO = 4
 const NAME_RESULT = ['ok', 'taken', 'invalid', 'tooFast']
 
 export const FRAME_KEY = 1
+export const FRAME_VOICE = 0x08
 export const FRAME_AUDIO = 0x80
 export const AUDIO_HEADER = 2
 
@@ -477,6 +482,8 @@ export class EcpsClient extends EventEmitter {
           this.requestKeyframe()
         }
         this.askChannelExtras()
+        // the server answers with the voice chat's members, so the list shows before joining it
+        this.probeVoice()
         break
       }
       case S2C.NameResult: {
@@ -574,6 +581,22 @@ export class EcpsClient extends EventEmitter {
           streamers.push(body.readUInt32LE(3 + i * 4))
         }
         this.emit('streamers', { channel: body.readUInt16LE(0), streamers })
+        break
+      }
+      case S2C.VoiceMembers: {
+        const members = []
+        for (let i = 0; i < Math.min(body[2], 16); ++i) {
+          members.push(body.readUInt32LE(3 + i * 4))
+        }
+        this.emit('voiceMembers', { channel: body.readUInt16LE(0), members })
+        break
+      }
+      case S2C.VoiceMuted: {
+        const muted = []
+        for (let i = 0; i < Math.min(body[2], 16); ++i) {
+          muted.push(body.readUInt32LE(3 + i * 4))
+        }
+        this.emit('voiceMuted', { channel: body.readUInt16LE(0), muted })
         break
       }
       case S2C.ViewToShare: {
@@ -812,6 +835,10 @@ export class EcpsClient extends EventEmitter {
     else if (command == UDP_S2C.ViewAudioData && parseAudioPacket(plain.subarray(2))) {
       this.emit('audio', plain.subarray(2))
     }
+    else if (command == UDP_S2C.VoiceData && plain.length >= 2 + 4) {
+      // the session id, then the same audio header and Opus the stream's sound has
+      this.emit('voice', Buffer.from(plain.subarray(2)))
+    }
   }
 
   onStreamPacket(packet) {
@@ -915,6 +942,38 @@ export class EcpsClient extends EventEmitter {
     this.audioSequence &= 0xffff
   }
 
+  // in or out of the channel's voice chat. A mute is joined with bit 2, so the server tells who is muted; bit 4 asks
+  // it to tell this session who is
+  voiceJoin(joined, muted) {
+    if (!this.channel) {
+      return
+    }
+    const b = Buffer.alloc(7)
+    b.writeUInt16LE(this.channel.id, 0)
+    b.writeUInt32LE(this.channel.sessionId, 2)
+    b[6] = (joined ? 1 : 0) | (joined && muted ? 2 : 0) | (joined ? 4 : 0)
+    this.writeCommand(C2S.VoiceJoin, b)
+  }
+
+  // no audio at all: the server answers with Channel_Voice_Members, so the list is there before anyone joins
+  probeVoice() {
+    if (this.channel) {
+      this.writeUdp(UDP_C2S.VoiceData, this.channelTarget())
+    }
+  }
+
+  // the browser's microphone, an Opus packet
+  sendVoice(opus) {
+    if (!this.channel || !opus.length || opus.length > MAX_OPUS) {
+      return
+    }
+    const target = Buffer.alloc(6)
+    target.writeUInt16LE(this.channel.id, 0)
+    target.writeUInt32LE(this.channel.sessionId, 2)
+    this.writeUdp(UDP_C2S.VoiceData, Buffer.concat([target, writeAudioPacket(this.voiceSequence++, opus)]))
+    this.voiceSequence &= 0xffff
+  }
+
   async pumpFrames() {
     const target = Buffer.alloc(6)
     target.writeUInt16LE(this.channel.id, 0)
@@ -953,6 +1012,7 @@ export class EcpsClient extends EventEmitter {
   sending = false
   frameIndex = 0
   audioSequence = 0
+  voiceSequence = 0
   // the server has said who shares (S2C.Streamers): it knows the commands to pick a screen and to announce sharing.
   // An older one closes the connection on them
   multiStream = false

@@ -1,10 +1,15 @@
 #include <emscripten.h>
+#include <imgui.h>
+#include "../client/notify_sounds_shared.h"
 
 import std;
 import fan;
 import fan.types.json;
 
 using namespace fan::graphics;
+
+#include "../client/gui/theme_shared.h"
+#include "icons.h"
 
 extern "C" {
   void ecps_ws_open();
@@ -13,6 +18,26 @@ extern "C" {
   int ecps_video_supported();
   void ecps_video_reset();
   int ecps_video_update(int device, int* size);
+  int ecps_video_frames();
+  int ecps_picture_update(int device, const char* name, int* size);
+  void ecps_picture_release(const char* name, int* size);
+  void ecps_sound_play(int kind, const float* pcm, int frames);
+  void ecps_clipboard_init();
+  char* ecps_clipboard_read();
+  void ecps_clipboard_write(const char* text);
+}
+
+// ImGui takes the clipboard from the platform layer. GLFW's clipboard is an empty stub in this emscripten build, so
+// the page's paste event and these functions are the clipboard instead.
+static const char* clipboard_read(ImGuiContext*) {
+  static std::string text;
+  char* out = ecps_clipboard_read();
+  text = out ? out : "";
+  std::free(out);
+  return text.c_str();
+}
+static void clipboard_write(ImGuiContext*, const char* text) {
+  ecps_clipboard_write(text ? text : "");
 }
 
 struct ecps_web_t {
@@ -45,12 +70,7 @@ struct ecps_web_t {
     f64_t size = 0, transferred = 0;
     std::string state, status;
   };
-  struct theme_t {
-    fan::color accent = fan::color(0.1f, 0.35f, 1.f, 1.f);
-    fan::color background = fan::color(0.0245f, 0.2f, 0.7f, 1.f);
-    f32_t background_brightness = 0.14f;
-    f32_t panel_opacity = 0.72f;
-  };
+  using theme_t = ecps_theme::theme_t;
 
   static fan::color hsv_to_rgb(f32_t h, f32_t s, f32_t v) {
     h -= std::floor(h);
@@ -76,7 +96,7 @@ struct ecps_web_t {
     fan::color shown = background_display();
     engine.get_clear_color() = shown;
     fan::color bg(std::pow(shown.r, 2.2f), std::pow(shown.g, 2.2f), std::pow(shown.b, 2.2f), 1.f);
-    f32_t opacity = theme.panel_opacity;
+    f32_t opacity = std::max(theme.panel_opacity, theme.contrast);
     auto toward_white = [&](f32_t amount, f32_t alpha) {
       return fan::color(A.r + (1.f - A.r) * amount, A.g + (1.f - A.g) * amount, A.b + (1.f - A.b) * amount, alpha);
     };
@@ -147,6 +167,35 @@ struct ecps_web_t {
     sharing = bridge["sharing"].get<bool>();
     muted = bridge["muted"].get<bool>();
     share_audio = bridge["shareAudio"].get<bool>();
+    fan::json v = bridge["voice"];
+    if (v.is_object()) {
+      voice.supported = v["supported"].get<bool>();
+      voice.joined = v["joined"].get<bool>();
+      voice.muted = v["muted"].get<bool>();
+      voice.deafened = v["deafened"].get<bool>();
+      voice.volume = (f32_t)v["volume"].get<f64_t>();
+      voice.error = v["error"].get<std::string>();
+      voice.members.clear();
+      fan::json members = v["members"];
+      for (std::size_t i = 0; i < members.size(); ++i) {
+        voice.members.push_back((std::uint32_t)members[i].get<std::int64_t>());
+      }
+      voice.muted_members.clear();
+      fan::json muted_members = v["mutedMembers"];
+      for (std::size_t i = 0; i < muted_members.size(); ++i) {
+        voice.muted_members.push_back((std::uint32_t)muted_members[i].get<std::int64_t>());
+      }
+      voice.levels.clear();
+      fan::json levels = v["levels"];
+      for (auto it = levels.begin(); it != levels.end(); ++it) {
+        std::string key = it.key();
+        char* end = nullptr;
+        unsigned long id = std::strtoul(key.c_str(), &end, 10);
+        if (end != key.c_str()) {
+          voice.levels[(std::uint32_t)id] = (f32_t)it.value().get<f64_t>();
+        }
+      }
+    }
     std::string e = bridge["error"].get<std::string>();
     if (!e.empty()) {
       error = e;
@@ -159,9 +208,37 @@ struct ecps_web_t {
         t["name"].get<std::string>(), t["size"].get<f64_t>(), t["transferred"].get<f64_t>(), t["state"].get<std::string>(),
         t["status"].get<std::string>()});
     }
+    for (auto& t : transfers) {
+      if (!t.outgoing && t.state == "offered" && !notified_offers.contains(t.handle)) {
+        notified_offers.insert(t.handle);
+        play_notify(ecps_notify_sound::notification);
+      }
+    }
   }
   bool bridge_flag(const char* name) {
     return !bridge.is_null() && bridge[name].get<bool>();
+  }
+  static void save_value(const char* name, const std::string& value) {
+    fan::json entry = fan::json::array();
+    entry.push_back(name);
+    entry.push_back(value);
+    js("save", entry);
+  }
+  static std::string color_hex(fan::color c) {
+    char out[8];
+    std::snprintf(out, sizeof(out), "%02x%02x%02x", (int)std::lround(std::clamp(c.r, 0.f, 1.f) * 255.f),
+      (int)std::lround(std::clamp(c.g, 0.f, 1.f) * 255.f), (int)std::lround(std::clamp(c.b, 0.f, 1.f) * 255.f));
+    return out;
+  }
+  static fan::color color_from_hex(const std::string& text, fan::color fallback) {
+    if (text.size() != 6) {
+      return fallback;
+    }
+    auto byte = [&](int at) {
+      char part[3] = {text[(std::size_t)at], text[(std::size_t)at + 1], 0};
+      return (f32_t)std::strtoul(part, nullptr, 16) / 255.f;
+    };
+    return fan::color(byte(0), byte(2), byte(4), 1.f);
   }
 
   void send(const fan::json& message) {
@@ -174,6 +251,7 @@ struct ecps_web_t {
   // the server can't leave a channel yet, a new session does the same thing
   void fresh_session() {
     js("leave");
+    suppress_disconnect = true;
     watch_stop();
     current.reset();
     streamers.clear();
@@ -190,6 +268,9 @@ struct ecps_web_t {
     pen_on = false;
     pen_line.reset();
     strokes.clear();
+    voice.members.clear();
+    voice.muted_members.clear();
+    voice.levels.clear();
   }
   void join(std::uint16_t id, const std::string& password = {}) {
     error.clear();
@@ -273,9 +354,12 @@ struct ecps_web_t {
   }
 
   void on_open() {
+    suppress_disconnect = false;
+    notified_offers.clear();
     send({{"t", "hello"}, {"password", gateway_password}});
   }
   void on_close() {
+    bool was_online = status == status_e::online;
     watch_stop();
     current.reset();
     reset_extras();
@@ -283,6 +367,10 @@ struct ecps_web_t {
       return;
     }
     status = status_e::offline;
+    if (was_online && !suppress_disconnect) {
+      play_notify(ecps_notify_sound::disconnect);
+    }
+    suppress_disconnect = false;
     reconnect_at = engine.time + retry;
     retry = std::min(retry * 2.0, 8.0);
   }
@@ -318,17 +406,26 @@ struct ecps_web_t {
       }
     }
     else if (t == "users") {
-      auto& list = users[(std::uint16_t)m["channel"].get<int>()];
+      std::uint16_t channel = (std::uint16_t)m["channel"].get<int>();
+      auto& list = users[channel];
+      std::size_t before = list.size();
+      bool known = user_counts.contains(channel);
       list.clear();
       for (std::size_t i = 0; i < m["users"].size(); ++i) {
         fan::json u = m["users"][i];
         list.push_back({u["sessionId"].get<std::uint32_t>(), u["name"].get<std::string>(), u["isHost"].get<bool>()});
+      }
+      user_counts[channel] = list.size();
+      if (known && current && channel == *current && list.size() != before) {
+        play_notify(list.size() > before ? ecps_notify_sound::join : ecps_notify_sound::leave);
       }
     }
     else if (t == "joined" || t == "created") {
       current = (std::uint16_t)m["channel"].get<int>();
       selected = current;
       streamers.clear();
+      streamers_known = false;
+      user_counts.erase(*current);
       watch_stop();
       reset_extras();
       tab = 0;
@@ -339,10 +436,23 @@ struct ecps_web_t {
     }
     else if (t == "streamers") {
       if (current && m["channel"].get<int>() == *current) {
+        std::vector<std::uint32_t> before = streamers;
+        bool known = streamers_known;
         streamers.clear();
         for (std::size_t i = 0; i < m["streamers"].size(); ++i) {
           streamers.push_back(m["streamers"][i].get<std::uint32_t>());
         }
+        if (known) {
+          bool added = std::ranges::any_of(streamers, [&](std::uint32_t id) { return !std::ranges::contains(before, id); });
+          bool removed = std::ranges::any_of(before, [&](std::uint32_t id) { return !std::ranges::contains(streamers, id); });
+          if (added) {
+            play_notify(ecps_notify_sound::stream_start);
+          }
+          else if (removed) {
+            play_notify(ecps_notify_sound::stream_stop);
+          }
+        }
+        streamers_known = true;
         pick_watched();
       }
     }
@@ -360,6 +470,24 @@ struct ecps_web_t {
     }
     else if (t == "chatReady") {
       chat_ready = true;
+    }
+    else if (t == "voiceMembers") {
+      if (current && (std::uint16_t)m["channel"].get<int>() == *current) {
+        voice.members.clear();
+        fan::json list = m["members"];
+        for (std::size_t i = 0; i < list.size(); ++i) {
+          voice.members.push_back((std::uint32_t)list[i].get<std::int64_t>());
+        }
+      }
+    }
+    else if (t == "voiceMuted") {
+      if (current && (std::uint16_t)m["channel"].get<int>() == *current) {
+        voice.muted_members.clear();
+        fan::json list = m["muted"];
+        for (std::size_t i = 0; i < list.size(); ++i) {
+          voice.muted_members.push_back((std::uint32_t)list[i].get<std::int64_t>());
+        }
+      }
     }
     else if (t == "chat") {
       on_chat(m);
@@ -414,8 +542,16 @@ struct ecps_web_t {
       return;
     }
     auto at = std::ranges::upper_bound(chat, c.id, {}, &chat_t::id);
+    bool from_other = c.from != session_id;
     chat.insert(at, std::move(c));
     chat_scroll = true;
+    // history comes before chatReady; only new messages make a sound
+    if (from_other && chat_ready) {
+      play_notify(ecps_notify_sound::message);
+    }
+    if (from_other && !chat_at_bottom) {
+      ++chat_unread;
+    }
   }
   struct chat_tag_t {
     enum { none, reply, pin, unpin } kind = none;
@@ -490,6 +626,135 @@ struct ecps_web_t {
     bool same_day = when.tm_year == today.tm_year && when.tm_yday == today.tm_yday;
     std::strftime(out, sizeof(out), same_day ? "%H:%M" : "%d.%m.%Y %H:%M", &when);
     return out;
+  }
+  static std::uint32_t pack_color(fan::color c) {
+    auto byte = [](f32_t v) { return (std::uint32_t)std::lround(std::clamp(v, 0.f, 1.f) * 255.f); };
+    return (byte(c.a) << 24) | (byte(c.b) << 16) | (byte(c.g) << 8) | byte(c.r);
+  }
+  // A message's text with links and mentions lit up. Words are placed by hand so a clickable link can wrap like
+  // the text around it. Lines and spaces are kept; a token longer than the panel runs over its edge.
+  void render_rich_text(const std::string& text) {
+    fan::vec2 start = gui::get_cursor_screen_pos();
+    f32_t width = std::max(gui::get_content_region_avail().x, 1.f);
+    f32_t line_height = gui::get_text_line_height_with_spacing();
+    f32_t space = gui::calc_text_size(" ").x;
+    fan::vec2 at = start;
+    auto* list = gui::get_window_draw_list();
+    std::uint32_t text_color = gui::get_color_u32(gui::col_text);
+    std::uint32_t link_color = pack_color(accent_color);
+    std::uint32_t mention_color = pack_color(fan::color(0.45f, 0.75f, 1.f, 1.f));
+    std::size_t line_start = 0;
+    while (true) {
+      std::size_t line_end = text.find('\n', line_start);
+      std::string line = text.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
+      std::size_t word_start = 0;
+      f32_t x = 0;
+      while (word_start <= line.size()) {
+        std::size_t word_end = line.find(' ', word_start);
+        std::string word = line.substr(word_start, word_end == std::string::npos ? std::string::npos : word_end - word_start);
+        if (!word.empty()) {
+          // markdown markers are not shown; the words under them are (bold has no separate face here)
+          if (word.size() > 4 && word.starts_with("**") && word.ends_with("**")) {
+            word = word.substr(2, word.size() - 4);
+          }
+          else if (word.size() > 2 && word.starts_with("*") && word.ends_with("*")) {
+            word = word.substr(1, word.size() - 2);
+          }
+          else if (word.size() > 2 && word.starts_with("`") && word.ends_with("`")) {
+            word = word.substr(1, word.size() - 2);
+          }
+          fan::vec2 size = gui::calc_text_size(word);
+          if (x > 0 && x + size.x > width) {
+            at.x = start.x;
+            at.y += line_height;
+            x = 0;
+          }
+          bool link = word.starts_with("http://") || word.starts_with("https://");
+          bool mention = word.starts_with("@");
+          fan::vec2 pos = at + fan::vec2(x, 0);
+          bool link_hover = link && gui::is_mouse_hovering_rect(pos, pos + size);
+          list->AddText(pos, link ? (link_hover ? 0xffffffffu : link_color) : mention ? mention_color : text_color, word.c_str());
+          if (link) {
+            list->AddLine(pos + fan::vec2(0, size.y), pos + fan::vec2(size.x, size.y), link_hover ? 0xffffffffu : link_color, 1.f);
+            if (link_hover && gui::get_io().MouseClicked[0]) {
+              js("openLink", word);
+            }
+          }
+          x += size.x + space;
+        }
+        if (word_end == std::string::npos) {
+          break;
+        }
+        word_start = word_end + 1;
+      }
+      at.x = start.x;
+      at.y += line_height;
+      if (line_end == std::string::npos) {
+        break;
+      }
+      line_start = line_end + 1;
+    }
+    gui::dummy(fan::vec2(0, std::max(at.y - start.y, line_height)));
+  }
+  static bool chat_code_block(const std::string& text) {
+    return text.starts_with("```");
+  }
+  void render_chat_code(const std::string& text, const std::string& id) {
+    std::string code = text;
+    std::size_t first = code.find('\n');
+    if (first != std::string::npos && code.substr(3, first - 3).find_first_of(" \t") == std::string::npos) {
+      // the fence's first line is the language name
+      code = code.substr(first + 1);
+    }
+    else if (first != std::string::npos) {
+      code = code.substr(3);
+    }
+    else {
+      code = code.substr(3);
+    }
+    std::size_t close = code.rfind("```");
+    if (close != std::string::npos) {
+      code = code.substr(0, close);
+    }
+    while (!code.empty() && (code.back() == '\n' || code.back() == '\r')) {
+      code.pop_back();
+    }
+    gui::font_scope_t mono(gui::get_font_size(), gui::font::mono);
+    if (gui::button("Copy##code" + id)) {
+      ecps_clipboard_write(code.c_str());
+    }
+    gui::same_line();
+    gui::text_disabled(std::to_string(1 + (std::size_t)std::count(code.begin(), code.end(), '\n')) + " lines");
+    f32_t height = std::min(gui::get_text_line_height_with_spacing() *
+      (f32_t)(1 + std::count(code.begin(), code.end(), '\n')) + gui::get_style().WindowPadding.y * 2.f, 400.f);
+    gui::push_style_color(gui::col_child_bg, fan::color(0.f, 0.f, 0.f, 0.25f));
+    if (gui::begin_child("##code" + id, fan::vec2(0, height), 1,
+      gui::window_flags_horizontal_scrollbar | gui::window_flags_no_scroll_with_mouse)) {
+      gui::text(code);
+    }
+    gui::end_child();
+    gui::pop_style_color();
+  }
+  // the picture a "[file] name.png (size)" line names, empty for other lines and other files
+  static std::string chat_picture_name(const std::string& text) {
+    static const std::string prefix = "[file] ";
+    if (!text.starts_with(prefix)) {
+      return {};
+    }
+    std::size_t open = text.find(" (", prefix.size());
+    if (open == std::string::npos || open == prefix.size()) {
+      return {};
+    }
+    std::string name = text.substr(prefix.size(), open - prefix.size());
+    std::string extension = name.substr(name.find_last_of('.') == std::string::npos ? name.size() : name.find_last_of('.'));
+    for (auto& c : extension) {
+      c = (char)std::tolower((unsigned char)c);
+    }
+    if (extension != ".png" && extension != ".jpg" && extension != ".jpeg" && extension != ".gif" && extension != ".bmp" &&
+      extension != ".webp") {
+      return {};
+    }
+    return name;
   }
   static std::string first_link(const std::string& text) {
     std::size_t at = text.find("http");
@@ -644,9 +909,10 @@ struct ecps_web_t {
     gui::text(dot, labels[(int)status]);
     gui::same_line();
     f32_t width = 200.f;
-    const char* full = bridge_flag("fullscreen") ? "Exit full screen" : "Full screen";
+    bool is_full = bridge_flag("fullscreen");
+    f32_t icon = gui::get_frame_height();
     gui::set_cursor_pos_x(std::max(gui::get_cursor_pos_x(), gui::get_window_size().x - width - gui::calc_button_width("Set") -
-      gui::calc_button_width(full) - gui::get_style().ItemSpacing.x * 3.f - gui::get_style().WindowPadding.x));
+      icon * 2.f - gui::get_style().ItemSpacing.x * 4.f - gui::get_style().WindowPadding.x));
     gui::set_next_item_width(width);
     bool enter = gui::input_text("##name", &name_input, gui::input_text_flags_enter_returns_true);
     if (name_input.empty() && !gui::is_item_active()) {
@@ -662,7 +928,12 @@ struct ecps_web_t {
       send({{"t", "name"}, {"name", name_input}});
     }
     gui::same_line();
-    if (gui::button(full)) {
+    if (web_icons::button("##settings", web_icons::icon_e::gear, "Settings")) {
+      settings_open = true;
+    }
+    gui::same_line();
+    if (web_icons::button("##fullscreen", is_full ? web_icons::icon_e::exit_fullscreen : web_icons::icon_e::fullscreen,
+      is_full ? "Exit full screen" : "Full screen")) {
       js("fullscreen");
     }
     if (!error.empty() || !name_note.empty()) {
@@ -671,6 +942,14 @@ struct ecps_web_t {
     gui::end_child();
   }
   void render_users() {
+    if (!streamers.empty()) {
+      if (gui::selectable("* Nobody##watch", !watched, 0, fan::vec2(gui::get_content_region_avail().x, 0))) {
+        watch(std::nullopt);
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip("Stop watching the stream");
+      }
+    }
     for (auto& u : users[*current]) {
       bool me = u.session_id == session_id;
       bool streaming = std::ranges::contains(streamers, u.session_id);
@@ -685,6 +964,11 @@ struct ecps_web_t {
         gui::same_line();
         gui::text(fan::color(0.3f, 0.85f, 0.4f, 1.f), "live");
       }
+      if (std::ranges::contains(voice.members, u.session_id)) {
+        gui::same_line();
+        bool voice_muted = std::ranges::contains(voice.muted_members, u.session_id);
+        gui::text_disabled(voice_muted ? "mic muted" : "voice");
+      }
       if (!me) {
         gui::same_line();
         gui::set_cursor_pos_x(gui::get_window_size().x - gui::calc_button_width("File") - gui::get_style().WindowPadding.x);
@@ -697,8 +981,19 @@ struct ecps_web_t {
       }
     }
   }
-  static std::string format_bytes(f64_t bytes) {
-    static constexpr const char* units[] = {"B", "KB", "MB", "GB", "TB"};
+  // a gain shown as a percentage (1 = 100%), like the client and call apps show volume
+  static bool percent_slider(const char* id, f32_t* value, f32_t max = 1.f) {
+    f32_t shown = *value * 100.f;
+    f32_t shown_min = 0.f;
+    f32_t shown_max = max * 100.f;
+    bool changed = gui::slider_scalar(id, gui::get_imgui_data_type<f32_t>(), &shown, &shown_min, &shown_max, "%.0f%%",
+      gui::slider_flags_always_clamp);
+    if (changed) {
+      *value = shown / 100.f;
+    }
+    return changed;
+  }
+  static std::string format_bytes(f64_t bytes) {    static constexpr const char* units[] = {"B", "KB", "MB", "GB", "TB"};
     int unit = 0;
     while (bytes >= 1024 && unit < 4) {
       bytes /= 1024;
@@ -937,7 +1232,8 @@ struct ecps_web_t {
     }
     if (narrow && current) {
       gui::same_line();
-      if (gui::button(show_chat ? "Stream" : "Chat")) {
+      std::string label = show_chat ? "Stream" : chat_unread > 0 ? "Chat (" + std::to_string(chat_unread) + ")" : "Chat";
+      if (gui::button(label)) {
         show_chat = !show_chat;
       }
     }
@@ -949,14 +1245,138 @@ struct ecps_web_t {
       gui::text_disabled(who);
     }
   }
+  void render_voice_bar() {
+    if (!current) {
+      return;
+    }
+    auto right_click = [&](std::uint32_t id) {
+      voice_menu = id;
+      voice_menu_volume = 1.f;
+      fan::json saved = js("load", "voiceUser." + user_name(id));
+      if (saved.is_string()) {
+        std::string text = saved.get<std::string>();
+        char* end = nullptr;
+        f32_t value = std::strtof(text.c_str(), &end);
+        if (end != text.c_str()) {
+          voice_menu_volume = value;
+        }
+      }
+      gui::open_popup("##voice_menu");
+    };
+    if (!voice.supported && !voice.joined) {
+      gui::text_disabled("Voice chat needs a microphone and WebCodecs in this browser");
+      return;
+    }
+    if (!voice.joined) {
+      if (gui::button("Join voice")) {
+        fan::json arg = fan::json::object();
+        arg["muted"] = true;
+        js("voiceJoin", arg);
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip("Talk in this channel; the microphone starts muted");
+      }
+      if (!voice.members.empty()) {
+        gui::same_line();
+        gui::text_disabled(std::to_string(voice.members.size()) + (voice.members.size() == 1 ? " person in voice" : " people in voice"));
+      }
+    }
+    else {
+      if (gui::button(voice.muted ? "Unmute mic" : "Mute mic")) {
+        js("voiceMute", !voice.muted);
+      }
+      gui::same_line();
+      if (gui::button(voice.deafened ? "Hear others" : "Mute others")) {
+        js("voiceDeafen", !voice.deafened);
+      }
+      gui::same_line();
+      if (gui::button("Leave voice")) {
+        js("voiceLeave");
+      }
+      gui::same_line();
+      gui::set_next_item_width(110.f);
+      if (percent_slider("##voice_volume", &voice.volume)) {
+        js("voiceVolume", voice.volume);
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip("How loud you hear the voice chat");
+      }
+    }
+    if (!voice.error.empty()) {
+      gui::text(fan::color(1.f, 0.55f, 0.4f, 1.f), voice.error);
+    }
+    bool first = true;
+    for (std::uint32_t id : voice.members) {
+      if (!first) {
+        gui::same_line();
+      }
+      first = false;
+      bool member_muted = std::ranges::contains(voice.muted_members, id);
+      f32_t level = voice.levels.contains(id) ? voice.levels[id] : 0.f;
+      std::string label = user_name(id) + (id == session_id ? " (you)" : "");
+      f32_t height = gui::get_frame_height();
+      f32_t muted_width = member_muted ? gui::calc_text_size("muted").x + 8.f : 0.f;
+      f32_t width = gui::calc_text_size(label).x + 30.f + muted_width;
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      gui::invisible_button("##voice_member" + std::to_string(id), fan::vec2(width, height));
+      bool hovered = gui::is_item_hovered();
+      if (hovered && gui::get_io().MouseClicked[1]) {
+        right_click(id);
+      }
+      if (hovered) {
+        gui::set_tooltip(member_muted ? "Microphone muted" : "Talking");
+      }
+      auto* list = gui::get_window_draw_list();
+      std::uint32_t background = member_muted ? 0x40101010u : (level > 0.06f ? 0x5038c060u : 0x30ffffffu);
+      list->AddRectFilled(at, at + fan::vec2(width, height), hovered ? 0x50ffffffu : background, height * 0.5f);
+      list->AddCircleFilled(at + fan::vec2(11.f, height * 0.5f), 4.f, member_muted ? 0xff505050u :
+        (level > 0.06f ? 0xff40d060u : 0xff707070u));
+      list->AddText(at + fan::vec2(20.f, (height - gui::get_font_size()) * 0.5f), 0xffe0e0e0u, label.c_str());
+      if (member_muted) {
+        list->AddText(at + fan::vec2(width - muted_width, (height - gui::get_font_size()) * 0.5f), 0xff808080u, "muted");
+      }
+    }
+    if (gui::begin_popup("##voice_menu")) {
+      auto it = std::ranges::find(voice.members, voice_menu);
+      if (it == voice.members.end()) {
+        gui::close_current_popup();
+      }
+      else {
+        gui::text(user_name(voice_menu));
+        gui::set_next_item_width(160.f);
+        if (percent_slider("##user_volume", &voice_menu_volume)) {
+          fan::json arg = fan::json::object();
+          arg["session"] = (std::int64_t)voice_menu;
+          arg["name"] = user_name(voice_menu);
+          arg["volume"] = (f64_t)voice_menu_volume;
+          js("voiceUserVolume", arg);
+        }
+        gui::end_popup();
+      }
+    }
+  }
   void render_stream(fan::vec2 size) {
     gui::push_style_color(gui::col_child_bg, fan::color(0, 0, 0, 1));
     gui::begin_child("##stream", size, gui::child_flags_borders, gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
     render_toolbar();
+    render_voice_bar();
     fan::vec2 avail = gui::get_content_region_avail();
     fan::vec2 at = gui::get_cursor_screen_pos();
     std::int32_t video_size[2] = {};
     int view = ecps_video_update((int)(std::uintptr_t)engine.device, video_size);
+    if (view) {
+      int frames = ecps_video_frames();
+      f64_t now = engine.time;
+      if (stats_at == 0) {
+        stats_at = now;
+        stats_frames = frames;
+      }
+      else if (now - stats_at > 0.5) {
+        stats_fps = (f32_t)((frames - stats_frames) / (now - stats_at));
+        stats_at = now;
+        stats_frames = frames;
+      }
+    }
     std::string_view note;
     if (!ecps_video_supported()) {
       note = "This browser can't decode video (needs WebCodecs, on https or localhost)";
@@ -992,6 +1412,12 @@ struct ecps_web_t {
       list->AddImage((gui::texture_id_t)view, pos, pos + shown);
       draw_strokes(pos, shown);
       list->PopClipRect();
+      if (avail.x > 320.f) {
+        std::string stats = std::to_string(video_size[0]) + "x" + std::to_string(video_size[1]) + "   " +
+          std::to_string((int)std::lround(stats_fps)) + " fps";
+        fan::vec2 stats_size = gui::calc_text_size(stats);
+        list->AddText(at + avail - stats_size - fan::vec2(10.f, 10.f), 0xa0ffffffu, stats.c_str());
+      }
 
       gui::set_cursor_screen_pos(at);
       gui::invisible_button("##view", avail);
@@ -1046,10 +1472,18 @@ struct ecps_web_t {
   void render_chat(fan::vec2 size) {
     gui::push_style_color(gui::col_child_bg, panel_color);
     gui::begin_child("##chat", size, gui::child_flags_borders);
+    if (chat_unread > 0) {
+      gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), std::to_string(chat_unread) +
+        (chat_unread == 1 ? " new message" : " new messages"));
+    }
     f32_t input_height = gui::get_frame_height() + gui::get_style().ItemSpacing.y;
     f32_t banner = chat_editing || chat_reply ? gui::get_frame_height() + gui::get_style().ItemSpacing.y : 0.f;
     gui::begin_child("##messages", fan::vec2(0, -input_height - banner));
     bool near_bottom = gui::get_scroll_y() >= gui::get_scroll_max_y() - 40.f;
+    chat_at_bottom = near_bottom;
+    if (near_bottom) {
+      chat_unread = 0;
+    }
     auto& io = gui::get_io();
     for (auto& c : chat) {
       chat_tag_t tag = chat_tag(c.text);
@@ -1067,7 +1501,35 @@ struct ecps_web_t {
         if (tag.kind == chat_tag_t::reply) {
           gui::text_disabled("> " + tag.name + ": " + tag.quote);
         }
-        gui::text_wrapped(tag.body);
+        std::string picture_name = chat_picture_name(tag.body);
+        if (!picture_name.empty()) {
+          gui::text_wrapped(tag.body);
+          std::int32_t picture_size[2] = {};
+          int view = ecps_picture_update((int)(std::uintptr_t)engine.device, picture_name.c_str(), picture_size);
+          if (view) {
+            fan::vec2 size(picture_size[0], picture_size[1]);
+            f32_t width = std::max(gui::get_content_region_avail().x, 1.f);
+            f32_t fit = std::min({1.f, width / size.x, 300.f / size.y});
+            fan::vec2 shown = size * fit;
+            fan::vec2 at = gui::get_cursor_screen_pos();
+            auto* list = gui::get_window_draw_list();
+            list->AddImage((gui::texture_id_t)view, at, at + shown);
+            gui::set_cursor_screen_pos(at);
+            gui::invisible_button("##picture" + id, shown);
+            if (gui::is_item_clicked()) {
+              picture_viewer = picture_viewer_t{picture_name, size, 1.f, 0, c.id, c.from};
+            }
+            if (gui::is_item_hovered()) {
+              gui::set_tooltip("Click to view, right click for more");
+            }
+          }
+        }
+        else if (chat_code_block(tag.body)) {
+          render_chat_code(tag.body, id);
+        }
+        else {
+          render_rich_text(tag.body);
+        }
       }
       f32_t bottom = gui::get_cursor_screen_pos().y;
       gui::spacing();
@@ -1093,6 +1555,24 @@ struct ecps_web_t {
         if (gui::selectable("Reply")) {
           chat_editing.reset();
           chat_reply = chat_reply_t{c.id, c.name.empty() ? user_name(c.from) : c.name, snippet(tag.body)};
+        }
+        if (!tag.body.empty() && gui::selectable("Copy")) {
+          ecps_clipboard_write(tag.body.c_str());
+        }
+        std::string picture_name = chat_picture_name(tag.body);
+        if (!picture_name.empty()) {
+          if (gui::selectable("View")) {
+            picture_viewer = picture_viewer_t{picture_name, 0, 1.f, 0, c.id, c.from};
+          }
+          if (gui::selectable("Copy picture")) {
+            js("copyPicture", picture_name);
+          }
+          if (gui::selectable("Save a copy")) {
+            js("savePicture", picture_name);
+          }
+          if (gui::selectable("Open in another program")) {
+            js("openPicture", picture_name);
+          }
         }
         if (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply) {
           if (gui::selectable("Pin")) {
@@ -1130,7 +1610,7 @@ struct ecps_web_t {
       }
     }
     gui::begin_disabled(!chat_ready);
-    gui::set_next_item_width(-gui::calc_button_width("Send") - gui::get_style().ItemSpacing.x);
+    gui::set_next_item_width(-gui::calc_button_width("Send") - gui::get_frame_height() - gui::get_style().ItemSpacing.x * 2.f);
     if (chat_focus) {
       gui::set_keyboard_focus_here();
       chat_focus = false;
@@ -1138,7 +1618,11 @@ struct ecps_web_t {
     bool enter = gui::input_text("##chat_input", &chat_input, gui::input_text_flags_enter_returns_true);
     if (chat_input.empty() && !gui::is_item_active()) {
       gui::get_window_draw_list()->AddText(gui::get_item_rect_min() + fan::vec2(gui::get_style().FramePadding), 0x80ffffffu,
-        chat_ready ? "Message (right click a message for more)" : "Chat is not ready");
+        chat_ready ? "Message" : "Chat is not ready");
+    }
+    gui::same_line();
+    if (web_icons::button("##send_picture", web_icons::icon_e::send_file, "Send a picture, or drop one on the page")) {
+      js("sendPicture");
     }
     gui::same_line();
     if (gui::button("Send") || enter) {
@@ -1207,11 +1691,219 @@ struct ecps_web_t {
       gui::end_popup();
     }
   }
+  void render_picture_viewer() {
+    if (!picture_viewer) {
+      return;
+    }
+    if (!gui::is_popup_open("##picture_viewer")) {
+      gui::open_popup("##picture_viewer");
+    }
+    gui::set_next_window_pos(engine.viewport_get_size() / 2.f, 0, fan::vec2(0.5f, 0.5f));
+    gui::set_next_window_size(engine.viewport_get_size() * 0.96f);
+    if (!gui::begin_popup("##picture_viewer", gui::window_flags_no_title_bar | gui::window_flags_no_move |
+      gui::window_flags_no_resize | gui::window_flags_no_scrollbar | gui::window_flags_no_collapse)) {
+      picture_viewer.reset();
+      return;
+    }
+    bool close = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    if (gui::button("Close##viewer")) {
+      close = true;
+    }
+    fan::vec2 avail = gui::get_content_region_avail();
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    std::int32_t picture_size[2] = {};
+    int view = ecps_picture_update((int)(std::uintptr_t)engine.device, picture_viewer->name.c_str(), picture_size);
+    if (!view) {
+      gui::text_disabled("Loading picture...");
+    }
+    else {
+      fan::vec2 picture(picture_size[0], picture_size[1]);
+      f32_t fit = std::min(avail.x / picture.x, avail.y / picture.y);
+      fan::vec2 shown = picture * fit * picture_viewer->zoom;
+      fan::vec2 limit = fan::vec2(std::max(0.f, (shown.x - avail.x) / 2.f), std::max(0.f, (shown.y - avail.y) / 2.f));
+      picture_viewer->pan = fan::vec2(std::clamp(picture_viewer->pan.x, -limit.x, limit.x),
+        std::clamp(picture_viewer->pan.y, -limit.y, limit.y));
+      fan::vec2 pos = at + (avail - shown) / 2.f + picture_viewer->pan;
+      auto* list = gui::get_window_draw_list();
+      list->PushClipRect(at, at + avail, true);
+      list->AddImage((gui::texture_id_t)view, pos, pos + shown);
+      list->PopClipRect();
+      gui::set_cursor_screen_pos(at);
+      gui::invisible_button("##viewer_view", avail);
+      bool hovered = gui::is_item_hovered(), active = gui::is_item_active();
+      auto& io = gui::get_io();
+      fan::vec2 mouse = io.MousePos;
+      fan::vec2 point = (mouse - pos) / shown;
+      if (hovered && io.MouseWheel != 0) {
+        f32_t next = std::clamp(picture_viewer->zoom * std::pow(1.2f, io.MouseWheel), 1.f, 12.f);
+        fan::vec2 next_shown = picture * fit * next;
+        picture_viewer->pan = mouse - point * next_shown - at - (avail - next_shown) / 2.f;
+        picture_viewer->zoom = next;
+      }
+      if (active && io.MouseDown[0] && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) {
+        picture_viewer->pan += fan::vec2(io.MouseDelta.x, io.MouseDelta.y);
+      }
+      if (hovered && io.MouseDoubleClicked[0]) {
+        picture_viewer->zoom = 1.f;
+        picture_viewer->pan = 0;
+      }
+      if (hovered && io.MouseClicked[1]) {
+        gui::open_popup("##picture_viewer_menu");
+      }
+      if (gui::begin_popup("##picture_viewer_menu")) {
+        if (gui::selectable("Reply")) {
+          chat_editing.reset();
+          chat_reply = chat_reply_t{picture_viewer->message_id, user_name(picture_viewer->from), picture_viewer->name};
+          close = true;
+        }
+        if (gui::selectable("Copy")) {
+          js("copyPicture", picture_viewer->name);
+        }
+        if (gui::selectable("Save a copy")) {
+          js("savePicture", picture_viewer->name);
+        }
+        if (gui::selectable("Open in another program")) {
+          js("openPicture", picture_viewer->name);
+        }
+        gui::end_popup();
+      }
+    }
+    if (close) {
+      gui::close_current_popup();
+      picture_viewer.reset();
+    }
+    gui::end_popup();
+  }
+  void render_settings() {
+    if (!settings_open) {
+      return;
+    }
+    if (!gui::is_popup_open("Settings##settings")) {
+      gui::open_popup("Settings##settings");
+    }
+    gui::set_next_window_pos(engine.viewport_get_size() / 2.f, 0, fan::vec2(0.5f, 0.5f));
+    gui::set_next_window_size(fan::vec2(600.f, 560.f));
+    if (gui::begin_popup_modal("Settings##settings", gui::window_flags_no_move)) {
+      auto save_theme = [&] {
+        save_value("themeAccent", color_hex(theme.accent));
+        save_value("themeBrightness", std::to_string(theme.background_brightness));
+        save_value("themeOpacity", std::to_string(theme.panel_opacity));
+        save_value("themeContrast", std::to_string(theme.contrast));
+        save_value("themeGlow", std::to_string(theme.glow));
+      };
+      gui::text_disabled("Name");
+      gui::set_next_item_width(260.f);
+      gui::input_text("##settings_name", &name_input);
+      gui::same_line();
+      if (gui::button("Set name##settings") && status == status_e::online) {
+        send({{"t", "name"}, {"name", name_input}});
+        save_value("name", name_input);
+      }
+      gui::separator();
+      gui::text_disabled("Theme");
+      bool theme_changed = gui::color_edit3("Accent", &theme.accent);
+      gui::set_next_item_width(300.f);
+      theme_changed |= gui::slider("Backdrop", &theme.background_brightness, 0.02f, 0.4f);
+      gui::set_next_item_width(300.f);
+      theme_changed |= gui::slider("Panels", &theme.panel_opacity, 0.3f, 1.f);
+      gui::set_next_item_width(300.f);
+      theme_changed |= gui::slider("Contrast", &theme.contrast, 0.f, 1.f);
+      gui::set_next_item_width(300.f);
+      theme_changed |= gui::slider("Glow", &theme.glow, 0.f, 1.5f);
+      if (theme_changed) {
+        apply_theme();
+      }
+      if (gui::is_item_deactivated_after_edit() || theme_changed) {
+        save_theme();
+      }
+      struct preset_t {
+        const char* name;
+        fan::color accent;
+        f32_t brightness, opacity, contrast;
+      };
+      static const preset_t presets[] = {
+        {"Blue", fan::color(0.1f, 0.35f, 1.f, 1.f), 0.14f, 0.72f, 0.f},
+        {"Violet", fan::color(0.36f, 0.18f, 1.f, 1.f), 0.15f, 0.72f, 0.f},
+        {"Emerald", fan::color(0.07f, 0.68f, 0.26f, 1.f), 0.11f, 0.72f, 0.f},
+        {"Crimson", fan::color(1.f, 0.12f, 0.15f, 1.f), 0.14f, 0.72f, 0.f},
+        {"Amber", fan::color(1.f, 0.47f, 0.06f, 1.f), 0.13f, 0.72f, 0.f},
+        {"Graphite", fan::color(0.53f, 0.57f, 0.69f, 1.f), 0.09f, 0.8f, 0.f},
+        {"Dark", fan::color(0.35f, 0.4f, 0.5f, 1.f), 0.03f, 1.f, 0.f},
+        {"High contrast", fan::color(1.f, 0.7f, 0.f, 1.f), 0.02f, 1.f, 1.f},
+      };
+      int index = 0;
+      for (auto& preset : presets) {
+        if (index && index % 4) {
+          gui::same_line();
+        }
+        if (gui::button(preset.name, fan::vec2(118.f, 0))) {
+          theme.accent = preset.accent;
+          theme.background_brightness = preset.brightness;
+          theme.panel_opacity = preset.opacity;
+          theme.contrast = preset.contrast;
+          apply_theme();
+          save_theme();
+        }
+        ++index;
+      }
+      gui::separator();
+      gui::text_disabled("Sound");
+      gui::set_next_item_width(300.f);
+      if (percent_slider("Alerts volume##alerts", &notify_volume)) {
+        notify_built_volume = -1.f;
+      }
+      if (gui::is_item_deactivated_after_edit()) {
+        save_value("notifyVolume", std::to_string(notify_volume));
+      }
+      gui::set_next_item_width(300.f);
+      if (percent_slider("Voice volume##voice_settings", &voice.volume)) {
+        js("voiceVolume", voice.volume);
+      }
+      bool voice_muted = voice.muted;
+      gui::begin_disabled(!voice.joined);
+      if (gui::checkbox("Mute my microphone", &voice_muted) && voice.joined) {
+        js("voiceMute", voice_muted);
+      }
+      gui::same_line();
+      bool voice_deafened = voice.deafened;
+      if (gui::checkbox("Mute others", &voice_deafened) && voice.joined) {
+        js("voiceDeafen", voice_deafened);
+      }
+      gui::end_disabled();
+      gui::separator();
+      if (gui::button("Close##settings", fan::vec2(140.f, 0))) {
+        settings_open = false;
+        gui::close_current_popup();
+      }
+      gui::end_popup();
+    }
+  }
+  // large, very soft lights drifting behind the panels, like the client's glass backdrop
+  void render_backdrop() {
+    auto* list = gui::get_background_draw_list();
+    fan::vec2 vs = engine.viewport_get_size();
+    f32_t t = (f32_t)engine.time;
+    auto glow = [&](fan::vec2 center, f32_t radius, fan::color color, f32_t strength) {
+      std::uint32_t rgb = ((std::uint32_t)std::lround(std::clamp(color.b, 0.f, 1.f) * 255.f) << 16) |
+        ((std::uint32_t)std::lround(std::clamp(color.g, 0.f, 1.f) * 255.f) << 8) |
+        (std::uint32_t)std::lround(std::clamp(color.r, 0.f, 1.f) * 255.f);
+      for (int ring = 40; ring >= 1; --ring) {
+        f32_t r = radius * (f32_t)ring / 40.f;
+        std::uint32_t alpha = (std::uint32_t)(strength * (f32_t)(41 - ring) * 0.18f);
+        list->AddCircleFilled(center, r, (alpha << 24) | rgb, 64);
+      }
+    };
+    glow(vs * fan::vec2(0.2f, 0.28f) + fan::vec2(std::sin(t * 0.06f), std::cos(t * 0.045f)) * vs.x * 0.06f,
+      vs.x * 0.42f, accent_color, 1.4f * theme.glow);
+    glow(vs * fan::vec2(0.78f, 0.72f) + fan::vec2(std::cos(t * 0.05f + 2.f), std::sin(t * 0.07f + 1.f)) * vs.x * 0.05f,
+      vs.x * 0.36f, fan::color(0.35f, 0.55f, 1.f, 1.f), 1.1f * theme.glow);
+  }
   void render() {
     if (status == status_e::offline && engine.time >= reconnect_at) {
       connect();
     }
     read_bridge();
+    render_backdrop();
     fan::vec2 vs = engine.viewport_get_size();
     gui::set_next_window_pos(0);
     gui::set_next_window_size(vs);
@@ -1253,6 +1945,8 @@ struct ecps_web_t {
       lock_prompt.reset();
     }
     confirm_popup();
+    render_settings();
+    render_picture_viewer();
     gui::end();
   }
 
@@ -1263,6 +1957,7 @@ struct ecps_web_t {
   status_e status = status_e::connecting;
   f64_t reconnect_at = 0;
   f64_t retry = 0.5;
+  bool suppress_disconnect = false;
   std::uint32_t session_id = 0;
   std::string gateway_password;
   bool password_prompt = false;
@@ -1281,6 +1976,7 @@ struct ecps_web_t {
   int tab = 0;
   bool narrow = false;
   bool show_chat = false;
+  bool settings_open = false;
 
   fan::json bridge;
   bool sharing = false;
@@ -1288,11 +1984,51 @@ struct ecps_web_t {
   bool share_audio = true;
   std::vector<transfer_t> transfers;
 
+  // the voice chat: who is in it, who muted, and how loud each one is right now (from the decoded packets)
+  struct voice_t {
+    bool supported = false;
+    bool joined = false;
+    bool muted = false;
+    bool deafened = false;
+    f32_t volume = 1.f;
+    std::vector<std::uint32_t> members;
+    std::vector<std::uint32_t> muted_members;
+    std::map<std::uint32_t, f32_t> levels;
+    std::string error;
+  } voice;
+  std::uint32_t voice_menu = 0;
+  f32_t voice_menu_volume = 1.f;
+
+  // notification sounds: the samples are made at 48 kHz from the client's note tables, the volume is baked in
+  f32_t notify_volume = 1.f;
+  f32_t notify_built_volume = -1.f;
+  std::vector<f32_t> notify_pcm[ecps_notify_sound::kind_count];
+  std::map<std::uint16_t, std::size_t> user_counts;
+  std::set<std::int64_t> notified_offers;
+  bool streamers_known = false;
+  void play_notify(ecps_notify_sound::kind_e kind) {
+    if (notify_volume <= 0.f) {
+      return;
+    }
+    if (notify_built_volume != notify_volume) {
+      for (int k = 0; k < ecps_notify_sound::kind_count; ++k) {
+        notify_pcm[k] = ecps_notify_sound::pcm((ecps_notify_sound::kind_e)k, notify_volume);
+      }
+      notify_built_volume = notify_volume;
+    }
+    auto& samples = notify_pcm[kind];
+    if (!samples.empty()) {
+      ecps_sound_play((int)kind, samples.data(), (int)(samples.size() / 2));
+    }
+  }
+
   std::vector<chat_t> chat;
   bool chat_ready = false;
   std::string chat_input;
   bool chat_scroll = false;
   bool chat_focus = false;
+  int chat_unread = 0;
+  bool chat_at_bottom = true;
   std::uint32_t chat_menu = 0;
   // the message's id and the reply line it keeps
   std::optional<std::pair<std::uint32_t, std::string>> chat_editing;
@@ -1301,6 +2037,17 @@ struct ecps_web_t {
     std::string name, quote;
   };
   std::optional<chat_reply_t> chat_reply;
+
+  // the picture viewer: fit to the window, wheel zooms around the mouse, drag moves, double click fits again
+  struct picture_viewer_t {
+    std::string name;
+    fan::vec2 size = 0;
+    f32_t zoom = 1.f;
+    fan::vec2 pan = 0;
+    std::uint32_t message_id = 0;
+    std::uint32_t from = 0;
+  };
+  std::optional<picture_viewer_t> picture_viewer;
 
   struct stroke_t {
     std::uint32_t source = 0;
@@ -1325,6 +2072,9 @@ struct ecps_web_t {
   std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, stroke_t> strokes;
   f32_t zoom = 1.f;
   fan::vec2 pan = 0;
+  f64_t stats_at = 0;
+  int stats_frames = 0;
+  f32_t stats_fps = 0;
 
   std::string confirm_text;
   std::function<void()> confirm_action;
@@ -1347,9 +2097,41 @@ extern "C" {
 }
 
 int main() {
+  ecps_clipboard_init();
   ecps_web_t ecps;
   app = &ecps;
+  ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+  platform.Platform_GetClipboardTextFn = clipboard_read;
+  platform.Platform_SetClipboardTextFn = clipboard_write;
   ecps.name_input = ecps.js("load", "name").get<std::string>();
+  fan::json notify_saved = ecps.js("load", "notifyVolume");
+  if (notify_saved.is_string()) {
+    std::string text = notify_saved.get<std::string>();
+    char* end = nullptr;
+    f32_t value = std::strtof(text.c_str(), &end);
+    if (end != text.c_str()) {
+      ecps.notify_volume = value;
+    }
+  }
+  auto load_float = [&](const char* name, f32_t& out) {
+    fan::json saved = ecps.js("load", name);
+    if (saved.is_string()) {
+      std::string text = saved.get<std::string>();
+      char* end = nullptr;
+      f32_t value = std::strtof(text.c_str(), &end);
+      if (end != text.c_str()) {
+        out = value;
+      }
+    }
+  };
+  load_float("themeBrightness", ecps.theme.background_brightness);
+  load_float("themeOpacity", ecps.theme.panel_opacity);
+  load_float("themeContrast", ecps.theme.contrast);
+  load_float("themeGlow", ecps.theme.glow);
+  fan::json accent = ecps.js("load", "themeAccent");
+  if (accent.is_string()) {
+    ecps.theme.accent = ecps.color_from_hex(accent.get<std::string>(), ecps.theme.accent);
+  }
   ecps.apply_theme();
   ecps.connect();
   ecps.engine.loop([&] {

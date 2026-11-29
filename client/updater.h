@@ -458,7 +458,11 @@ struct updater_t {
     // if GitHub could not be read at all, still run the full check so the About panel says why. The full check reads
     // the API, 60 an hour: at most once a minute, also when the network is down and every look fails
     auto at = std::chrono::steady_clock::now();
-    if ((changed || probe_failed) && at - last_full_check >= std::chrono::minutes(1)) {
+    // an update already offered needs no new look, and after a failed one (GitHub says 403 once the 60 are used up)
+    // the next waits 15 minutes: a look every minute kept the limit used up and every look failed
+    state_e seen = state.load();
+    auto wait = seen == state_e::failed ? std::chrono::minutes(15) : std::chrono::minutes(1);
+    if ((changed || probe_failed) && seen != state_e::available && at - last_full_check >= wait) {
       last_full_check = at;
       check();
     }

@@ -30,8 +30,11 @@ Video decoding (WebCodecs) needs https or localhost, and the page needs a WebGPU
 ## What it does
 
 Gateway password, channel list with search, joining (locked channels ask for the password), users and who is live,
-watching a stream (switch by clicking a live user), chat, setting the name, leaving.
+watching a stream (switch by clicking a live user, * Nobody to stop), chat with history, reply, edit, delete and pin,
+pictures in the chat with a viewer (copy, save, open), files, code blocks with Copy, links and mentions, an unread
+mark, voice chat (join, mute, deafen, per-person volume), notification sounds with a volume, sharing a screen or
+camera with sound, drawing on the stream, a theme with presets and sliders, and full screen.
 
-Not yet (the Svelte page has them): sharing from the browser, stream audio, drawing, file transfer, editing chat.
+Not yet: remote control of the host, picture in picture, and inline markdown beyond code blocks and links.
 
-Size (release): wasm 901 KiB (325 KiB brotli), js 160 KiB (36 KiB), fonts 503 KiB (180 KiB).
+Size (release): wasm 736 KiB (about 330 KiB brotli), js 165 KiB (37 KiB), fonts 503 KiB (180 KiB).

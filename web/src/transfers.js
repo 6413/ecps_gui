@@ -31,12 +31,15 @@ export function isFinished(item) {
 }
 
 export class Transfers {
-  // sendControl(object), sendBinary(Uint8Array), onChange(list of items), onError(text)
-  constructor({ sendControl, sendBinary, onChange, onError }) {
+  // sendControl(object), sendBinary(Uint8Array), onChange(list of items), onError(text),
+  // onOffer(item), onMemory(name, blob, handle)
+  constructor({ sendControl, sendBinary, onChange, onError, onOffer, onMemory }) {
     this.sendControl = sendControl
     this.sendBinary = sendBinary
     this.onChange = onChange
     this.onError = onError
+    this.onOffer = onOffer
+    this.onMemory = onMemory
   }
 
   emit() {
@@ -155,6 +158,19 @@ export class Transfers {
     this.sendControl({ t: 'fileDecline', handle })
   }
 
+  // takes the offer into memory without a save dialog, for pictures the chat shows and does not keep on disk
+  acceptMemory(handle) {
+    const item = this.item(handle)
+    if (!item || item.outgoing || item.state != 'offered') {
+      return
+    }
+    const total = Math.ceil(item.size / CHUNK)
+    this.sinks.set(handle, {
+      memory: true, handle, name: item.name, total, chunks: 0, chain: Promise.resolve(), failed: false, parts: []
+    })
+    this.sendControl({ t: 'fileAccept', handle })
+  }
+
   cancel(handle) {
     this.sendControl({ t: 'fileCancel', handle })
   }
@@ -189,7 +205,12 @@ export class Transfers {
   }
 
   async finish(sink) {
-    if (sink.writable) {
+    if (sink.memory) {
+      const blob = new Blob(sink.parts)
+      sink.parts = []
+      this.onMemory?.(sink.name, blob, sink.handle)
+    }
+    else if (sink.writable) {
       await sink.writable.close()
     }
     else {
@@ -233,7 +254,7 @@ export class Transfers {
   handle(message) {
     switch (message.t) {
       case 'fileOffer': {
-        this.items.push({
+        const item = {
           handle: message.handle,
           outgoing: false,
           peer: message.from,
@@ -243,8 +264,10 @@ export class Transfers {
           state: 'offered',
           status: 'waiting for you',
           code: ''
-        })
+        }
+        this.items.push(item)
         this.emit()
+        this.onOffer?.(item)
         return true
       }
       case 'fileState': {

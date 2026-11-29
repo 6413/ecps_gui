@@ -5,7 +5,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { EcpsClient, FRAME_AUDIO, FRAME_KEY } from './ecps.js'
+import { EcpsClient, FRAME_AUDIO, FRAME_KEY, FRAME_VOICE } from './ecps.js'
 import { FRAME_FILE, FileTransfers } from './transfer.js'
 import { RecordingShare, canTranscode } from './recorder.js'
 
@@ -118,6 +118,8 @@ function bridge(ws) {
     ecps.on('chatReady', () => send({ t: 'chatReady' }))
     ecps.on('drawReady', () => send({ t: 'drawReady' }))
     ecps.on('draw', piece => send({ t: 'draw', ...piece }))
+    ecps.on('voiceMembers', info => send({ t: 'voiceMembers', ...info }))
+    ecps.on('voiceMuted', info => send({ t: 'voiceMuted', ...info }))
     ecps.on('keyframeWanted', () => send({ t: 'keyframe' }))
     ecps.on('closed', reason => {
       send({ t: 'closed', reason })
@@ -126,6 +128,11 @@ function bridge(ws) {
     ecps.on('audio', packet => {
       if (ws.readyState == ws.OPEN && ws.bufferedAmount <= MAX_BUFFERED) {
         ws.send(Buffer.concat([Buffer.from([FRAME_AUDIO]), packet]), { binary: true })
+      }
+    })
+    ecps.on('voice', packet => {
+      if (ws.readyState == ws.OPEN && ws.bufferedAmount <= MAX_BUFFERED) {
+        ws.send(Buffer.concat([Buffer.from([FRAME_VOICE]), packet]), { binary: true })
       }
     })
     ecps.on('frame', (data, keyframe) => {
@@ -223,6 +230,10 @@ function bridge(ws) {
         ecps.watch(Number.isInteger(message.source) ? message.source >>> 0 : null)
         break
       }
+      case 'voiceJoin': {
+        ecps.voiceJoin(message.joined === true, message.muted === true)
+        break
+      }
       case 'keyframe': {
         ecps.requestKeyframe()
         break
@@ -300,7 +311,10 @@ function bridge(ws) {
 
   ws.on('message', (data, isBinary) => {
     if (isBinary) {
-      if (authed && data.length > 1 && data[0] & FRAME_AUDIO) {
+      if (authed && data.length > 1 && data[0] & FRAME_VOICE) {
+        ecps.sendVoice(data.subarray(1))
+      }
+      else if (authed && data.length > 1 && data[0] & FRAME_AUDIO) {
         ecps.sendAudio(data.subarray(1))
       }
       else if (authed && data.length > 5 && data[0] & FRAME_FILE) {
