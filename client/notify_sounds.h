@@ -23,16 +23,30 @@ struct notify_sounds_t {
       build(volume);
     }
     auto now = std::chrono::steady_clock::now();
+    // the sounds wanted now are mixed into one clip: one audio output for all of them, not one each
+    mixed.clear();
     for (std::uint32_t k = 0; k < kind_count; ++k) {
       if (!(wanted & (1u << k)) || now - last_played[k] < std::chrono::milliseconds(400)) {
         continue;
       }
       last_played[k] = now;
-      (void)ecps_expected_sync([&] {
-        // one push plays the whole short clip once, then the player falls silent
-        players[k].push(pcm[k].data(), (std::uint32_t)(pcm[k].size() / 2));
-      });
+      if (mixed.size() < pcm[k].size()) {
+        mixed.resize(pcm[k].size(), 0.f);
+      }
+      for (std::size_t i = 0; i < pcm[k].size(); ++i) {
+        mixed[i] += pcm[k][i];
+      }
     }
+    if (mixed.empty() || !started) {
+      return;
+    }
+    for (f32_t& sample : mixed) {
+      sample = std::clamp(sample, -1.f, 1.f);
+    }
+    (void)ecps_expected_sync([&] {
+      // one push plays the clip once, then the player falls silent
+      player.push(mixed.data(), (std::uint32_t)(mixed.size() / 2));
+    });
   }
 
 private:
@@ -40,12 +54,10 @@ private:
     for (std::uint32_t k = 0; k < kind_count; ++k) {
       pcm[k] = ecps_notify_sound::pcm((ecps_notify_sound::kind_e)k, volume);
     }
-    for (std::uint32_t k = 0; k < kind_count; ++k) {
-      if (!started[k]) {
-        started[k] = players[k].start();
-      }
-      players[k].set_volume(1.f); // the requested volume is baked into the samples already
+    if (!started) {
+      started = player.start();
     }
+    player.set_volume(1.f); // the requested volume is baked into the samples already
     built_volume = volume;
   }
 
@@ -53,8 +65,9 @@ private:
   f32_t built_volume = -1.f;
   std::vector<f32_t> pcm[kind_count];
   // live_player_t is in fan.audio_stream, which is also built when the Nix package disables FAN_AUDIO
-  fan::audio::live_player_t players[kind_count];
-  bool started[kind_count] = {};
+  fan::audio::live_player_t player;
+  bool started = false;
+  std::vector<f32_t> mixed;
   std::chrono::steady_clock::time_point last_played[kind_count]{};
 };
 
