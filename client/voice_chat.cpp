@@ -198,7 +198,8 @@ void voice_chat_t::encode(const f32_t* input) {
 fan::event::task_t voice_chat_t::sync() {
     int wanted = wanted_channel.load();
     int active = active_channel.load();
-    if (active != -1 && !ecps_backend.voice_known(channel_id_t((uint16_t)active))) {
+    if (active != -1 && (!ecps_backend.voice_known(channel_id_t((uint16_t)active)) ||
+      joined_serial != ecps_backend.connection_serial.load())) {
       active_channel.store(active = -1);
     }
     if (active != -1 && active != wanted) {
@@ -209,6 +210,7 @@ fan::event::task_t voice_chat_t::sync() {
     }
     if (wanted != -1 && active == -1 && ecps_backend.voice_known(channel_id_t((uint16_t)wanted))) {
       announced_muted.store((int)muted.load());
+      joined_serial = ecps_backend.connection_serial.load();
       (void)co_await ecps_expected(ecps_backend.send_voice_join(channel_id_t((uint16_t)wanted), true, muted.load()));
       active_channel.store(active = wanted);
     }

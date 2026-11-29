@@ -546,6 +546,15 @@ inline struct ecps_backend_t {
     // a "Join automatically" channel came back, the rest needed a restart
     {
       std::lock_guard<std::mutex> lock(rejoin_mutex);
+      // sharing: started again into the same channel once it is back (a server update restarts the server)
+      if (auto* sharing = streaming_channel()) {
+        for (const auto& channel : available_channels) {
+          if (channel.channel_id.i == sharing->channel_id.i && !channel.name.empty()) {
+            reshare_after_reconnect = channel.name;
+            reshare_own = sharing->is_own;
+          }
+        }
+      }
       for (const auto& joined : channel_info) {
         if (joined.is_own) {
           continue;
@@ -565,6 +574,7 @@ inline struct ecps_backend_t {
     udp_crypto = {};
     server_new = false;
     voice_joined.store(false);
+    connection_serial.fetch_add(1);
     last_voice_send_ns.store(0);
     {
       std::lock_guard<std::mutex> lock(voice_mutex);
@@ -629,6 +639,8 @@ inline struct ecps_backend_t {
   // filled when the connection is lost, taken by the gui (resume_join) to join them again
   std::mutex rejoin_mutex;
   std::vector<std::string> rejoin_after_reconnect;
+  std::string reshare_after_reconnect;
+  bool reshare_own = false;
 
   // the name this client wants (from the config) and what the server last answered
   std::string desired_username;
@@ -1368,6 +1380,9 @@ inline struct ecps_backend_t {
   // file transfers slow down while the stream or the voice chat is using the same uplink
   std::atomic<std::uint64_t> last_voice_send_ns{0};
   std::atomic<bool> voice_joined{false};
+  // one more on every lost connection. The session id can't tell connections apart: a restarted server gives the
+  // same ones out again
+  std::atomic<std::uint32_t> connection_serial{0};
   std::uint64_t file_pace_next_ns = 0;
   bool connected = false;
   bool tcp_secure_ready = false;

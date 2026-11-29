@@ -447,6 +447,8 @@ struct voice_chat_t {
   std::unordered_map<std::uint32_t, f32_t> speaker_volumes;
   std::atomic<int> wanted_channel = -1;
   std::atomic<int> active_channel = -1;
+  // the connection the voice join went over: a new one (the server restarted) needs the join again
+  std::uint32_t joined_serial = 0;
   std::atomic<bool> muted = false;
   // what the server was last told about the microphone: 0 or 1, -1 when not in the voice chat
   std::atomic<int> announced_muted{-1};

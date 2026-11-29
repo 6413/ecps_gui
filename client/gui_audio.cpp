@@ -479,7 +479,7 @@ void render_thread_t::ecps_gui_t::update_server_voice() {
       return;
     }
     next_voice_restore = now + std::chrono::seconds(1);
-    std::uint32_t session = (std::uint32_t)ecps_backend.session_id.i;
+    std::uint32_t session = ecps_backend.connection_serial.load() + 1;
     // the open channel, or the one joined at start (auto join does not always open it)
     auto channel_id = selected_channel_id;
     if (!ecps_backend.is_channel_joined(channel_id) && !ecps_backend.channel_info.empty()) {

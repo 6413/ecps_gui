@@ -135,6 +135,11 @@ struct updater_t {
   std::chrono::steady_clock::time_point refocus_until;
   // when this version started after an update restart (zero otherwise)
   std::chrono::steady_clock::time_point restarted_at;
+  // Linux: whether the window has the focus, and minimizing it. Wayland gives a new window the focus and a program
+  // can't refuse it, so after an update it is minimized when it didn't have the focus before (a game did)
+  std::function<bool()> window_focused;
+  std::function<void()> minimize_window;
+  bool minimize_after_restart = false;
   // this program's window, known from the first frame on (the restart saves whether it was in front)
   std::uintptr_t own_hwnd = 0;
   // the window was in front on its monitor before the update restart: the new one is put in front there again,
@@ -254,6 +259,18 @@ struct updater_t {
     }
 #else
     (void)own_window;
+    update_notice(); // reads the marker the old version left
+    // Wayland gives the new window the focus: minimized once in the first 3 s, so the compositor gives it back
+    if (minimize_after_restart) {
+      if (std::chrono::steady_clock::now() > restarted_at + std::chrono::seconds(3)) {
+        minimize_after_restart = false;
+      }
+      else if (window_focused && window_focused() && minimize_window) {
+        minimize_after_restart = false;
+        minimize_window();
+        fan::print("update: the window took the focus from what was in front, minimized to give it back");
+      }
+    }
 #endif
   }
 
@@ -275,7 +292,12 @@ struct updater_t {
         std::string was_in_front;
         std::getline(in, was_in_front);
         in.close();
+#if defined(_WIN32)
         raise_after_restart = was_in_front == "1";
+#else
+        // empty from a version before this: left as it was
+        minimize_after_restart = was_in_front == "0";
+#endif
         refocus_window = (std::uintptr_t)std::strtoull(front.c_str(), nullptr, 10);
         refocus_until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         restarted_at = std::chrono::steady_clock::now();
@@ -540,6 +562,8 @@ struct updater_t {
       std::ofstream marker(restarted_file, std::ios::trunc);
       std::string was = build_short();
       marker << (was.empty() ? std::string("v") + ecps_version : was) << '\n';
+      marker << '\n';
+      marker << (window_focused && window_focused() ? "1" : "0") << '\n';
     }
     // only here, so a normal close or a crash never brings the old session back
     if (collect_state) {

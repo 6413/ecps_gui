@@ -367,6 +367,19 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         }
       }
       ecps_backend.rejoin_after_reconnect.clear();
+      std::string reshare = std::move(ecps_backend.reshare_after_reconnect);
+      ecps_backend.reshare_after_reconnect.clear();
+      if (!reshare.empty() && !left_channels.count(reshare)) {
+        resume_share.channel = reshare;
+        resume_share.own = ecps_backend.reshare_own;
+        resume_share.token.clear();
+        resume_share.active = true;
+        resume_share.since = std::chrono::steady_clock::now();
+        resume_share.next_try = resume_share.since;
+        if (!resume_share.own && std::find(resume_join.begin(), resume_join.end(), reshare) == resume_join.end()) {
+          resume_join.push_back(reshare);
+        }
+      }
     }
     if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host) {
       return;
@@ -666,7 +679,7 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
     }
     auto now = std::chrono::steady_clock::now();
     if (now - resume_share.since > std::chrono::seconds(60)) {
-      fan::print("could not share again after the update: the channel did not come back");
+      fan::print("could not share again: the channel did not come back");
       resume_share.active = false;
       return;
     }
@@ -685,16 +698,32 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
       }
       selected_channel_id = target->channel_id;
       stream_button_renderer_t::set_sharing(true);
-      fan::print("sharing again after the update, into " + resume_share.channel);
+      fan::print("sharing again into " + resume_share.channel);
       resume_share.active = false;
       return;
     }
-    // our own channel: joined back (the server keeps it), or made again. Others are joined by the auto join
+    // our own channel: joined back (the server keeps it over our update), or made again (the server restarted).
+    // Others are joined by the auto join
     if (!resume_share.own || now < resume_share.next_try) {
       return;
     }
     resume_share.next_try = now + std::chrono::seconds(5);
-    if (target) {
+    if (!target) {
+      backend_queue([this]() -> fan::event::task_t {
+        auto created = co_await ecps_expected(ecps_backend.channel_create());
+        if (!created) {
+          fan::print("Could not open your channel again: " + created.error());
+          co_return;
+        }
+        if (auto joined = co_await ecps_expected(ecps_backend.channel_join(*created, true)); !joined) {
+          co_return;
+        }
+        (void)co_await ecps_expected(ecps_backend.request_channel_list());
+        (void)co_await ecps_expected(ecps_backend.request_channel_session_list(*created));
+        selected_channel_id = *created;
+      });
+    }
+    else {
       backend_queue([id = target->channel_id]() -> fan::event::task_t {
         if (auto joined = co_await ecps_expected(ecps_backend.channel_join(id)); !joined) {
           co_return;

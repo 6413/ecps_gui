@@ -134,6 +134,8 @@ struct ecps_gui_t {
       }
       return collect_resume_state();
     };
+    updater.window_focused = [this]() { return engine.window.is_focused(); };
+    updater.minimize_window = [this]() { engine.window.minimize(); };
     updater.before_restart = []() {
       // the encode and decode threads stop first, nothing may be in the middle of using what is closed below
       stop_worker_threads();
@@ -438,6 +440,8 @@ struct ecps_gui_t {
   void render() {
 #if defined(_WIN32)
     updater.refocus_after_update((std::uintptr_t)engine.window.get_win32_handle());
+#else
+    updater.refocus_after_update(0);
 #endif
     // global, not tied to the channel panel being open or to the full-screen stream view
     handle_font_keys();
