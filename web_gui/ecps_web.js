@@ -99,12 +99,19 @@ addToLibrary({
     const socket = new WebSocket(`${location.protocol == 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`)
     socket.binaryType = 'arraybuffer'
     ecps.ws = socket
+    globalThis.ecpsSocket = socket
     socket.onopen = () => _ecps_on_open()
     socket.onmessage = e => {
       if (typeof e.data == 'string') {
+        if (globalThis.ecpsBridge?.onText(JSON.parse(e.data))) {
+          return
+        }
         const text = stringToNewUTF8(e.data)
         _ecps_on_text(text)
         _free(text)
+        return
+      }
+      if (globalThis.ecpsBridge?.onBinary(e.data)) {
         return
       }
       const bytes = new Uint8Array(e.data)
@@ -116,6 +123,7 @@ addToLibrary({
     socket.onclose = () => {
       if (ecps.ws == socket) {
         ecps.ws = null
+        globalThis.ecpsBridge?.onClose()
         _ecps_on_close()
       }
     }
@@ -126,6 +134,13 @@ addToLibrary({
     if (ecps.ws?.readyState == 1) {
       ecps.ws.send(UTF8ToString(text))
     }
+  },
+
+  // bridge.js: sharing, the stream's sound, files, fullscreen. Returns its answer as JSON, freed by the caller
+  ecps_js__deps: ['$stringToNewUTF8'],
+  ecps_js: (cmd, arg) => {
+    const out = globalThis.ecpsBridge?.call(UTF8ToString(cmd), arg ? UTF8ToString(arg) : '') ?? null
+    return stringToNewUTF8(JSON.stringify(out))
   },
 
   ecps_video_supported: () => typeof VideoDecoder != 'undefined',

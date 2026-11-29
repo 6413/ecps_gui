@@ -213,10 +213,39 @@ void Channel_Delete(Protocol_ChannelID_t ChannelID){
 
 /* ---- channels across restarts ------------------------------------------------------------------------------ */
 /* The server keeps a channel when its host leaves, but a restart would lose them all. Only what makes a channel
-   is kept: its owner, title and password hash. Sessions, streams and chat belong to the run. The hash is keyed with
-   ecps_server.key, which stays next to this file, so the passwords still open their channels after an update. */
+   is kept: its owner, title, password hash and chat (the history and the pinned messages). Sessions and streams
+   belong to the run. The hash is keyed with ecps_server.key, which stays next to this file, so the passwords still
+   open their channels after an update. A file from before the chat (CH01) still loads, without chat */
 static constexpr const char* ChannelStateFile = "channels.dat";
-static constexpr char ChannelStateMagic[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '1'};
+static constexpr char ChannelStateMagic[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '2'};
+static constexpr char ChannelStateMagicV1[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '1'};
+
+/* a chat message without its channel and session: those belong to the run */
+static bool Channel_WriteChatMessage(std::FILE* file, const Protocol_S2C_t::Channel_Chat_Message_t& message) {
+  uint16_t length = std::min<uint16_t>(message.Length, (uint16_t)sizeof(message.Text));
+  return std::fwrite(message.Name, 1, sizeof(message.Name), file) == sizeof(message.Name) &&
+    std::fwrite(&message.Id, sizeof(message.Id), 1, file) == 1 &&
+    std::fwrite(&message.Time, sizeof(message.Time), 1, file) == 1 &&
+    std::fwrite(&length, sizeof(length), 1, file) == 1 &&
+    std::fwrite(message.Text, 1, length, file) == length;
+}
+
+static bool Channel_ReadChatMessage(std::FILE* file, Protocol_S2C_t::Channel_Chat_Message_t& message, Protocol_ChannelID_t channel) {
+  std::memset(&message, 0, sizeof(message));
+  message.ChannelID = channel;
+  message.From = Protocol_SessionID_t((Protocol_SessionID_t::Type)-1);
+  uint16_t length = 0;
+  if (std::fread(message.Name, 1, sizeof(message.Name), file) != sizeof(message.Name) ||
+    std::fread(&message.Id, sizeof(message.Id), 1, file) != 1 ||
+    std::fread(&message.Time, sizeof(message.Time), 1, file) != 1 ||
+    std::fread(&length, sizeof(length), 1, file) != 1 || length > sizeof(message.Text) ||
+    std::fread(message.Text, 1, length, file) != length) {
+    return false;
+  }
+  message.Name[sizeof(message.Name) - 1] = 0;
+  message.Length = length;
+  return true;
+}
 
 void Channel_Save() {
   std::string temporary = std::string(ChannelStateFile) + ".tmp";
@@ -246,6 +275,21 @@ void Channel_Save() {
         std::fwrite(data->Title, 1, sizeof(data->Title), file) == sizeof(data->Title) &&
         std::fwrite(&has_password, 1, sizeof(has_password), file) == sizeof(has_password) &&
         std::fwrite(data->PasswordHash.data(), 1, data->PasswordHash.size(), file) == data->PasswordHash.size();
+      uint32_t history = (uint32_t)data->ChatHistory.size();
+      uint32_t pinned = (uint32_t)data->ChatPinned.size();
+      ok = ok && std::fwrite(&data->ChatNextId, sizeof(data->ChatNextId), 1, file) == 1 &&
+        std::fwrite(&history, sizeof(history), 1, file) == 1;
+      for (const auto& message : data->ChatHistory) {
+        ok = ok && Channel_WriteChatMessage(file, message);
+      }
+      ok = ok && std::fwrite(&pinned, sizeof(pinned), 1, file) == 1;
+      for (const auto& pin : data->ChatPinned) {
+        uint8_t has_original = pin.HasOriginal ? 1 : 0;
+        ok = ok && std::fwrite(&pin.Id, sizeof(pin.Id), 1, file) == 1 &&
+          std::fwrite(&has_original, 1, 1, file) == 1 &&
+          (!pin.HasOriginal || Channel_WriteChatMessage(file, pin.Original)) &&
+          Channel_WriteChatMessage(file, pin.Pin);
+      }
     }
     nr = node->NextNodeReference;
   }
@@ -271,8 +315,9 @@ void Channel_Load() {
   }
   char magic[sizeof(ChannelStateMagic)] = {};
   uint32_t count = 0;
-  if (std::fread(magic, 1, sizeof(magic), file) != sizeof(magic) ||
-    std::memcmp(magic, ChannelStateMagic, sizeof(magic)) != 0 ||
+  bool read_magic = std::fread(magic, 1, sizeof(magic), file) == sizeof(magic);
+  bool has_chat = read_magic && std::memcmp(magic, ChannelStateMagic, sizeof(magic)) == 0;
+  if (!read_magic || (!has_chat && std::memcmp(magic, ChannelStateMagicV1, sizeof(magic)) != 0) ||
     std::fread(&count, sizeof(count), 1, file) != 1 || count > 4096) {
     std::fclose(file);
     fan::print("channels:", ChannelStateFile, "is not a channel file");
@@ -292,6 +337,34 @@ void Channel_Load() {
     }
     owner[sizeof(owner) - 1] = 0;
     title[sizeof(title) - 1] = 0;
+    // the chat comes after: read it whole before the channel is made, a cut file keeps what came before
+    uint32_t next_id = 1;
+    std::deque<Protocol_S2C_t::Channel_Chat_Message_t> history;
+    std::vector<Channel_ScreenShare_Data_t::ChatPinned_t> pins;
+    if (has_chat) {
+      Protocol_ChannelID_t no_channel;
+      uint32_t history_count = 0;
+      bool chat_ok = std::fread(&next_id, sizeof(next_id), 1, file) == 1 &&
+        std::fread(&history_count, sizeof(history_count), 1, file) == 1 && history_count <= 4096;
+      for (uint32_t m = 0; chat_ok && m < history_count; ++m) {
+        history.emplace_back();
+        chat_ok = Channel_ReadChatMessage(file, history.back(), no_channel);
+      }
+      uint32_t pin_count = 0;
+      chat_ok = chat_ok && std::fread(&pin_count, sizeof(pin_count), 1, file) == 1 && pin_count <= 4096;
+      for (uint32_t m = 0; chat_ok && m < pin_count; ++m) {
+        Channel_ScreenShare_Data_t::ChatPinned_t pin;
+        uint8_t has_original = 0;
+        chat_ok = std::fread(&pin.Id, sizeof(pin.Id), 1, file) == 1 && std::fread(&has_original, 1, 1, file) == 1 &&
+          (!has_original || Channel_ReadChatMessage(file, pin.Original, no_channel)) &&
+          Channel_ReadChatMessage(file, pin.Pin, no_channel);
+        pin.HasOriginal = has_original != 0;
+        pins.push_back(pin);
+      }
+      if (!chat_ok) {
+        break;
+      }
+    }
     if (!owner[0]) {
       continue;
     }
@@ -306,6 +379,17 @@ void Channel_Load() {
     snprintf(data->Title, sizeof(data->Title), "%s", title);
     data->HasPassword = has_password != 0;
     std::memcpy(data->PasswordHash.data(), password_hash, sizeof(password_hash));
+    // the messages carry the channel's id of this run
+    for (auto& message : history) {
+      message.ChannelID = cnr;
+    }
+    for (auto& pin : pins) {
+      pin.Original.ChannelID = cnr;
+      pin.Pin.ChannelID = cnr;
+    }
+    data->ChatHistory = std::move(history);
+    data->ChatPinned = std::move(pins);
+    data->ChatNextId = std::max<uint32_t>(next_id, 1);
     ++loaded;
   }
   std::fclose(file);

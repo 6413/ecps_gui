@@ -9,11 +9,13 @@ int main() {
 #if defined(_WIN32)
   // config.json, the settings, known_hosts, fonts and chats are found next to the exe. Started from the Start menu
   // search or a shortcut, Windows can give another working folder and the app would read and write somewhere else
+  // (GetModuleFileNameW: _get_wpgmptr is only set for a wmain program, this one has main)
   {
-    wchar_t* exe = nullptr;
-    if (_get_wpgmptr(&exe) == 0 && exe) {
+    wchar_t exe[32768];
+    DWORD n = GetModuleFileNameW(nullptr, exe, (DWORD)std::size(exe));
+    if (n > 0 && n < std::size(exe)) {
       std::error_code ec;
-      std::filesystem::current_path(std::filesystem::path(exe).parent_path(), ec);
+      std::filesystem::current_path(std::filesystem::path(std::wstring(exe, n)).parent_path(), ec);
     }
   }
 #endif

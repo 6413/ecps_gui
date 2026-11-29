@@ -1023,7 +1023,8 @@ void render_thread_t::ecps_gui_t::render_watch_picker(f32_t width) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       // stops the picture: no stream comes until someone is picked
       bool nobody_selected = watch_nobody && !(sharing && show_own_stream);
-      if (gui::selectable("Nobody##watch_nobody", nobody_selected) && !nobody_selected) {
+      // marked, so it doesn't read like a user called Nobody
+      if (gui::selectable("* Nobody (stop watching)##watch_nobody", nobody_selected) && !nobody_selected) {
         set_watch_nobody();
       }
       if (sharing && gui::selectable("Yourself##watch_self", show_own_stream) && !show_own_stream) {

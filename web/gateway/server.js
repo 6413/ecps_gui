@@ -18,6 +18,11 @@ const transcodeAvailable = canTranscode()
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const distDir = path.resolve(process.env.WEB_DIST ?? path.join(here, '..', 'dist'))
+// the app's own gui built for the browser (web_gui): the main page when it is there, the plain page stays at /classic/.
+// Released next to dist as gui, in the source tree it is web_gui/dist
+const guiDir = path.resolve(process.env.WEB_GUI ?? [path.join(here, '..', 'gui'), path.join(here, '..', '..', 'web_gui', 'dist')]
+  .find(dir => fs.existsSync(path.join(dir, 'index.wasm'))) ?? '')
+const hasGui = fs.existsSync(path.join(guiDir, 'index.wasm'))
 // where the server's key is pinned: next to the gateway, or where ECPS_KNOWN_HOSTS says (a service whose folder is
 // replaced on every update)
 const knownHostsPath = process.env.ECPS_KNOWN_HOSTS || path.join(here, 'known_hosts')
@@ -37,14 +42,25 @@ const mimeTypes = {
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
-  '.wasm': 'application/wasm'
+  '.wasm': 'application/wasm',
+  '.data': 'application/octet-stream'
 }
 
 function serveStatic(req, res) {
   const url = new URL(req.url, 'http://localhost')
-  const name = url.pathname == '/' ? 'index.html' : decodeURIComponent(url.pathname).slice(1)
-  const file = path.resolve(distDir, name)
-  if (file != distDir && !file.startsWith(distDir + path.sep)) {
+  let pathname = decodeURIComponent(url.pathname)
+  let root = hasGui ? guiDir : distDir
+  if (pathname == '/classic') {
+    res.writeHead(301, { location: '/classic/' }).end()
+    return
+  }
+  if (pathname.startsWith('/classic/')) {
+    root = distDir
+    pathname = pathname.slice('/classic'.length)
+  }
+  const name = pathname == '/' ? 'index.html' : pathname.slice(1)
+  const file = path.resolve(root, name)
+  if (file != root && !file.startsWith(root + path.sep)) {
     res.writeHead(403).end()
     return
   }

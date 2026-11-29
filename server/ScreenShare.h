@@ -734,6 +734,8 @@ void ScreenShare_ChatSend(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t S
   while(ChannelData->ChatHistory.size() > Protocol::ChatHistoryMax){
     ChannelData->ChatHistory.pop_front();
   }
+  /* the chat outlives a restart or an update of the server */
+  Channel_Save();
 
   for(uint32_t Member : ChannelData->ChatAware){
     Protocol_SessionID_t Target((Protocol_SessionID_t::Type)Member);
@@ -820,6 +822,7 @@ void ScreenShare_ChatChange(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t
   }
 
   Apply(Found);
+  Channel_Save();
   for(uint32_t Member : ChannelData->ChatAware){
     Protocol_SessionID_t Target((Protocol_SessionID_t::Type)Member);
     if(Session::IsInvalid(Target) || !ScreenShare_IsMember(Target, ChannelID)){

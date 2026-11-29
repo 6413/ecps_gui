@@ -13,12 +13,13 @@
 <body>
 <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
 <div id="msg"></div>
-<script>
-  var Module = { canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
+<script type="module">
+  import './bridge.js'
+  window.Module = { canvas: document.getElementById('canvas'), print: console.log, printErr: console.error };
   function fail(text) { var m = document.getElementById('msg'); m.textContent = text; m.style.display = 'grid'; }
   (async () => {
     var adapter = navigator.gpu && await navigator.gpu.requestAdapter();
-    if (!adapter) return fail('WebGPU is not available in this browser');
+    if (!adapter) return fail('WebGPU is not available in this browser. Use Chrome or Edge, or the plain page at /classic/');
     Module.preinitializedWebGPUDevice = await adapter.requestDevice();
     var s = document.createElement('script');
     s.src = 'index.js';
