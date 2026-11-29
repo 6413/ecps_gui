@@ -93,8 +93,38 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
             for (size_t i = 0; i < planes.size(); ++i) {
               planes[i] = own_shown.data[i].empty() ? nullptr : own_shown.data[i].data();
             }
+            // the picture's shader is one for all of them, set by the format last uploaded: the watched stream comes
+            // as NV12 from the graphics card, so a 3 plane frame here would switch it and one of the two is drawn
+            // wrong (dark, green). Its U and V go into one NV12 plane, rows as wide as the Y plane's
+            std::uint8_t own_format = own_shown.pixel_format;
+            static std::vector<std::uint8_t> own_uv;
+            if (own_format == fan::graphics::image_format_e::yuv420p && planes[1] && planes[2]) {
+              std::uint32_t y_stride = own_shown.stride[0].x;
+              std::uint32_t chroma_w = (own_shown.image_size.x + 1) / 2;
+              std::uint32_t chroma_h = (own_shown.image_size.y + 1) / 2;
+              std::uint32_t u_stride = own_shown.stride[1].x;
+              std::uint32_t v_stride = own_shown.stride[2].x;
+              if (chroma_w * 2 <= y_stride + 1 && (std::size_t)u_stride * (chroma_h - 1) + chroma_w <= own_shown.data[1].size() &&
+                (std::size_t)v_stride * (chroma_h - 1) + chroma_w <= own_shown.data[2].size()) {
+                own_uv.resize((std::size_t)y_stride * chroma_h + 1);
+                const std::uint8_t* u = own_shown.data[1].data();
+                const std::uint8_t* v = own_shown.data[2].data();
+                for (std::uint32_t r = 0; r < chroma_h; ++r) {
+                  std::uint8_t* out = own_uv.data() + (std::size_t)r * y_stride;
+                  const std::uint8_t* ur = u + (std::size_t)r * u_stride;
+                  const std::uint8_t* vr = v + (std::size_t)r * v_stride;
+                  for (std::uint32_t x = 0; x < chroma_w; ++x) {
+                    out[x * 2] = ur[x];
+                    out[x * 2 + 1] = vr[x];
+                  }
+                }
+                planes[1] = own_uv.data();
+                planes[2] = nullptr;
+                own_format = fan::graphics::image_format_e::nv12;
+              }
+            }
             rti.own_frame.set_tc_size(fan::vec2((f32_t)own_shown.image_size.x / own_shown.stride[0].x, 1));
-            rti.own_frame.reload(own_shown.pixel_format, planes.data(),
+            rti.own_frame.reload(own_format, planes.data(),
               fan::vec2ui(own_shown.stride[0].x, own_shown.image_size.y));
             // the CPU frame as it went up, for a preview that shows dark, green or the empty pattern: the first few,
             // then every 10 s. Brightness is the Y plane's average over a few rows (0 black, 255 white)
