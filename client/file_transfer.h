@@ -75,20 +75,38 @@ static constexpr uint64_t file_rate_streaming = 512 * 1024;
 static constexpr uint64_t file_rate_call = 1024 * 1024;
 static constexpr uint64_t file_rate_idle = 8 * 1024 * 1024;
 static constexpr uint64_t file_read_block = 64 * 1024;
+// a picture for the chat (a picture file up to 8 MB) goes 4 times as fast as other files while streaming or in a
+// call: everyone in the chat waits for it, and at 512 KB/s shared by all who get it a screenshot took many seconds.
+// A big file sent meanwhile still keeps the slow rate
+static constexpr uint64_t file_picture_max = 8 * 1024 * 1024;
+static constexpr uint64_t file_picture_boost = 4;
 
-uint64_t file_transfer_rate() {
+static bool file_is_picture(const std::string& name, uint64_t size) {
+  if (size > file_picture_max) {
+    return false;
+  }
+  std::string extension = std::filesystem::path(name).extension().string();
+  for (auto& c : extension) {
+    c = (char)std::tolower((unsigned char)c);
+  }
+  return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif" ||
+    extension == ".bmp" || extension == ".webp" || extension == ".tga";
+}
+
+uint64_t file_transfer_rate(bool picture = false) {
+  uint64_t rate = file_rate_idle;
   if (is_streaming_to_any_channel()) {
-    return file_rate_streaming;
+    rate = file_rate_streaming;
   }
-  if (voice_joined.load(std::memory_order_relaxed) || is_viewing_any_channel()) {
-    return file_rate_call;
+  else if (voice_joined.load(std::memory_order_relaxed) || is_viewing_any_channel()) {
+    rate = file_rate_call;
   }
-  return file_rate_idle;
+  return picture ? std::min(rate * file_picture_boost, file_rate_idle) : rate;
 }
 
 // shared pacing for every outgoing file: one file can't use more than the whole budget
-fan::event::task_t file_transfer_pace(uint64_t bytes) {
-  uint64_t rate = file_transfer_rate();
+fan::event::task_t file_transfer_pace(uint64_t bytes, bool picture = false) {
+  uint64_t rate = file_transfer_rate(picture);
   uint64_t now = fan::event::now();
   if (file_pace_next_ns < now) {
     file_pace_next_ns = now;
@@ -380,7 +398,8 @@ void on_file_response(const Protocol_S2C_t::Channel_File_Response_t& m) {
 
 fan::event::task_t file_send_loop(std::shared_ptr<file_transfer_t> t) {
     Protocol_C2S_t::Channel_File_Chunk_t rest;
-    if (file_transfer_rate() < file_rate_idle) {
+    bool picture = file_is_picture(t->name, t->size);
+    if (file_transfer_rate(picture) < file_rate_idle) {
       set_file_state(t, file_transfer_t::state_e::transferring, "sending slowly, so the stream and voice stay smooth");
     }
     while (t->next_index < t->total_chunks) {
@@ -425,7 +444,7 @@ fan::event::task_t file_send_loop(std::shared_ptr<file_transfer_t> t) {
       }
       t->next_index++;
       t->transferred += n;
-      co_await file_transfer_pace(n);
+      co_await file_transfer_pace(n, picture);
     }
 }
 
