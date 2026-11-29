@@ -262,8 +262,9 @@ struct updater_t {
     update_notice(); // reads the marker the old version left
     // Wayland gives the new window the focus: minimized once in the first 3 s, so the compositor gives it back
     if (minimize_after_restart) {
-      if (std::chrono::steady_clock::now() > restarted_at + std::chrono::seconds(3)) {
+      if (std::chrono::steady_clock::now() > restarted_at + std::chrono::seconds(10)) {
         minimize_after_restart = false;
+        fan::print("update: the window did not take the focus in the first 10 s, left as it is");
       }
       else if (window_focused && window_focused() && minimize_window) {
         minimize_after_restart = false;
@@ -297,6 +298,8 @@ struct updater_t {
 #else
         // empty from a version before this: left as it was
         minimize_after_restart = was_in_front == "0";
+        fan::print(std::string("update: before the restart the window ") + (was_in_front == "1" ? "had the focus" :
+          was_in_front == "0" ? "did not have the focus, minimized if it takes it now" : "did not say if it had the focus (older version)"));
 #endif
         refocus_window = (std::uintptr_t)std::strtoull(front.c_str(), nullptr, 10);
         refocus_until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -535,6 +538,7 @@ struct updater_t {
   static constexpr std::chrono::milliseconds restart_delay{8000};
   // "Later" on the update toast: no restart until Restart now (or the next start, which is the new build anyway)
   std::atomic<bool> held{false};
+  bool told_waiting_focus = false;
   // seconds until the restart, 0 once due
   int seconds_to_restart() {
     std::lock_guard<std::mutex> lock(mutex);
@@ -544,6 +548,19 @@ struct updater_t {
 
   // GUI thread, every frame: a finished build restarts the program into itself after a short pause
   void tick_restart() {
+#if !defined(_WIN32)
+    // Linux: a new window gets the focus (Wayland gives no way to refuse it, and some compositors can't minimize), so
+    // the restart waits while something else is in front, a game. Back in the window, the countdown starts over
+    if (state.load() == state_e::ready && window_focused && !window_focused()) {
+      std::lock_guard<std::mutex> lock(mutex);
+      restart_at = std::max(restart_at, std::chrono::steady_clock::now() + restart_delay);
+      if (!told_waiting_focus) {
+        told_waiting_focus = true;
+        fan::print("update: ready, restarting once the window has the focus again (the new one would take it from what is in front)");
+      }
+      return;
+    }
+#endif
     if (state.load() == state_e::ready && !held.load() && std::chrono::steady_clock::now() >= restart_at) {
       restart();
     }
@@ -563,7 +580,9 @@ struct updater_t {
       std::string was = build_short();
       marker << (was.empty() ? std::string("v") + ecps_version : was) << '\n';
       marker << '\n';
-      marker << (window_focused && window_focused() ? "1" : "0") << '\n';
+      bool focused = window_focused && window_focused();
+      marker << (focused ? "1" : "0") << '\n';
+      fan::print(std::string("update: restarting, the window ") + (focused ? "has" : "does not have") + " the focus");
     }
     // only here, so a normal close or a crash never brings the old session back
     if (collect_state) {
