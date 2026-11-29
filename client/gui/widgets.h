@@ -403,6 +403,12 @@
     // the picture's center (in the stream area) and half size as last placed
     fan::vec2 shown_position = 0;
     fan::vec2 shown_half = 0;
+    // the own preview in the corner: being dragged, where the mouse took it, the mouse on it (no clicks to the stream)
+    bool own_dragging = false;
+    fan::vec2 own_grab = 0;
+    bool own_hovered = false;
+    // its place in the stream area (min == max: not shown), the black bars leave it out
+    fan::vec2 own_min = 0, own_max = 0;
 
     void setup_network_frame(fan::vec2 available_area, bool fullscreen = false) {
       auto rt = get_render_thread();
@@ -427,7 +433,7 @@
         at = mouse + (at - mouse) * (zoom / old_zoom);
         offset = at - center;
       }
-      if (over && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
+      if (over && !own_dragging && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
         offset += fan::vec2(io.MouseDelta);
       }
       if (over && zoom_mod && fan::window::is_mouse_clicked(2)) {
@@ -463,18 +469,51 @@
       else {
         rt->network_frame.set_size(fan::vec2(0, 0));
       }
-      // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it)
+      // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it).
+      // Dragging it with the left button moves it anywhere in the stream area, the place is kept (as a part of the area)
       fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
       if (This->own_in_corner() && rt->network_frame.get_image() != engine.default_texture &&
         rt->own_frame.get_image() != engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
         fan::vec2 own_half = gui::fit_size(available_area * 0.25f, own_size);
-        fan::vec2 far(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
-        fan::vec2 own_center = far - own_half - fan::vec2(8.f);
-        rt->own_frame.set_position(fan::vec3(fan::vec2(std::round(own_center.x), std::round(own_center.y)), 2));
+        fan::vec2 own_center;
+        if (This->own_preview_at.x < 0.f || This->own_preview_at.y < 0.f) {
+          // not named far: windows.h defines far as nothing, the corner then went off the top left
+          fan::vec2 picture_end(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
+          own_center = picture_end - own_half - fan::vec2(8.f);
+        }
+        else {
+          own_center = This->own_preview_at * available_area;
+        }
+        bool over_own = over && std::abs(mouse.x - own_center.x) <= own_half.x && std::abs(mouse.y - own_center.y) <= own_half.y;
+        if (over_own && !zoom_mod && fan::window::is_mouse_clicked(0)) {
+          own_dragging = true;
+          own_grab = own_center - mouse;
+        }
+        if (own_dragging) {
+          if (!io.MouseDown[0]) {
+            own_dragging = false;
+          }
+          else {
+            own_center = mouse + own_grab;
+          }
+        }
+        own_center = fan::vec2(
+          std::clamp(own_center.x, own_half.x, std::max(own_half.x, available_area.x - own_half.x)),
+          std::clamp(own_center.y, own_half.y, std::max(own_half.y, available_area.y - own_half.y)));
+        if (own_dragging && available_area.x > 0.f && available_area.y > 0.f) {
+          This->own_preview_at = own_center / available_area;
+        }
+        own_hovered = over_own || own_dragging;
+        rt->own_frame.set_position(fan::vec2(std::round(own_center.x), std::round(own_center.y)));
         rt->own_frame.set_size(own_half);
+        own_min = own_center - own_half;
+        own_max = own_center + own_half;
       }
       else {
+        own_dragging = false;
+        own_hovered = false;
         rt->own_frame.set_size(fan::vec2(0, 0));
+        own_min = own_max = 0;
       }
     }
   }network_frame_helper;

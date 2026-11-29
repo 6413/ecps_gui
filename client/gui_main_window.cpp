@@ -1185,10 +1185,25 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             fan::vec2 half = gui_ptr->network_frame_helper.shown_half;
             fan::vec2 p_min(std::clamp(center.x - half.x, area_min.x, area_max.x), std::clamp(center.y - half.y, area_min.y, area_max.y));
             fan::vec2 p_max(std::clamp(center.x + half.x, area_min.x, area_max.x), std::clamp(center.y + half.y, area_min.y, area_max.y));
-            auto bar = [&](fan::vec2 a, fan::vec2 b) {
+            // the own preview can be dragged onto a bar: the bar leaves its place out, it is drawn under the gui
+            fan::vec2 o0 = area_min + gui_ptr->network_frame_helper.own_min;
+            fan::vec2 o1 = area_min + gui_ptr->network_frame_helper.own_max;
+            auto fill = [&](fan::vec2 a, fan::vec2 b) {
               if (b.x > a.x && b.y > a.y) {
                 list->AddRectFilled(a, b, 0xff000000u);
               }
+            };
+            auto bar = [&](fan::vec2 a, fan::vec2 b) {
+              fan::vec2 c0(std::max(a.x, o0.x), std::max(a.y, o0.y));
+              fan::vec2 c1(std::min(b.x, o1.x), std::min(b.y, o1.y));
+              if (c1.x <= c0.x || c1.y <= c0.y) {
+                fill(a, b);
+                return;
+              }
+              fill(a, fan::vec2(b.x, c0.y));
+              fill(fan::vec2(a.x, c1.y), b);
+              fill(fan::vec2(a.x, c0.y), fan::vec2(c0.x, c1.y));
+              fill(fan::vec2(c1.x, c0.y), fan::vec2(b.x, c1.y));
             };
             bar(area_min, fan::vec2(area_max.x, p_min.y));
             bar(fan::vec2(area_min.x, p_max.y), area_max);

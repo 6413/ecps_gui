@@ -304,12 +304,21 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
     auto frame = rt->own_decoder.decode(frame_data.data(), frame_data.size(), rt->own_frame);
     bool switched = std::exchange(rt->own_decoder.decoder_.codec_switched_, false);
     if (frame.type == 1 && is_displayable(frame)) {
+      static bool told = false;
+      if (!std::exchange(told, true)) {
+        fan::print("own preview in the corner: first frame decoded " + fan::size_text(frame.image_size.x, frame.image_size.y) +
+          (frame.gpu_slot >= 0 ? " (GPU)" : " (CPU)"));
+      }
       without_picture = 0;
       rt->own_latest_frame.publish(frame);
       rt->own_decoder.recycle(frame);
       return true;
     }
     if (switched || ++without_picture >= 5) {
+      static int told = 0;
+      if (told++ < 3) {
+        fan::print("own preview in the corner: 5 frames gave no picture (type " + std::to_string(frame.type) + "), asking for a keyframe");
+      }
       without_picture = 0;
       rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
     }

@@ -168,6 +168,9 @@ void run_encode_thread() {
         {
           static bool was_corner = false;
           bool corner = rt->ecps_gui.own_in_corner();
+          if (corner != was_corner) {
+            fan::print(std::string("own preview in the corner: ") + (corner ? "on" : "off"));
+          }
           if (corner && !was_corner) {
             rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
           }

@@ -43,7 +43,7 @@
   void double_click_fullscreen() {
     auto rt = get_render_thread();
     bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
-    if (!rt || !stream_shown || input_forward.captured || pen_on || !gui::is_mouse_double_clicked(0) ||
+    if (!rt || !stream_shown || input_forward.captured || pen_on || !gui::is_mouse_double_clicked(0) || network_frame_helper.own_hovered ||
       gui::is_any_item_hovered() || gui::is_any_popup_open() || rt->network_frame.get_image() == engine.default_texture) {
       return;
     }
@@ -76,7 +76,7 @@
     bool over_frame = frame_size.x > 0 && frame_size.y > 0 && stream_size.x > 0 && stream_size.y > 0 &&
       mouse_position.x >= frame_min.x && mouse_position.x <= frame_max.x &&
       mouse_position.y >= frame_min.y && mouse_position.y <= frame_max.y &&
-      !gui::is_any_item_hovered();
+      !gui::is_any_item_hovered() && !network_frame_helper.own_hovered;
 
     fan::vec2si position(-1);
     if (over_frame) {

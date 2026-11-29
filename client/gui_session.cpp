@@ -528,6 +528,7 @@ std::string render_thread_t::ecps_gui_t::collect_resume_state() {
     state["midi"] = midi;
     state["show_own_stream"] = show_own_stream;
     state["own_preview_corner"] = own_preview_corner;
+    state["own_preview_at"] = std::vector<double> { (double)own_preview_at.x, (double)own_preview_at.y };
 #if defined(_WIN32)
     // what was picked to share (a window or a monitor), also when not sharing right now
     if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
@@ -598,6 +599,10 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       }
       show_own_stream = state.value("show_own_stream", show_own_stream);
       own_preview_corner = state.value("own_preview_corner", own_preview_corner);
+      if (state.contains("own_preview_at") && state["own_preview_at"].is_array() && state["own_preview_at"].size() == 2 &&
+        state["own_preview_at"][0].is_number() && state["own_preview_at"][1].is_number()) {
+        own_preview_at = fan::vec2(state["own_preview_at"][0].get<f32_t>(), state["own_preview_at"][1].get<f32_t>());
+      }
       if (state.contains("capture") && state["capture"].is_object()) {
         fan::json capture = state["capture"];
         resume_capture.window = (std::uintptr_t)capture.value("window", (std::uint64_t)0);

@@ -78,7 +78,13 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       else if (rti.own_latest_frame.take(own_shown)) {
         auto uploaded = ecps_expected_sync([&] {
           if (own_shown.gpu_slot >= 0) {
-            if (rti.own_decoder.show_gpu_frame(own_shown, rti.own_frame)) {
+            bool shown = rti.own_decoder.show_gpu_frame(own_shown, rti.own_frame);
+            static int told = 0;
+            if (told < 2 && (told == 0 || !shown)) {
+              ++told;
+              fan::print(std::string("own preview in the corner: GPU frame ") + (shown ? "shown" : "could not be shown"));
+            }
+            if (shown) {
               rti.own_frame.set_tc_size(fan::vec2(1, 1));
             }
           }
