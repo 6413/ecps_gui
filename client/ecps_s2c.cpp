@@ -214,10 +214,16 @@ ecps_backend_t::ecps_backend_t() {
       // A viewer on a lossy link asks up to 4 times a second, and every keyframe is big: sent each time, they lose
       // more packets, ask again, and the picture pulses for them while the sharer's own preview looks fine. One a
       // second at most; a viewer still waiting keeps asking, so it gets the next one
+      // The one exception: a keyframe that came after a quiet stretch (3 s with none) may get one quick repeat after
+      // 250 ms. A loss is often the keyframe itself, and waiting the whole second for the next froze the picture
       static auto last_forced = std::chrono::steady_clock::time_point {};
+      static auto before_last = std::chrono::steady_clock::time_point {};
       auto now = std::chrono::steady_clock::now();
-      if (now - last_forced >= std::chrono::seconds(1)) {
+      bool quick_repeat = now - last_forced >= std::chrono::milliseconds(250) &&
+        last_forced - before_last >= std::chrono::seconds(3);
+      if (now - last_forced >= std::chrono::seconds(1) || quick_repeat) {
         ecps_flick("a viewer asked for a keyframe: sending one");
+        before_last = last_forced;
         last_forced = now;
         encoder_force_keyframe();
       }

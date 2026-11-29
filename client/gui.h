@@ -529,6 +529,8 @@ struct ecps_gui_t {
   fan::config_store_t config;
 
   bool show_own_stream = false;
+  // sharing and watching someone: your own shared screen small in the corner of the one you watch
+  bool own_preview_corner = true;
   ecps_backend_t::Protocol_ChannelID_t selected_channel_id{ (uint16_t)-1 };
   ecps_backend_t::Protocol_ChannelID_t input_control_channel{ (uint16_t)-1 };
   bool send_midi = false;

@@ -687,6 +687,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 if (gui::settings_switch("Preview own stream", &gui_ptr->show_own_stream, "Shows your own shared screen here")) {
                   gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
                 }
+                gui::settings_switch("Own preview in the corner", &gui_ptr->own_preview_corner,
+                  "While you share and watch someone, your own screen shows small in the corner of theirs");
                 gui_ptr->render_share_audio_checkbox();
                 gui_ptr->render_channel_password_controls(gui_ptr->selected_channel_id);
                 gui::dummy(fan::vec2(0, 8.f));

@@ -257,6 +257,13 @@
   // who to watch
   void render_watch_picker(f32_t width);
 
+  // the corner preview is on: sharing, watching someone else, and not watching yourself in the whole view.
+  // Read from the encode and render threads too, like show_own_stream
+  bool own_in_corner() const {
+    return own_preview_corner && !show_own_stream && watch_active && !watch_nobody &&
+      ecps_backend.is_streaming_to_any_channel();
+  }
+
   // your own shared screen in the stream view (Preview own stream, and Yourself in the watch picker)
   void set_own_stream_shown(bool shown) {
     show_own_stream = shown;

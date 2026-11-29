@@ -527,6 +527,7 @@ std::string render_thread_t::ecps_gui_t::collect_resume_state() {
     midi["volume"] = midi_volume;
     state["midi"] = midi;
     state["show_own_stream"] = show_own_stream;
+    state["own_preview_corner"] = own_preview_corner;
 #if defined(_WIN32)
     // what was picked to share (a window or a monitor), also when not sharing right now
     if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
@@ -596,6 +597,7 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
         midi_volume = midi.value("volume", midi_volume);
       }
       show_own_stream = state.value("show_own_stream", show_own_stream);
+      own_preview_corner = state.value("own_preview_corner", own_preview_corner);
       if (state.contains("capture") && state["capture"].is_object()) {
         fan::json capture = state["capture"];
         resume_capture.window = (std::uintptr_t)capture.value("window", (std::uint64_t)0);

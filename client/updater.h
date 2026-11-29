@@ -315,8 +315,9 @@ struct updater_t {
       // a Nix package build has the file. One that doesn't know its commit (built from a local tree) can't say
       // whether it is behind, so it is offered the newest build: that one, made from GitHub, records its commit
       if (!windows && !build_info_path().empty()) {
-        std::string latest_ecps = latest_commit("6413/ecps_gui");
-        std::string latest_fan = latest_commit("6413/fan");
+        // from git's ref listing, not the API: the API allows 60 an hour and then says 403
+        std::string latest_ecps = branch_commit("6413/ecps_gui", "main");
+        std::string latest_fan = branch_commit("6413/fan", "master");
         std::lock_guard<std::mutex> lock(mutex);
         if (latest_ecps.empty()) {
           error_text = "could not read the latest commit, is curl installed and the network up?";
@@ -1095,16 +1096,6 @@ private:
       }
     }
     return true;
-  }
-
-  // the commit id GitHub has for the default branch of owner/repo, empty when it can't be read
-  static std::string latest_commit(const std::string& repo) {
-    std::string body = run_capture("curl -fsSL --max-time 10 -H \"Accept: application/vnd.github.sha\" "
-      "https://api.github.com/repos/" + repo + "/commits/HEAD");
-    while (!body.empty() && (body.back() == '\n' || body.back() == '\r' || body.back() == ' ')) {
-      body.pop_back();
-    }
-    return is_commit(body) ? body : std::string();
   }
 
   // for auto_check: is there something newer than this build, by the requests GitHub doesn't rate limit

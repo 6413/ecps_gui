@@ -296,6 +296,28 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   ecps_flick("a frame failed to decode ({} bytes)", frame_data.size());
 }
 
+// your own frame for the corner preview, on its own decoder: a loss there is yours, so the keyframe it needs is made
+// here by the encoder, no viewer is asked
+void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
+  static int without_picture = 0;
+  auto decoded = ecps_expected_sync([&]() -> bool {
+    auto frame = rt->own_decoder.decode(frame_data.data(), frame_data.size(), rt->own_frame);
+    bool switched = std::exchange(rt->own_decoder.decoder_.codec_switched_, false);
+    if (frame.type == 1 && is_displayable(frame)) {
+      without_picture = 0;
+      rt->own_latest_frame.publish(frame);
+      rt->own_decoder.recycle(frame);
+      return true;
+    }
+    if (switched || ++without_picture >= 5) {
+      without_picture = 0;
+      rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+    }
+    return false;
+  });
+  (void)decoded;
+}
+
 void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& frame) {
   if (frame.size < 32 || frame.size > 0x1000000) {
     this->m_stats.Frame_Drop++;

@@ -163,6 +163,19 @@ void run_encode_thread() {
           !decode_queue.push(std::vector<uint8_t>(encoded_data, encoded_data + encoded_size))) {
           rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
         }
+        // watching someone with the own preview in the corner: your frames go to the corner's own decoder. Its
+        // first frame has to be a keyframe, so one is made when the corner starts
+        {
+          static bool was_corner = false;
+          bool corner = rt->ecps_gui.own_in_corner();
+          if (corner && !was_corner) {
+            rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+          }
+          was_corner = corner;
+          if (corner && !decode_queue.push(std::vector<uint8_t>(encoded_data, encoded_data + encoded_size), true)) {
+            rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+          }
+        }
 
         // encode_write already cleared the force_keyframe flag, the encoded frame is the source of truth
         const bool is_keyframe = rt->screen_encoder.current_packet_.is_keyframe;

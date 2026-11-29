@@ -463,6 +463,19 @@
       else {
         rt->network_frame.set_size(fan::vec2(0, 0));
       }
+      // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it)
+      fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
+      if (This->own_in_corner() && rt->network_frame.get_image() != engine.default_texture &&
+        rt->own_frame.get_image() != engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
+        fan::vec2 own_half = gui::fit_size(available_area * 0.25f, own_size);
+        fan::vec2 far(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
+        fan::vec2 own_center = far - own_half - fan::vec2(8.f);
+        rt->own_frame.set_position(fan::vec3(fan::vec2(std::round(own_center.x), std::round(own_center.y)), 2));
+        rt->own_frame.set_size(own_half);
+      }
+      else {
+        rt->own_frame.set_size(fan::vec2(0, 0));
+      }
     }
   }network_frame_helper;
   #undef This

@@ -44,12 +44,14 @@ struct decode_queue_t {
   // though decoding takes about a millisecond and would have caught up at once
   static constexpr size_t max_size = 30;
 
-  bool push(std::vector<uint8_t> frame);
-  bool pop(std::vector<uint8_t>& frame);
+  // own: your own frames for the corner preview, beside the watched ones so the one decode thread waits for both
+  bool push(std::vector<uint8_t> frame, bool own = false);
+  bool pop(std::vector<uint8_t>& frame, bool& own);
 
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::vector<uint8_t>> frames;
+  std::deque<std::vector<uint8_t>> own_frames;
 };
 extern decode_queue_t decode_queue;
 

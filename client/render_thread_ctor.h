@@ -30,6 +30,9 @@ render_thread_t::render_thread_t() {
     if (!screen_decoder.open()) {
       fan::print("Failed to open modern decoder");
     }
+    if (!own_decoder.open()) {
+      fan::print("Failed to open the own preview decoder");
+    }
     screen_decoder.reload_codec_cb = [this]() {
       ecps_gui.request_idr_reset();
     };

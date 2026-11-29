@@ -46,28 +46,32 @@
 }
 
 
-bool decode_queue_t::push(std::vector<uint8_t> frame) {
+bool decode_queue_t::push(std::vector<uint8_t> frame, bool own) {
     {
       std::lock_guard<std::mutex> lock(mutex);
-      if (frames.size() >= max_size) {
-        frames.clear();
+      auto& queue = own ? own_frames : frames;
+      if (queue.size() >= max_size) {
+        queue.clear();
         return false;
       }
-      frames.push_back(std::move(frame));
+      queue.push_back(std::move(frame));
     }
     cv.notify_one();
     return true;
   }
 
 
-bool decode_queue_t::pop(std::vector<uint8_t>& frame) {
+bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
     std::unique_lock<std::mutex> lock(mutex);
-    cv.wait_for(lock, std::chrono::milliseconds(100), [this] { return !frames.empty(); });
-    if (frames.empty()) {
+    cv.wait_for(lock, std::chrono::milliseconds(100), [this] { return !frames.empty() || !own_frames.empty(); });
+    // the watched stream first, the corner preview may wait a frame
+    own = frames.empty();
+    auto& queue = own ? own_frames : frames;
+    if (queue.empty()) {
       return false;
     }
-    frame = std::move(frames.front());
-    frames.pop_front();
+    frame = std::move(queue.front());
+    queue.pop_front();
     return true;
   }
 

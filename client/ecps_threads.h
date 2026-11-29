@@ -7,3 +7,4 @@ void run_decode_thread();                                         // ecps_thread
 fan::event::task_t idle_task();                                   // ecps_threads.cpp
 fan::event::runv_t<bool> network_tick();                          // ecps_threads.cpp
 void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data); // ecps_backend.cpp
+void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data); // ecps_backend.cpp

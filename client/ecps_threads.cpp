@@ -55,6 +55,46 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       }
       render_thread_instance.screen_decoder.graphics_queue.clear();
     }
+    {
+      std::lock_guard<std::mutex> lock(render_thread_instance.own_decoder.mutex);
+      for (auto& i : render_thread_instance.own_decoder.graphics_queue) {
+        i();
+      }
+      render_thread_instance.own_decoder.graphics_queue.clear();
+    }
+
+    // the corner preview: your own frames into their own picture, the same way as the watched stream's
+    {
+      auto& rti = render_thread_instance;
+      static fan::graphics::screen_decode_t::decode_data_t own_shown;
+      if (!rti.ecps_gui.own_in_corner()) {
+        // frames still waiting are dropped with the picture, the next corner starts from a keyframe
+        while (rti.own_latest_frame.take(own_shown)) {}
+        if (rti.own_frame.get_image() != rti.engine.default_texture) {
+          rti.own_frame.set_image(rti.engine.default_texture);
+          rti.own_frame.set_size(fan::vec2(0, 0));
+        }
+      }
+      else if (rti.own_latest_frame.take(own_shown)) {
+        auto uploaded = ecps_expected_sync([&] {
+          if (own_shown.gpu_slot >= 0) {
+            if (rti.own_decoder.show_gpu_frame(own_shown, rti.own_frame)) {
+              rti.own_frame.set_tc_size(fan::vec2(1, 1));
+            }
+          }
+          else {
+            std::array<void*, 4> planes;
+            for (size_t i = 0; i < planes.size(); ++i) {
+              planes[i] = own_shown.data[i].empty() ? nullptr : own_shown.data[i].data();
+            }
+            rti.own_frame.set_tc_size(fan::vec2((f32_t)own_shown.image_size.x / own_shown.stride[0].x, 1));
+            rti.own_frame.reload(own_shown.pixel_format, planes.data(),
+              fan::vec2ui(own_shown.stride[0].x, own_shown.image_size.y));
+          }
+        });
+        (void)uploaded;
+      }
+    }
 
     // uploaded outside the lock, the decoder doesn't wait for the gpu
     static fan::graphics::screen_decode_t::decode_data_t shown_frame;
@@ -127,6 +167,11 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       }
     }
 
+    // hidden unless the stream view places it this frame (setup_network_frame): another tab, or no stream view,
+    // would leave it drawn where it last was
+    if (render_thread_instance.own_frame.get_size() != fan::vec2(0, 0)) {
+      render_thread_instance.own_frame.set_size(fan::vec2(0, 0));
+    }
     render_thread_instance.render([] {});
     // the first frame drawn: from the log's times, how long the start took until the window showed
     static bool first_drawn = false;
@@ -244,9 +289,15 @@ void run_decode_thread() {
     }
   #endif
 
-    if (decode_queue.pop(frame)) {
-      stage_scope_t decode_scope {stage_times.decode};
-      decode_frame(rt, frame);
+    bool own = false;
+    if (decode_queue.pop(frame, own)) {
+      if (own) {
+        decode_own_frame(rt, frame);
+      }
+      else {
+        stage_scope_t decode_scope {stage_times.decode};
+        decode_frame(rt, frame);
+      }
     }
   }
 }

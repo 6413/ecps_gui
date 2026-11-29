@@ -20,12 +20,19 @@ struct render_thread_t {
 
   fan::graphics::screen_encode_t screen_encoder;
   fan::graphics::screen_decode_t screen_decoder;
+  // your own shared screen in the corner of the one you watch (ecps_gui.own_in_corner): its own decoder and picture,
+  // the watched stream's decoder is never fed the two streams in turn
+  fan::graphics::screen_decode_t own_decoder;
 
   std::atomic<bool> should_stop {false};
 
   fan::graphics::universal_image_renderer_t network_frame {{
       .position = fan::vec3(fan::vec2(0), 1),
       .size = gloco()->window.get_size() / 2,
+  }};
+  fan::graphics::universal_image_renderer_t own_frame {{
+      .position = fan::vec3(fan::vec2(0), 2),
+      .size = fan::vec2(0),
   }};
   f32_t displayed_fps = 0.0f;
 
@@ -50,6 +57,7 @@ struct render_thread_t {
   }
 
   latest_frame_t latest_frame;
+  latest_frame_t own_latest_frame;
 
 };
 
