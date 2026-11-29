@@ -552,6 +552,18 @@ static bool udp_read_one() {
     ScreenShare_VoicePacket(RestPacket->ChannelID, SessionID, VoiceData, size - (VoiceData - buffer));
     break;
   }
+  case ProtocolUDP::C2S_t::Channel_Voice_Feedback: {
+    auto RestPacket = (ProtocolUDP::C2S_t::Channel_Voice_Feedback_t*)&BasePacket[1];
+    IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
+    if (RestPacketSize < sizeof(*RestPacket)) {
+      break;
+    }
+    if (IsAnythingInvalid(SessionID, RestPacket->ChannelID, RestPacket->ChannelSessionID) == true) {
+      break;
+    }
+    ScreenShare_VoiceFeedback(RestPacket->ChannelID, SessionID, *RestPacket);
+    break;
+  }
   case ProtocolUDP::C2S_t::Channel_Chat_Probe: {
     auto RestPacket = (ProtocolUDP::C2S_t::Channel_Chat_Probe_t*)&BasePacket[1];
     IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);

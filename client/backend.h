@@ -494,6 +494,16 @@ inline struct ecps_backend_t {
             voice_cb(command_data->ChannelID, (std::uint32_t)command_data->SessionID.i, &packet[offset], size - offset);
           }
         }
+        else if (bp.Command == ProtocolUDP::S2C_t::Channel_Voice_Feedback) {
+          if (size < sizeof(bp) + sizeof(ProtocolUDP::S2C_t::Channel_Voice_Feedback_t)) {
+            co_return;
+          }
+          auto command_data = (ProtocolUDP::S2C_t::Channel_Voice_Feedback_t*)&packet[sizeof(bp)];
+          if (voice_feedback_cb && command_data->Count <= 16) {
+            voice_feedback_cb(command_data->ChannelID, (std::uint32_t)command_data->Source.i, command_data->Loss,
+              command_data->Missing, command_data->Count);
+          }
+        }
         else if (bp.Command == ProtocolUDP::S2C_t::Channel_ScreenShare_RecoveryRequest) {
           uintptr_t offset = sizeof(bp) + sizeof(ProtocolUDP::S2C_t::Channel_ScreenShare_RecoveryRequest_t);
           if (size < offset + sizeof(recovery_request_t)) {
@@ -930,6 +940,9 @@ inline struct ecps_backend_t {
   }
   std::chrono::steady_clock::time_point voice_probed_at{};
   std::function<void(Protocol_ChannelID_t channel_id, std::uint32_t session, const uint8_t* data, uintptr_t size)> voice_cb;
+  // a listener's report on our voice: its loss in percent and the packets it asks for again
+  std::function<void(Protocol_ChannelID_t channel_id, std::uint32_t listener, std::uint8_t loss, const uint16_t* missing,
+    std::uint8_t count)> voice_feedback_cb;
 
   bool voice_known(Protocol_ChannelID_t channel_id) const {
     std::lock_guard<std::mutex> lock(voice_mutex);
@@ -949,6 +962,21 @@ inline struct ecps_backend_t {
       rest.ChannelID = channel->channel_id;
       rest.ChannelSessionID = channel->session_id;
       co_await udp_write(0, ProtocolUDP::C2S_t::Channel_Voice_Data, rest, data, size);
+    }
+  }
+  fan::event::task_t write_voice_feedback(Protocol_ChannelID_t channel_id, std::uint32_t speaker, std::uint8_t loss,
+    const std::vector<std::uint16_t>& missing) {
+    if (auto* channel = find_channel(channel_id)) {
+      ProtocolUDP::C2S_t::Channel_Voice_Feedback_t rest{};
+      rest.ChannelID = channel->channel_id;
+      rest.ChannelSessionID = channel->session_id;
+      rest.Target = Protocol_SessionID_t((Protocol_SessionID_t::Type)speaker);
+      rest.Loss = loss;
+      rest.Count = (uint8_t)std::min<std::size_t>(missing.size(), 16);
+      for (std::size_t i = 0; i < rest.Count; ++i) {
+        rest.Missing[i] = missing[i];
+      }
+      co_await udp_write(0, ProtocolUDP::C2S_t::Channel_Voice_Feedback, rest, &rest, 0);
     }
   }
   // Joined is bits: 1 in the voice chat, 2 microphone muted, 4 tell me who is muted. Leaving is a plain 0, and an

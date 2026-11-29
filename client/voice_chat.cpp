@@ -2,6 +2,7 @@
 #include "gui_std.h" // precompiled, first
 #define ECPS_CORE_ONLY
 #include "app_state.h"
+#include "voice_packet.h"
 
 void voice_chat_t::join(channel_id_t channel_id) {
     wanted_channel.store(channel_id.i);
@@ -139,14 +140,56 @@ void voice_chat_t::encode(const f32_t* input) {
     if (now - loud_at_ms.load(std::memory_order_relaxed) > hold_ms) {
       return;
     }
-    std::vector<std::uint8_t> packet(sizeof(header_t) + fan::audio::stream_max_packet);
-    ((header_t*)packet.data())->Sequence = send_sequence++;
-    std::int32_t size = encoder.encode(pcm.data(), packet.data() + sizeof(header_t), fan::audio::stream_max_packet);
+    // the listeners' reports set how many earlier packets each one carries copies of, and how much of the bitrate
+    // the FEC gets. A report older than 5 s no longer counts (that listener left, or runs an older version)
+    std::uint32_t worst = 0;
+    bool reported = false;
+    {
+      std::lock_guard<std::mutex> lock(feedback_mutex);
+      for (auto it = listener_reports.begin(); it != listener_reports.end(); ) {
+        if (now - it->second.at_ms > 5000) {
+          it = listener_reports.erase(it);
+          continue;
+        }
+        worst = std::max<std::uint32_t>(worst, it->second.loss);
+        reported = true;
+        ++it;
+      }
+    }
+    copies = !reported || worst < 2 ? 1 : worst < 8 ? 2 : 3;
+    std::int32_t loss = reported ? (std::int32_t)std::clamp<std::uint32_t>(worst * 2, 5, 30) : 10;
+    if (loss != expected_loss) {
+      encoder.set_expected_loss(loss);
+      expected_loss = loss;
+    }
+
+    std::array<std::uint8_t, fan::audio::stream_max_packet> opus;
+    std::int32_t size = encoder.encode(pcm.data(), opus.data(), (std::int32_t)opus.size());
     if (size <= 0) {
       return;
     }
-    packet.resize(sizeof(header_t) + size);
+    std::uint16_t sequence = send_sequence++;
+    std::array<voice_packet::copy_t, 3> earlier;
+    std::size_t earlier_count = 0;
+    std::vector<std::uint8_t> body;
     std::lock_guard<std::mutex> lock(outgoing_mutex);
+    for (std::uint16_t back = 1; back <= copies; ++back) {
+      std::uint16_t q = (std::uint16_t)(sequence - back);
+      auto& e = sent[q % sent_count];
+      if (!e.present || e.sequence != q) {
+        break;
+      }
+      earlier[earlier_count++] = voice_packet::copy_t{back, e.data.data(), e.data.size()};
+    }
+    voice_packet::pack(body, opus.data(), (std::size_t)size, earlier.data(), earlier_count);
+    auto& mine = sent[sequence % sent_count];
+    mine.sequence = sequence;
+    mine.present = true;
+    mine.data.assign(opus.data(), opus.data() + size);
+
+    std::vector<std::uint8_t> packet(sizeof(header_t) + body.size());
+    ((header_t*)packet.data())->Sequence = sequence;
+    std::memcpy(packet.data() + sizeof(header_t), body.data(), body.size());
     if (outgoing.size() < max_outgoing) {
       outgoing.push_back(std::move(packet));
     }
@@ -177,9 +220,66 @@ fan::event::task_t voice_chat_t::sync() {
     (void)co_await ecps_expected(ecps_backend.probe_voice());
 
     std::vector<std::vector<std::uint8_t>> packets;
+    std::vector<std::uint16_t> resend;
+    {
+      std::lock_guard<std::mutex> lock(feedback_mutex);
+      resend.swap(to_resend);
+    }
     {
       std::lock_guard<std::mutex> lock(outgoing_mutex);
       packets.swap(outgoing);
+      // what listeners asked for again: the packet as it first went, without copies (they have the ones around it)
+      for (std::uint16_t q : resend) {
+        auto& e = sent[q % sent_count];
+        if (!e.present || e.sequence != q) {
+          continue;
+        }
+        std::vector<std::uint8_t> packet(sizeof(header_t) + e.data.size());
+        ((header_t*)packet.data())->Sequence = q;
+        std::memcpy(packet.data() + sizeof(header_t), e.data.data(), e.data.size());
+        packets.push_back(std::move(packet));
+      }
+    }
+
+    // listening: missing packets are given up on with time too (the speaker may have stopped right after a loss),
+    // and each speaker is told once a second how its voice arrives, with what to send again right away
+    struct report_t {
+      std::uint32_t speaker;
+      std::uint8_t loss;
+      std::vector<std::uint16_t> missing;
+    };
+    std::vector<report_t> reports;
+    if (active != -1) {
+      std::lock_guard<std::mutex> lock(speakers_mutex);
+      std::int64_t now = now_ms();
+      bool normalizing = normalize.load(std::memory_order_relaxed);
+      for (auto& [session, speaker] : speakers) {
+        if (!speaker || !speaker->receiving) {
+          continue;
+        }
+        auto& s = *speaker;
+        f32_t gain = 1.f;
+        if (auto it = speaker_volumes.find(session); it != speaker_volumes.end()) {
+          gain = it->second;
+        }
+        drain(session, s, gain, normalizing, now);
+        bool second = now - s.report_at_ms >= 1000;
+        if (s.to_ask.empty() && !(second && s.got + s.missed > 0)) {
+          continue;
+        }
+        report_t r;
+        r.speaker = session;
+        r.loss = (std::uint8_t)(s.got + s.missed ? std::min<std::uint32_t>(s.missed * 100 / (s.got + s.missed), 100) : 0);
+        r.missing.swap(s.to_ask);
+        if (second) {
+          s.report_at_ms = now;
+          s.got = s.missed = 0;
+        }
+        reports.push_back(std::move(r));
+      }
+    }
+    for (const auto& r : reports) {
+      (void)co_await ecps_expected(ecps_backend.write_voice_feedback(channel_id_t((uint16_t)active), r.speaker, r.loss, r.missing));
     }
     for (const auto& packet : packets) {
       if (active != -1) {
@@ -205,56 +305,175 @@ void voice_chat_t::on_packet(channel_id_t channel_id, std::uint32_t session, con
     if (!speaker->decoder.state) {
       return;
     }
-    std::uint16_t sequence = ((const header_t*)data)->Sequence;
-    std::int16_t gap = (std::int16_t)(sequence - speaker->expected_sequence);
-    if (speaker->receiving && gap < 0 && gap > -max_late) {
-      return;
-    }
-    std::array<f32_t, fan::audio::stream_frame_size * fan::audio::stream_channels> pcm;
     bool normalizing = normalize.load(std::memory_order_relaxed);
     if (!normalizing) {
       speaker->norm_gain = 1.f;
       speaker->norm_level = 0.f;
     }
-    for (std::int16_t i = 0; speaker->receiving && i < std::min<std::int16_t>(gap, max_concealed); ++i) {
-      // the one right before this packet comes back from the copy this packet carries of it (FEC), the rest guessed
-      bool rebuilt = i == gap - 1 &&
-        speaker->decoder.decode_fec(data + sizeof(header_t), (std::int32_t)(size - sizeof(header_t)), pcm.data()) > 0;
-      if (rebuilt || speaker->decoder.conceal(pcm.data()) > 0) {
-        if (normalizing) {
-          // a gap filled in: the gain the voice has now, without learning from it
-          for (f32_t& sample : pcm) {
-            sample = std::clamp(sample * speaker->norm_gain, -1.f, 1.f);
-          }
+    auto& s = *speaker;
+    std::int64_t now = now_ms();
+    std::uint16_t sequence = ((const header_t*)data)->Sequence;
+    const std::uint8_t* payload = data + sizeof(header_t);
+    std::size_t payload_size = size - sizeof(header_t);
+    std::int16_t gap = (std::int16_t)(sequence - s.expected_sequence);
+
+    if (s.receiving && gap < 0 && gap > -max_late) {
+      // already played or given up on. A given up one coming now (a resend, or late on the way) means the buffer
+      // is shorter than the way it takes: keep more of this voice buffered
+      auto given = std::find(s.given_up.begin(), s.given_up.end(), sequence);
+      if (given != s.given_up.end()) {
+        *given = (std::uint16_t)(sequence + 0x8000);
+        mixer.grow_target(session);
+      }
+      return;
+    }
+    if (!s.receiving || gap < 0 || gap >= (std::int16_t)speaker_t::held_count) {
+      // the first packet, or the stream jumped (the speaker's app started again): start over from this one
+      for (auto& h : s.held) {
+        h.present = false;
+      }
+      s.to_ask.clear();
+      s.expected_sequence = sequence;
+      s.newest = (std::uint16_t)(sequence - 1);
+      s.waiting_since_ms = 0;
+      s.concealed_run = 0;
+    }
+    else if (gap == 0 && now - s.arrived_ms < 300 && mixer.buffered(session) == 0) {
+      // in the middle of talking, the next packet in order, but the buffer already ran dry: the packets come
+      // later than the buffer covers
+      mixer.grow_target(session);
+    }
+    s.receiving = true;
+    s.arrived_ms = now;
+    s.heard_at_ms = now;
+
+    auto hold = [&](std::uint16_t seq, const std::uint8_t* bytes, std::size_t n) {
+      if ((std::int16_t)(seq - s.expected_sequence) < 0) {
+        return;
+      }
+      auto& h = s.held[seq % speaker_t::held_count];
+      if (h.present && h.sequence == seq) {
+        return;
+      }
+      h.sequence = seq;
+      h.present = true;
+      h.data.assign(bytes, bytes + n);
+    };
+    hold(sequence, payload, payload_size);
+    // the copies of earlier packets it carries fill in what was lost
+    std::array<voice_packet::copy_t, 8> copies;
+    std::size_t copy_count = voice_packet::unpack(payload, payload_size, copies.data(), copies.size());
+    for (std::size_t i = 0; i < copy_count; ++i) {
+      hold((std::uint16_t)(sequence - copies[i].back), copies[i].data, copies[i].size);
+    }
+
+    // the ones between the newest before and this one that are still missing: lost, asked for again
+    s.got += 1;
+    if ((std::int16_t)(sequence - s.newest) > 0) {
+      for (std::uint16_t q = (std::uint16_t)(s.newest + 1); q != sequence; ++q) {
+        auto& h = s.held[q % speaker_t::held_count];
+        if (h.present && h.sequence == q) {
+          continue;
         }
-        if (gain != 1.f) {
-          for (f32_t& sample : pcm) {
-            sample *= gain;
-          }
+        s.missed += 1;
+        if (s.to_ask.size() < 16) {
+          s.to_ask.push_back(q);
         }
-        mixer.push(session, pcm.data(), fan::audio::stream_frame_size);
+      }
+      s.newest = sequence;
+    }
+    // a copy may have brought one that was going to be asked for
+    std::erase_if(s.to_ask, [&](std::uint16_t q) {
+      auto& h = s.held[q % speaker_t::held_count];
+      return h.present && h.sequence == q;
+    });
+    drain(session, s, gain, normalizing, now);
+  }
+
+// Plays what is held, in order. A missing packet is waited for while the buffer still has sound for more than two
+// packets: its copy in a later packet or a resend may still come. Then it is given up: rebuilt from the FEC in the
+// next packet when that one is here, otherwise guessed (a few in a row at most, then silence)
+void voice_chat_t::drain(std::uint32_t session, speaker_t& s, f32_t gain, bool normalizing, std::int64_t now) {
+    std::array<f32_t, fan::audio::stream_frame_size * fan::audio::stream_channels> pcm;
+    while ((std::int16_t)(s.newest - s.expected_sequence) >= 0) {
+      auto& h = s.held[s.expected_sequence % speaker_t::held_count];
+      if (h.present && h.sequence == s.expected_sequence) {
+        std::int32_t frames = s.decoder.decode(h.data.data(), (std::int32_t)h.data.size(), pcm.data());
+        h.present = false;
+        s.expected_sequence++;
+        s.waiting_since_ms = 0;
+        s.concealed_run = 0;
+        if (frames > 0) {
+          play(session, s, pcm.data(), frames, true, gain, normalizing);
+        }
+        continue;
+      }
+      if (!s.waiting_since_ms) {
+        s.waiting_since_ms = now;
+      }
+      bool out_of_time = mixer.buffered(session) < fan::audio::stream_frame_size * 2 || now - s.waiting_since_ms > 300 ||
+        (std::int16_t)(s.newest - s.expected_sequence) >= (std::int16_t)(speaker_t::held_count / 2);
+      if (!out_of_time) {
+        break;
+      }
+      std::uint16_t after = (std::uint16_t)(s.expected_sequence + 1);
+      auto& next = s.held[after % speaker_t::held_count];
+      std::int32_t frames = 0;
+      if (next.present && next.sequence == after) {
+        frames = s.decoder.decode_fec(next.data.data(), (std::int32_t)next.data.size(), pcm.data());
+      }
+      if (frames <= 0 && s.concealed_run < max_concealed) {
+        frames = s.decoder.conceal(pcm.data());
+      }
+      s.concealed_run++;
+      s.given_up[s.given_up_at++ % s.given_up.size()] = s.expected_sequence;
+      std::erase(s.to_ask, s.expected_sequence);
+      s.expected_sequence++;
+      if (frames > 0) {
+        play(session, s, pcm.data(), frames, false, gain, normalizing);
       }
     }
-    speaker->receiving = true;
-    speaker->expected_sequence = sequence + 1;
-    std::int32_t frames = speaker->decoder.decode(data + sizeof(header_t), (std::int32_t)(size - sizeof(header_t)), pcm.data());
-    if (frames > 0) {
-      speaker->heard_at_ms = now_ms();
+  }
+
+void voice_chat_t::play(std::uint32_t session, speaker_t& s, f32_t* pcm, std::int32_t frames, bool heard, f32_t gain,
+  bool normalizing) {
+    std::int32_t samples = frames * (std::int32_t)fan::audio::stream_channels;
+    if (heard) {
       f32_t peak = 0.f;
-      for (std::int32_t i = 0; i < frames * (std::int32_t)fan::audio::stream_channels; ++i) {
+      for (std::int32_t i = 0; i < samples; ++i) {
         peak = std::max(peak, std::abs(pcm[i]));
       }
-      speaker->level = peak;
+      s.level = peak;
       // the evening out first, then your own volume for this person on top of it
       if (normalizing) {
-        speaker->normalize(pcm.data(), frames * (std::int32_t)fan::audio::stream_channels);
+        s.normalize(pcm, samples);
       }
-      if (gain != 1.f) {
-        for (std::int32_t i = 0; i < frames * (std::int32_t)fan::audio::stream_channels; ++i) {
-          pcm[i] *= gain;
-        }
+    }
+    else if (normalizing) {
+      // a gap filled in: the gain the voice has now, without learning from it
+      for (std::int32_t i = 0; i < samples; ++i) {
+        pcm[i] = std::clamp(pcm[i] * s.norm_gain, -1.f, 1.f);
       }
-      mixer.push(session, pcm.data(), frames);
+    }
+    if (gain != 1.f) {
+      for (std::int32_t i = 0; i < samples; ++i) {
+        pcm[i] *= gain;
+      }
+    }
+    mixer.push(session, pcm, frames);
+  }
+
+void voice_chat_t::on_feedback(channel_id_t channel_id, std::uint32_t listener, std::uint8_t loss,
+  const std::uint16_t* missing, std::uint8_t count) {
+    if (active_channel.load() != (int)channel_id.i) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(feedback_mutex);
+    listener_reports[listener] = listener_report_t{std::min<std::uint8_t>(loss, 100), now_ms()};
+    for (std::uint8_t i = 0; i < count && to_resend.size() < 64; ++i) {
+      if (std::find(to_resend.begin(), to_resend.end(), missing[i]) == to_resend.end()) {
+        to_resend.push_back(missing[i]);
+      }
     }
   }
 

@@ -285,6 +285,26 @@ struct voice_chat_t {
     fan::audio::opus_decoder_t decoder;
     std::uint16_t expected_sequence = 0;
     bool receiving = false;
+    // packets that came before their turn (one before them is missing), by Sequence % held_count. A missing one is
+    // waited for while there is still sound buffered: a copy in a later packet or a resend can bring it
+    struct held_t {
+      std::uint16_t sequence = 0;
+      bool present = false;
+      std::vector<std::uint8_t> data;
+    };
+    static constexpr std::uint16_t held_count = 64;
+    std::array<held_t, held_count> held;
+    std::uint16_t newest = 0;
+    std::int64_t waiting_since_ms = 0;
+    std::int64_t arrived_ms = 0;
+    std::int32_t concealed_run = 0;
+    // given up on (guessed): one of them coming later means the buffer is too short for resends
+    std::array<std::uint16_t, 8> given_up{};
+    std::uint32_t given_up_at = 0;
+    // to ask the speaker for again, and the loss over the current second for the report
+    std::vector<std::uint16_t> to_ask;
+    std::uint32_t got = 0, missed = 0;
+    std::int64_t report_at_ms = 0;
     std::int64_t heard_at_ms = 0;
     // the peak of the last decoded packet
     f32_t level = 0.f;
@@ -398,6 +418,29 @@ struct voice_chat_t {
   std::mutex outgoing_mutex;
   std::vector<std::vector<std::uint8_t>> outgoing;
   std::uint16_t send_sequence = 0;
+  // the last packets sent (Opus only, by Sequence % sent_count): copies go into the next ones, and a listener can
+  // ask for one again
+  static constexpr std::uint16_t sent_count = 64;
+  struct sent_t {
+    std::uint16_t sequence = 0;
+    bool present = false;
+    std::vector<std::uint8_t> data;
+  };
+  std::array<sent_t, sent_count> sent;
+  // copies of earlier packets in each one: 1 normally, more when a listener reports loss
+  std::uint32_t copies = 1;
+  std::int32_t expected_loss = -1;
+  std::mutex feedback_mutex;
+  struct listener_report_t {
+    std::uint8_t loss = 0;
+    std::int64_t at_ms = 0;
+  };
+  std::unordered_map<std::uint32_t, listener_report_t> listener_reports;
+  std::vector<std::uint16_t> to_resend;
+  void on_feedback(channel_id_t channel_id, std::uint32_t listener, std::uint8_t loss, const std::uint16_t* missing,
+    std::uint8_t count);
+  void play(std::uint32_t session, speaker_t& speaker, f32_t* pcm, std::int32_t frames, bool heard, f32_t gain, bool normalizing);
+  void drain(std::uint32_t session, speaker_t& speaker, f32_t gain, bool normalizing, std::int64_t now);
   std::mutex speakers_mutex;
   std::unordered_map<std::uint32_t, std::unique_ptr<speaker_t>> speakers;
   // local playback volume per person, kept by session while they talk; the GUI remembers it by name

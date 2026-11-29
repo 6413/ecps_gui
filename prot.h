@@ -242,6 +242,17 @@ struct ProtocolUDP {
       uint8_t Count;
       uint16_t Points[Protocol::DrawPointsMax * 2];
     );
+    /* a voice listener tells a speaker (Target) how its voice arrives: Loss in percent over the last second, and up
+       to Count packets (their Sequence) that did not come, to be sent again. The speaker sends more copies of each
+       packet when the loss is high. An older server ignores it, the speaker then keeps its usual copies */
+    __dme(Channel_Voice_Feedback,
+      Protocol_ChannelID_t ChannelID;
+      Protocol_ChannelSessionID_t ChannelSessionID;
+      Protocol_SessionID_t Target;
+      uint8_t Loss;
+      uint8_t Count;
+      uint16_t Missing[16];
+    );
   }C2S;
   struct S2C_t : __dme_inherit(S2C_t) {
     __dme(KeepAlive);
@@ -257,6 +268,14 @@ struct ProtocolUDP {
     __dme(Channel_Voice_Data,
       Protocol_ChannelID_t ChannelID;
       Protocol_SessionID_t SessionID;
+    );
+    /* C2S Channel_Voice_Feedback passed on to the speaker, Source is the listener */
+    __dme(Channel_Voice_Feedback,
+      Protocol_ChannelID_t ChannelID;
+      Protocol_SessionID_t Source;
+      uint8_t Loss;
+      uint8_t Count;
+      uint16_t Missing[16];
     );
   }S2C;
 };

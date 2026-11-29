@@ -250,6 +250,29 @@ void ScreenShare_VoicePacket(Protocol_ChannelID_t ChannelID, Protocol_SessionID_
   }
 }
 
+/* a listener's report to a speaker, both in the channel's voice chat: passed on to the speaker only */
+void ScreenShare_VoiceFeedback(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t Source, const ProtocolUDP::C2S_t::Channel_Voice_Feedback_t& In){
+  auto ChannelData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[ChannelID].Buffer;
+  auto& Voice = ChannelData->Voice;
+  uint32_t Target = (uint32_t)In.Target.i;
+  if(Target == (uint32_t)Source.i || In.Count > 16 ||
+    std::find(Voice.begin(), Voice.end(), (uint32_t)Source.i) == Voice.end() ||
+    std::find(Voice.begin(), Voice.end(), Target) == Voice.end()){
+    return;
+  }
+  Protocol_SessionID_t To((Protocol_SessionID_t::Type)Target);
+  if(g_pile->SessionList[To].UDP.Address.ip == 0){
+    return;
+  }
+  ProtocolUDP::S2C_t::Channel_Voice_Feedback_t cd;
+  cd.ChannelID = ChannelID;
+  cd.Source = Source;
+  cd.Loss = In.Loss;
+  cd.Count = In.Count;
+  std::memcpy(cd.Missing, In.Missing, sizeof(cd.Missing));
+  UDP_send(To, 0, ProtocolUDP::S2C_t::Channel_Voice_Feedback, cd, &cd, 0);
+}
+
 /* Explicit is a session saying it started or stopped. Without it (video simply arriving) a session is added once
    and only a close or a stop from it takes it away again, so a few late packets can't bring back a stopped one */
 void ScreenShare_SetStreamer(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID, bool Streaming, bool Explicit){

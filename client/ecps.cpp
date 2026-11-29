@@ -28,6 +28,10 @@ int main() {
   ecps_backend.voice_cb = [](ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t session, const uint8_t* data, uintptr_t size) {
     voice_chat.on_packet(channel_id, session, data, size);
   };
+  ecps_backend.voice_feedback_cb = [](ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t listener, std::uint8_t loss,
+    const uint16_t* missing, std::uint8_t count) {
+    voice_chat.on_feedback(channel_id, listener, loss, missing, count);
+  };
   ecps_backend.login_fail_cb = [](fan::exception_t e) {
     auto* rt = render_thread_ptr.load(std::memory_order_acquire);
     if (rt) {// might be able to be removed
