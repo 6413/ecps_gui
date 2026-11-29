@@ -17,7 +17,7 @@ const FRAME_RECORDED_AUDIO = 0x10
 const transcodeAvailable = canTranscode()
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const distDir = path.join(here, '..', 'dist')
+const distDir = path.resolve(process.env.WEB_DIST ?? path.join(here, '..', 'dist'))
 // where the server's key is pinned: next to the gateway, or where ECPS_KNOWN_HOSTS says (a service whose folder is
 // replaced on every update)
 const knownHostsPath = process.env.ECPS_KNOWN_HOSTS || path.join(here, 'known_hosts')
@@ -36,7 +36,8 @@ const mimeTypes = {
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon'
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm'
 }
 
 function serveStatic(req, res) {
