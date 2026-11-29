@@ -291,7 +291,7 @@ private:
     if (late_by > max_extra_ns) {
       return;
     }
-    std::uint64_t want = std::min(extra_ns + late_by + 10'000'000ull, max_extra_ns);
+    std::uint64_t want = std::min<std::uint64_t>(extra_ns + late_by + 10'000'000ull, max_extra_ns);
     if (want > extra_ns) {
       extra_ns = want;
     }

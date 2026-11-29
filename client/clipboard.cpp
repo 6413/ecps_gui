@@ -2,6 +2,10 @@
 #include "gui_std.h" // precompiled, first
 #define ECPS_CORE_ONLY
 #include "app_state.h"
+#if !defined(_WIN32)
+// clang doesn't see these two through the ecps.core import here (MSVC does): the header itself, the same entities
+#include "expected_task.h"
+#endif
 
 
 #if defined(_WIN32)
