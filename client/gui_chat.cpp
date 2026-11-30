@@ -13,6 +13,160 @@
 #endif
 #include "ecps_app.h"
 
+// fan's HTTP client needs libcurl, which its GCC build leaves out. The normal ECPS build is clang (and Windows is
+// MSVC), so translation works there; a GCC build says so instead of failing to link.
+#if defined(FAN_NETWORK) && (defined(__clang__) || !defined(__GNUC__) || defined(FAN_NETWORK_ENABLE_CURL_ON_GCC))
+  #define ECPS_CHAT_TRANSLATION_HTTP 1
+#endif
+
+// ---- translation: the small parts around the backends ------------------------------------------------------------
+static std::string chat_translation_url_encode(const std::string& text) {
+  static const char* hex = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(text.size() * 3);
+  for (unsigned char c : text) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      out += (char)c;
+    }
+    else {
+      out += '%';
+      out += hex[c >> 4];
+      out += hex[c & 0x0f];
+    }
+  }
+  return out;
+}
+
+// Google and MyMemory return the usual HTML entities in text that had quotes or ampersands
+static std::string chat_translation_unescape(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (text[i] != '&') {
+      out += text[i];
+      continue;
+    }
+    std::size_t close = text.find(';', i + 1);
+    if (close == std::string::npos || close - i > 10) {
+      out += text[i];
+      continue;
+    }
+    std::string entity = text.substr(i + 1, close - i - 1);
+    if (entity == "amp") {
+      out += '&';
+    }
+    else if (entity == "lt") {
+      out += '<';
+    }
+    else if (entity == "gt") {
+      out += '>';
+    }
+    else if (entity == "quot") {
+      out += '"';
+    }
+    else if (entity == "apos" || entity == "#39") {
+      out += '\'';
+    }
+    else if (entity == "nbsp") {
+      out += ' ';
+    }
+    else if (!entity.empty() && entity[0] == '#') {
+      std::uint32_t code = 0;
+      bool valid = true;
+      std::size_t at = 1;
+      int base = 10;
+      if (at < entity.size() && (entity[at] == 'x' || entity[at] == 'X')) {
+        base = 16;
+        ++at;
+      }
+      if (at >= entity.size()) {
+        valid = false;
+      }
+      for (; valid && at < entity.size(); ++at) {
+        char c = entity[at];
+        int digit = std::isdigit((unsigned char)c) ? c - '0' :
+          (base == 16 && std::isxdigit((unsigned char)c) ? std::tolower((unsigned char)c) - 'a' + 10 : -1);
+        if (digit < 0 || digit >= base) {
+          valid = false;
+          break;
+        }
+        code = code * (std::uint32_t)base + (std::uint32_t)digit;
+      }
+      if (valid && code && code <= 0x10ffff) {
+        if (code < 0x80) {
+          out += (char)code;
+        }
+        else if (code < 0x800) {
+          out += (char)(0xc0 | (code >> 6));
+          out += (char)(0x80 | (code & 0x3f));
+        }
+        else if (code < 0x10000) {
+          out += (char)(0xe0 | (code >> 12));
+          out += (char)(0x80 | ((code >> 6) & 0x3f));
+          out += (char)(0x80 | (code & 0x3f));
+        }
+        else {
+          out += (char)(0xf0 | (code >> 18));
+          out += (char)(0x80 | ((code >> 12) & 0x3f));
+          out += (char)(0x80 | ((code >> 6) & 0x3f));
+          out += (char)(0x80 | (code & 0x3f));
+        }
+      }
+      else {
+        out += text.substr(i, close - i + 1);
+      }
+    }
+    else {
+      out += text.substr(i, close - i + 1);
+    }
+    i = close;
+  }
+  return out;
+}
+
+// MyMemory takes at most about 500 characters per request. A line is cut at spaces and the pieces are joined again
+// with one space; the line breaks themselves are kept.
+static std::vector<std::string> chat_translation_split_line(const std::string& line, std::size_t max_bytes) {
+  std::vector<std::string> pieces;
+  std::string rest = line;
+  while (rest.size() > max_bytes) {
+    std::size_t cut = max_bytes;
+    while (cut > 1 && ((unsigned char)rest[cut] & 0xc0) == 0x80) {
+      --cut;
+    }
+    std::size_t space = rest.rfind(' ', cut);
+    if (space != std::string::npos && space > max_bytes / 2) {
+      cut = space;
+    }
+    pieces.push_back(rest.substr(0, cut));
+    rest = rest.substr(cut);
+    while (!rest.empty() && rest.front() == ' ') {
+      rest.erase(rest.begin());
+    }
+  }
+  if (!rest.empty() || pieces.empty()) {
+    pieces.push_back(rest);
+  }
+  return pieces;
+}
+
+static std::string chat_translation_base_code(const std::string& code) {
+  std::string base = code;
+  for (std::size_t i = 0; i < base.size(); ++i) {
+    if (base[i] == '-' || base[i] == '_') {
+      base.resize(i);
+      break;
+    }
+  }
+  for (auto& c : base) {
+    c = (char)std::tolower((unsigned char)c);
+  }
+  return base;
+}
+
+static bool chat_translation_same_language(const std::string& a, const std::string& b) {
+  return !a.empty() && !b.empty() && chat_translation_base_code(a) == chat_translation_base_code(b);
+}
 
 // the address a phone on the same network can open: the first private IPv4 of this computer
 static std::string phone_upload_local_ip() {
@@ -52,6 +206,241 @@ static std::string phone_upload_local_ip() {
     }
   }
   return fallback.empty() ? "127.0.0.1" : fallback;
+}
+
+fan::event::runv_t<render_thread_t::ecps_gui_t::chat_translation_fetched_t>
+render_thread_t::ecps_gui_t::chat_translation_fetch(std::string text, int backend, std::string source, std::string target,
+  std::string lingva_url) {
+  chat_translation_fetched_t out;
+  if (text.empty()) {
+    co_return out;
+  }
+
+  if (backend == chat_translation_backend_dummy) {
+    // A backend for trying the feature without a network. Every sixth message pretends the service is rate limited,
+    // so the error path and Retry are easy to see too.
+    static std::atomic<int> calls{0};
+    int n = calls.fetch_add(1);
+    if (n % 6 == 5) {
+      out.error = "Dummy backend: rate limited. Try again in a moment.";
+      co_return out;
+    }
+    out.detected = source == "auto" ? "en" : source;
+    out.text = "[" + target + "] " + text;
+    co_return out;
+  }
+
+#if defined(ECPS_CHAT_TRANSLATION_HTTP)
+  // A few free services don't like a burst. Two requests can be in flight, and they leave about 400 ms apart.
+  static std::atomic<std::int64_t> next_slot{0};
+  constexpr std::int64_t slot_ns = 400'000'000;
+  std::int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+  std::int64_t slot = next_slot.load();
+  while (true) {
+    std::int64_t when = std::max(now_ns, slot);
+    if (next_slot.compare_exchange_weak(slot, when + slot_ns)) {
+      if (when > now_ns) {
+        co_await fan::co_sleep((std::uint64_t)((when - now_ns) / 1'000'000));
+      }
+      break;
+    }
+  }
+
+  fan::network::http::config_t config;
+  config.timeout_seconds = 15;
+  config.user_agent = "ECPS chat translation";
+
+  if (backend == chat_translation_backend_google) {
+    std::string url = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=" + source + "&tl=" + target +
+      "&q=" + chat_translation_url_encode(text);
+    auto response = co_await fan::network::http::get(url, config);
+    if (!response) {
+      out.error = response.error();
+      co_return out;
+    }
+    if (response->status_code != 200) {
+      out.error = "Google Translate returned HTTP " + std::to_string(response->status_code);
+      co_return out;
+    }
+    if (response->body.empty() || response->body.front() == '<') {
+      out.error = "Google Translate refused the request. Try Lingva or MyMemory.";
+      co_return out;
+    }
+    auto parsed = ecps_parse_json(response->body);
+    if (!parsed) {
+      out.error = "Google Translate sent an answer this version cannot read";
+      co_return out;
+    }
+    const fan::json& root = *parsed;
+    if (root.is_array() && !root.empty() && root[0].is_array() && !root[0].empty()) {
+      const fan::json& first = root[0];
+      if (first[0].is_array()) {
+        // some answers are split into sentences: [[["one", ...], ["two", ...]]]
+        for (const auto& part : first) {
+          if (part.is_array() && !part.empty() && part[0].is_string()) {
+            out.text += part[0].get<std::string>();
+            if (part.size() > 1 && part[1].is_string() && out.detected.empty()) {
+              out.detected = part[1].get<std::string>();
+            }
+          }
+        }
+      }
+      else if (first[0].is_string()) {
+        out.text = first[0].get<std::string>();
+        if (first.size() > 1 && first[1].is_string()) {
+          out.detected = first[1].get<std::string>();
+        }
+      }
+    }
+    if (out.text.empty()) {
+      out.error = "Google Translate returned no text";
+      co_return out;
+    }
+    out.text = chat_translation_unescape(out.text);
+    co_return out;
+  }
+
+  if (backend == chat_translation_backend_mymemory) {
+    std::string result;
+    std::size_t line_start = 0;
+    bool first_line = true;
+    auto translate_piece = [&](const std::string& piece) -> fan::event::runv_t<std::expected<std::string, std::string>> {
+      std::string pair = (source == "auto" ? std::string("autodetect") : source) + "|" + target;
+      std::string url = "https://api.mymemory.translated.net/get?q=" + chat_translation_url_encode(piece) +
+        "&langpair=" + chat_translation_url_encode(pair);
+      auto response = co_await fan::network::http::get(url, config);
+      if (!response) {
+        co_return std::unexpected(response.error());
+      }
+      if (response->status_code != 200) {
+        co_return std::unexpected("MyMemory returned HTTP " + std::to_string(response->status_code));
+      }
+      auto parsed = ecps_parse_json(response->body);
+      if (!parsed) {
+        co_return std::unexpected(std::string("MyMemory sent an answer this version cannot read"));
+      }
+      const fan::json& root = *parsed;
+      int status = 200;
+      if (root.contains("responseStatus")) {
+        const auto& value = root["responseStatus"];
+        if (value.is_number()) {
+          status = (int)value.get<double>();
+        }
+        else if (value.is_string()) {
+          try {
+            status = std::stoi(value.get<std::string>());
+          }
+          catch (...) {
+            status = 200;
+          }
+        }
+      }
+      if (status != 200) {
+        std::string detail;
+        if (root.contains("responseDetails") && root["responseDetails"].is_string()) {
+          detail = root["responseDetails"].get<std::string>();
+        }
+        if (detail.empty() && root.contains("responseData") && root["responseData"].is_object() &&
+          root["responseData"].contains("translatedText") && root["responseData"]["translatedText"].is_string()) {
+          detail = root["responseData"]["translatedText"].get<std::string>();
+        }
+        co_return std::unexpected(detail.empty() ? "MyMemory refused the request" : detail);
+      }
+      std::string translated;
+      if (root.contains("responseData") && root["responseData"].is_object() &&
+        root["responseData"].contains("translatedText") && root["responseData"]["translatedText"].is_string()) {
+        translated = root["responseData"]["translatedText"].get<std::string>();
+      }
+      if (translated.rfind("MYMEMORY WARNING", 0) == 0) {
+        co_return std::unexpected(translated);
+      }
+      if (translated.empty()) {
+        co_return std::unexpected(std::string("MyMemory returned no text"));
+      }
+      if (out.detected.empty() && root.contains("responseData") && root["responseData"].is_object() &&
+        root["responseData"].contains("detectedLanguage") && root["responseData"]["detectedLanguage"].is_string()) {
+        out.detected = root["responseData"]["detectedLanguage"].get<std::string>();
+      }
+      co_return chat_translation_unescape(translated);
+    };
+    while (true) {
+      std::size_t line_end = text.find('\n', line_start);
+      std::string line = text.substr(line_start, line_end == std::string::npos ? std::string::npos : line_end - line_start);
+      if (!first_line) {
+        result += '\n';
+      }
+      first_line = false;
+      if (!line.empty()) {
+        auto pieces = chat_translation_split_line(line, 450);
+        bool first_piece = true;
+        for (const auto& piece : pieces) {
+          auto translated = co_await translate_piece(piece);
+          if (!translated) {
+            out.error = translated.error();
+            co_return out;
+          }
+          if (!first_piece) {
+            result += ' ';
+          }
+          result += *translated;
+          first_piece = false;
+        }
+      }
+      if (line_end == std::string::npos) {
+        break;
+      }
+      line_start = line_end + 1;
+    }
+    out.text = std::move(result);
+    co_return out;
+  }
+
+  if (backend == chat_translation_backend_lingva) {
+    if (lingva_url.empty()) {
+      out.error = "No Lingva address is set";
+      co_return out;
+    }
+    if (lingva_url.find("://") == std::string::npos) {
+      lingva_url = "https://" + lingva_url;
+    }
+    while (!lingva_url.empty() && lingva_url.back() == '/') {
+      lingva_url.pop_back();
+    }
+    std::string url = lingva_url + "/api/v1/" + source + "/" + target + "/" + chat_translation_url_encode(text);
+    auto response = co_await fan::network::http::get(url, config);
+    if (!response) {
+      out.error = response.error();
+      co_return out;
+    }
+    if (response->status_code != 200) {
+      out.error = "Lingva returned HTTP " + std::to_string(response->status_code) + " (the public server may be down)";
+      co_return out;
+    }
+    auto parsed = ecps_parse_json(response->body);
+    if (!parsed) {
+      out.error = "Lingva sent an answer this version cannot read";
+      co_return out;
+    }
+    const fan::json& root = *parsed;
+    if (root.contains("translation") && root["translation"].is_string()) {
+      out.text = root["translation"].get<std::string>();
+    }
+    if (out.text.empty() && root.contains("error") && root["error"].is_string()) {
+      out.error = root["error"].get<std::string>();
+      co_return out;
+    }
+    if (out.text.empty()) {
+      out.error = "Lingva returned no text";
+      co_return out;
+    }
+    out.text = chat_translation_unescape(out.text);
+    co_return out;
+  }
+#endif
+
+  out.error = "This build has no HTTP support. Build the client with clang.";
+  co_return out;
 }
 
 void render_thread_t::ecps_gui_t::update_phone_upload() {
@@ -248,9 +637,512 @@ void render_thread_t::ecps_gui_t::render_phone_upload_popup() {
   }
 
 
+std::string render_thread_t::ecps_gui_t::chat_translation_system_language() {
+    const char* names[] = { "LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG" };
+    for (const char* name : names) {
+      const char* value = std::getenv(name);
+      if (!value || !*value) {
+        continue;
+      }
+      std::string code = value;
+      auto stop = code.find_first_of(".:@");
+      if (stop != std::string::npos) {
+        code.resize(stop);
+      }
+      auto dash = code.find('-');
+      if (dash != std::string::npos) {
+        code.resize(dash);
+      }
+      auto underscore = code.find('_');
+      if (underscore != std::string::npos) {
+        code.resize(underscore);
+      }
+      for (auto& c : code) {
+        c = (char)std::tolower((unsigned char)c);
+      }
+      if (code == "c" || code == "posix") {
+        continue;
+      }
+      for (const auto& language : chat_translation_languages()) {
+        if (code == language.code) {
+          return code;
+        }
+      }
+      if (code.size() > 2) {
+        code.resize(2);
+        for (const auto& language : chat_translation_languages()) {
+          if (code == language.code) {
+            return code;
+          }
+        }
+      }
+    }
+    return "en";
+  }
+
+void render_thread_t::ecps_gui_t::chat_translation_load() {
+    if (chat_translation_loaded) {
+      return;
+    }
+    chat_translation_loaded = true;
+    chat_translation_target = chat_translation_system_language();
+    std::int64_t now = (std::int64_t)std::time(nullptr);
+    // only messages from here on are translated by themselves: a saved setting must not send a whole history to a
+    // free service the moment a channel opens
+    chat_translation_auto_since = now - 30;
+    auto known_language = [](const std::string& code, bool allow_auto) {
+      if (allow_auto && code == "auto") {
+        return true;
+      }
+      for (const auto& language : chat_translation_languages()) {
+        if (code == language.code) {
+          return true;
+        }
+      }
+      return false;
+    };
+    if (config.contains("translation") && config["translation"].is_object()) {
+      const fan::json& saved = config["translation"];
+      chat_translation_backend = std::clamp((int)saved.value("backend", 0.0), 0, (int)chat_translation_backend_count - 1);
+      if (saved.contains("source") && saved["source"].is_string()) {
+        chat_translation_source = saved["source"].get<std::string>();
+      }
+      if (saved.contains("target") && saved["target"].is_string()) {
+        chat_translation_target = saved["target"].get<std::string>();
+      }
+      chat_translation_auto_all = saved.value("auto_all", false);
+      if (saved.contains("lingva_url") && saved["lingva_url"].is_string()) {
+        std::string url = saved["lingva_url"].get<std::string>();
+        if (!url.empty()) {
+          chat_translation_lingva_url = std::move(url);
+        }
+      }
+      if (saved.contains("users") && saved["users"].is_array()) {
+        for (const auto& item : saved["users"]) {
+          if (!item.is_string()) {
+            continue;
+          }
+          std::string name = item.get<std::string>();
+          std::string key = chat_translation_user_key(name);
+          if (key.empty()) {
+            continue;
+          }
+          chat_translation_users.insert(key);
+          chat_translation_user_labels[key] = name;
+          chat_translation_user_since[key] = now - 30;
+        }
+      }
+      if (saved.contains("declined") && saved["declined"].is_array()) {
+        for (const auto& item : saved["declined"]) {
+          if (item.is_string()) {
+            std::string key = chat_translation_user_key(item.get<std::string>());
+            if (!key.empty()) {
+              chat_translation_declined.insert(std::move(key));
+            }
+          }
+        }
+      }
+    }
+    if (chat_translation_source != "auto" && !known_language(chat_translation_source, false)) {
+      chat_translation_source = "auto";
+    }
+    if (!known_language(chat_translation_target, false)) {
+      chat_translation_target = chat_translation_system_language();
+    }
+    if (chat_translation_auto_all) {
+      chat_translation_auto_since = now - 30;
+    }
+  }
+
+void render_thread_t::ecps_gui_t::chat_translation_save() {
+    fan::json saved = fan::json::object();
+    saved["backend"] = chat_translation_backend;
+    saved["source"] = chat_translation_source;
+    saved["target"] = chat_translation_target;
+    saved["auto_all"] = chat_translation_auto_all;
+    saved["lingva_url"] = chat_translation_lingva_url;
+    std::vector<std::pair<std::string, std::string>> people;
+    for (const auto& [key, label] : chat_translation_user_labels) {
+      if (chat_translation_users.contains(key)) {
+        people.emplace_back(label, key);
+      }
+    }
+    for (const auto& key : chat_translation_users) {
+      if (!chat_translation_user_labels.contains(key)) {
+        people.emplace_back(key, key);
+      }
+    }
+    std::sort(people.begin(), people.end());
+    fan::json users = fan::json::array();
+    for (const auto& person : people) {
+      users.push_back(person.first);
+    }
+    saved["users"] = users;
+    fan::json declined = fan::json::array();
+    std::vector<std::string> declined_keys(chat_translation_declined.begin(), chat_translation_declined.end());
+    std::sort(declined_keys.begin(), declined_keys.end());
+    for (const auto& key : declined_keys) {
+      declined.push_back(key);
+    }
+    saved["declined"] = declined;
+    write_to_config("translation", saved);
+  }
+
+bool render_thread_t::ecps_gui_t::chat_translation_auto_for(const ecps_backend_t::chat_message_t& message) const {
+    if (message.from == (std::uint32_t)ecps_backend.session_id.i) {
+      return false;
+    }
+    std::string key = chat_translation_user_key(message.name);
+    if (key.empty()) {
+      return false;
+    }
+    bool on = false;
+    std::int64_t since = 0;
+    if (chat_translation_auto_all) {
+      on = true;
+      since = chat_translation_auto_since;
+    }
+    else if (auto it = chat_translation_user_since.find(key); it != chat_translation_user_since.end()) {
+      on = true;
+      since = it->second;
+    }
+    else if (chat_translation_users.contains(key)) {
+      on = true;
+    }
+    if (!on) {
+      return false;
+    }
+    // server clocks can be a few seconds off: a message sent just before the switch still counts
+    return message.time == 0 || message.time + 5 >= since;
+  }
+
+std::string render_thread_t::ecps_gui_t::chat_translation_key(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+  const ecps_backend_t::chat_message_t& message, const std::string& text) const {
+    return std::to_string((unsigned)channel_id.i) + ":" + std::to_string(message.id) + ":" +
+      std::to_string(chat_translation_backend) + ":" + chat_translation_source + ":" + chat_translation_target + ":" +
+      std::to_string(std::hash<std::string>{}(text));
+  }
+
+void render_thread_t::ecps_gui_t::chat_translation_ensure(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+  const ecps_backend_t::chat_message_t& message, const std::string& text, bool manual, bool force) {
+    chat_translation_load();
+    if (text.empty()) {
+      return;
+    }
+    if (!manual && chat_translation_source != "auto" && chat_translation_source == chat_translation_target) {
+      return;
+    }
+    std::string key = chat_translation_key(channel_id, message, text);
+    std::lock_guard<std::mutex> lock(chat_translation_mutex);
+    auto found = chat_translation_entries.find(key);
+    if (found != chat_translation_entries.end()) {
+      if (found->second.in_flight) {
+        return;
+      }
+      bool retry = force || (manual && !found->second.error.empty());
+      if (!retry) {
+        if (manual) {
+          found->second.manual = true;
+        }
+        return;
+      }
+      found->second = chat_translation_entry_t{};
+    }
+    chat_translation_entry_t& entry = chat_translation_entries[key];
+    entry.pending = true;
+    entry.manual = manual;
+    entry.text = text;
+    entry.backend = chat_translation_backend;
+    entry.source = chat_translation_source;
+    entry.target = chat_translation_target;
+    entry.created = std::chrono::steady_clock::now();
+    chat_translation_queue.push_back(key);
+  }
+
+void render_thread_t::ecps_gui_t::chat_translation_pump() {
+    chat_translation_load();
+    while (chat_translation_inflight.load(std::memory_order_relaxed) < 2) {
+      bool have_request = false;
+      std::string key;
+      chat_translation_entry_t request;
+      {
+        std::lock_guard<std::mutex> lock(chat_translation_mutex);
+        while (!chat_translation_queue.empty()) {
+          key = chat_translation_queue.front();
+          chat_translation_queue.pop_front();
+          auto found = chat_translation_entries.find(key);
+          if (found == chat_translation_entries.end() || !found->second.pending || found->second.in_flight) {
+            continue;
+          }
+          found->second.in_flight = true;
+          request = found->second;
+          have_request = true;
+          break;
+        }
+      }
+      if (!have_request) {
+        break;
+      }
+      chat_translation_inflight.fetch_add(1, std::memory_order_relaxed);
+      std::string lingva_url = chat_translation_lingva_url;
+      backend_queue([this, key, request, lingva_url]() -> fan::event::task_t {
+        chat_translation_fetched_t fetched;
+        try {
+          fetched = co_await chat_translation_fetch(request.text, request.backend, request.source, request.target, lingva_url);
+        }
+        catch (const std::exception& e) {
+          fetched.error = e.what();
+        }
+        catch (...) {
+          fetched.error = "Translation failed";
+        }
+        {
+          std::lock_guard<std::mutex> lock(chat_translation_mutex);
+          auto found = chat_translation_entries.find(key);
+          if (found != chat_translation_entries.end()) {
+            found->second.pending = false;
+            found->second.in_flight = false;
+            found->second.translated = std::move(fetched.text);
+            found->second.detected = std::move(fetched.detected);
+            found->second.error = std::move(fetched.error);
+          }
+        }
+        chat_translation_inflight.fetch_sub(1, std::memory_order_relaxed);
+        co_return;
+      });
+    }
+  }
+
+render_thread_t::ecps_gui_t::chat_translation_view_t render_thread_t::ecps_gui_t::chat_translation_view(
+  const ecps_backend_t::Protocol_ChannelID_t& channel_id, const ecps_backend_t::chat_message_t& message,
+  const std::string& text) {
+    chat_translation_view_t view;
+    std::string key = chat_translation_key(channel_id, message, text);
+    std::lock_guard<std::mutex> lock(chat_translation_mutex);
+    auto found = chat_translation_entries.find(key);
+    if (found == chat_translation_entries.end()) {
+      return view;
+    }
+    view.found = true;
+    view.pending = found->second.pending;
+    view.manual = found->second.manual;
+    view.hidden = found->second.hidden;
+    view.translated = found->second.translated;
+    view.detected = found->second.detected;
+    view.error = found->second.error;
+    return view;
+  }
+
+void render_thread_t::ecps_gui_t::render_chat_translation(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+  const ecps_backend_t::chat_message_t& message, const std::string& text) {
+    chat_translation_view_t view = chat_translation_view(channel_id, message, text);
+    if (!view.found || view.hidden) {
+      return;
+    }
+    if (!view.error.empty()) {
+      if (!view.manual) {
+        return;
+      }
+      std::string line = "Translation failed: " + view.error;
+      gui::text_wrapped_disabled(line);
+      chat_add_line(line, "\n", true, gui::get_item_rect_min(), gui::get_item_rect_max());
+      return;
+    }
+    if (view.pending) {
+      if (!view.manual) {
+        return;
+      }
+      std::string line = "Translating...";
+      gui::text_disabled(line);
+      chat_add_line(line, "\n", true, gui::get_item_rect_min(), gui::get_item_rect_max());
+      return;
+    }
+    if (view.translated.empty()) {
+      return;
+    }
+    bool same_text = view.translated == text;
+    bool same_language = chat_translation_same_language(view.detected, chat_translation_target);
+    if (same_text || same_language) {
+      if (!view.manual) {
+        return;
+      }
+      std::string line = same_language && !view.detected.empty()
+        ? "Already in " + chat_translation_language_name(chat_translation_target) : std::string("No translation needed");
+      gui::text_wrapped_disabled(line);
+      chat_add_line(line, "\n", true, gui::get_item_rect_min(), gui::get_item_rect_max());
+      return;
+    }
+    std::string label = view.detected.empty() ? "Translated" : "Translated from " + chat_translation_language_name(view.detected);
+    gui::dummy(fan::vec2(0, 2.f));
+    fan::vec2 label_at = gui::get_cursor_screen_pos();
+    gui::text(fan::color(0.58f, 0.68f, 0.88f, 1.f), label);
+    chat_add_line(label, "\n", true, gui::get_item_rect_min(), gui::get_item_rect_max());
+    chat_plain_lines(view.translated, std::to_string(message.id) + "_tr");
+    fan::vec2 bottom = gui::get_cursor_screen_pos();
+    gui::get_window_draw_list()->AddRectFilled(fan::vec2(label_at.x - 7.f, label_at.y),
+      fan::vec2(label_at.x - 5.f, bottom.y - 2.f), accent_alpha(accent_u32, 0x90), 1.f);
+  }
+
+void render_thread_t::ecps_gui_t::chat_translation_offer_always(const std::string& name) {
+    std::string key = chat_translation_user_key(name);
+    if (key.empty()) {
+      return;
+    }
+    chat_translation_users.insert(key);
+    chat_translation_user_labels[key] = name;
+    chat_translation_user_since[key] = (std::int64_t)std::time(nullptr) - 10;
+    chat_translation_declined.erase(key);
+    chat_translation_save();
+  }
+
+void render_thread_t::ecps_gui_t::render_chat_translation_suggest() {
+    if (chat_translate_suggest_requested) {
+      chat_translate_suggest_requested = false;
+      gui::open_popup("##translate_suggest");
+    }
+    if (gui::is_popup_open("##translate_suggest")) {
+      gui::set_next_window_size(fan::vec2(gui::get_font_size() * 26.f, 0.f));
+    }
+    if (!gui::begin_popup("##translate_suggest")) {
+      return;
+    }
+    std::string actual = chat_translate_suggest_name;
+    std::string name = actual.empty() ? std::string("this person") : actual;
+    gui::text("Always translate messages from " + name + "?");
+    gui::text_wrapped_disabled("Their messages will show the translation under the original. You can stop this in Settings > Chat.");
+    if (gui::button("Always translate##translate_suggest_yes")) {
+      if (!actual.empty()) {
+        chat_translation_offer_always(actual);
+      }
+      gui::close_current_popup();
+    }
+    gui::same_line();
+    if (gui::button("Not now##translate_suggest_no")) {
+      if (!chat_translate_suggest_user.empty()) {
+        chat_translation_declined.insert(chat_translate_suggest_user);
+        chat_translation_save();
+      }
+      gui::close_current_popup();
+    }
+    gui::end_popup();
+  }
+
+void render_thread_t::ecps_gui_t::render_chat_settings_tab() {
+    chat_translation_load();
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(3.f)));
+    gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_style().FramePadding.x,
+      std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
+    gui::push_style_var(gui::style_var_frame_rounding, 5.f);
+
+    settings_section_icon(icon_e::chat, "TRANSLATION");
+#if !defined(ECPS_CHAT_TRANSLATION_HTTP)
+    settings_warning("This build has no HTTP client: translation needs a clang build.");
+#endif
+    if (gui::settings_switch("Auto-translate all messages", &chat_translation_auto_all,
+      "Translate every new message in every channel. Off by default: right-click one message to translate it.")) {
+      chat_translation_auto_since = (std::int64_t)std::time(nullptr) - 10;
+      chat_translation_save();
+    }
+
+    int backend = std::clamp(chat_translation_backend, 0, (int)chat_translation_backend_count - 1);
+    gui::settings_row("Backend", [&] {
+      if (gui::begin_combo("##translation_backend", chat_translation_backend_name(backend))) {
+        for (int i = 0; i < (int)chat_translation_backend_count; ++i) {
+          gui::push_id(i);
+          if (gui::selectable(chat_translation_backend_name(i), i == backend)) {
+            chat_translation_backend = i;
+            chat_translation_save();
+          }
+          gui::pop_id();
+        }
+        gui::end_combo();
+      }
+    });
+
+    auto language_combo = [&](const char* id, std::string& code, bool allow_auto) {
+      std::string preview = allow_auto && code == "auto" ? std::string("Detect automatically") : chat_translation_language_name(code);
+      if (gui::begin_combo(id, preview)) {
+        if (allow_auto) {
+          if (gui::selectable("Detect automatically", code == "auto")) {
+            code = "auto";
+            chat_translation_save();
+          }
+        }
+        for (const auto& language : chat_translation_languages()) {
+          gui::push_id(language.code);
+          if (gui::selectable(language.name, code == language.code)) {
+            code = language.code;
+            chat_translation_save();
+          }
+          gui::pop_id();
+        }
+        gui::end_combo();
+      }
+    };
+    gui::settings_row("From", [&] { language_combo("##translation_source", chat_translation_source, true); });
+    gui::settings_row("Translate to", [&] { language_combo("##translation_target", chat_translation_target, false); });
+    if (chat_translation_source != "auto" && chat_translation_source == chat_translation_target) {
+      settings_warning("From and Translate to are the same language: nothing needs translating.");
+    }
+
+    if (backend == chat_translation_backend_google) {
+      settings_hint("Free Google Translate endpoint. Busy networks can be refused; Lingva or MyMemory may work then.");
+    }
+    else if (backend == chat_translation_backend_lingva) {
+      gui::settings_row("Lingva server", [&] {
+        gui::input_text("##translation_lingva_url", &chat_translation_lingva_url);
+        if (gui::is_item_deactivated_after_edit()) {
+          chat_translation_save();
+        }
+      });
+      settings_hint("Public Lingva servers come and go. An address of your own can be used here if the default one is down.");
+    }
+    else if (backend == chat_translation_backend_mymemory) {
+      settings_hint("Free MyMemory: about 5,000 characters a day. Longer messages are sent in pieces.");
+    }
+    else {
+      settings_hint("Test backend: no network. Every sixth message pretends the service is rate limited.");
+    }
+    settings_hint("Only messages that are translated are sent to the service. The original stays in the chat.");
+    settings_hint("Right-click a message and choose Translate this message. ECPS then offers to always translate that person.");
+
+    std::vector<std::pair<std::string, std::string>> people;
+    for (const auto& [key, label] : chat_translation_user_labels) {
+      if (chat_translation_users.contains(key)) {
+        people.emplace_back(label, key);
+      }
+    }
+    if (!people.empty()) {
+      std::sort(people.begin(), people.end());
+      gui::spacing();
+      gui::text_disabled("Always translated");
+      std::vector<std::string> removed;
+      for (const auto& [label, key] : people) {
+        gui::push_id(key);
+        gui::text(label);
+        gui::same_line(0, 8.f);
+        if (gui::button("Stop##translation_stop")) {
+          removed.push_back(key);
+        }
+        gui::pop_id();
+      }
+      for (const auto& key : removed) {
+        chat_translation_users.erase(key);
+        chat_translation_user_labels.erase(key);
+        chat_translation_user_since.erase(key);
+      }
+      if (!removed.empty()) {
+        chat_translation_save();
+      }
+    }
+    gui::pop_style_var(3);
+  }
+
 void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_ChannelID_t channel_id) {
     chat_tab_seen_at = std::chrono::steady_clock::now();
     chat_url_clicked = false;
+    chat_translation_load();
+    chat_translation_pump();
     if (!ecps_backend.chat_known(channel_id)) {
       gui::text_wrapped_disabled("Connecting to the chat... If this stays, the server is too old for chat and needs updating.");
       return;
@@ -301,6 +1193,11 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
         chat_line_message = message.id;
         chat_line_number = 0;
         chat_tag_t tag = chat_parse_tag(message.text);
+        bool translatable = (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply) &&
+          tag.body.rfind("[file] ", 0) != 0 && tag.body.find_first_not_of(" \t\r\n") != std::string::npos;
+        if (translatable && chat_translation_auto_for(message)) {
+          chat_translation_ensure(channel_id, message, tag.body, false);
+        }
         // a pin or unpin is a short grey line of its own, a click on a pin goes to the message
         if (tag.kind == chat_tag_t::pin || tag.kind == chat_tag_t::unpin) {
           gui::spacing();
@@ -356,6 +1253,9 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
           render_chat_reply_quote(tag);
         }
         render_chat_text(tag.body, message.id, message.from);
+        if (translatable) {
+          render_chat_translation(channel_id, message, tag.body);
+        }
         if (chat_reply_request == message.id) {
           chat_reply_request = 0;
           chat_reply_id = message.id;
@@ -375,6 +1275,13 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
         fan::vec2 bottom(row_right, gui::get_cursor_screen_pos().y);
         top.x -= 6.f;
         auto* list = gui::get_window_draw_list();
+        // the message a reply is being written to, lit while the input says Replying to. A translucent overlay and
+        // a border, drawn after the text like the flash so the words stay readable
+        if (replying && chat_reply_channel == (std::uint32_t)channel_id.i && message.id == chat_reply_id) {
+          list->AddRectFilled(top - fan::vec2(0, 2.f), bottom, 0x30ff6699u, 4.f);
+          list->AddRect(top - fan::vec2(0, 2.f), bottom, 0xa0ff6699u, 4.f, 0, 1.5f);
+          list->AddRectFilled(fan::vec2(top.x - 2.f, top.y), fan::vec2(top.x + 1.f, bottom.y - 3.f), 0xffff6699u, 2.f);
+        }
         // the toolbar can reach below a one-line message, so the mouse on it still counts as over the message
         fan::vec2 hover_bottom(bottom.x, std::max(bottom.y, top.y + gui::get_frame_height()));
         if (log_hovered && gui::is_mouse_hovering_rect(top - fan::vec2(0, 2.f), hover_bottom)) {
@@ -610,6 +1517,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       }
       chat_focus_input = true;
     }
+    render_chat_translation_suggest();
   }
 
 void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backend_t::chat_message_t>& messages) {
@@ -832,7 +1740,7 @@ void render_thread_t::ecps_gui_t::render_chat_pins(ecps_backend_t::Protocol_Chan
   }
 
 void render_thread_t::ecps_gui_t::render_chat_reply_quote(const chat_tag_t& tag) {
-    std::string line = tag.name + ": " + tag.quote;
+    std::string line = "Replying to " + tag.name + ": " + tag.quote;
     fan::vec2 at = gui::get_cursor_screen_pos();
     gui::set_cursor_screen_pos(at + fan::vec2(14.f, 0.f));
     gui::text(fan::color(0.6f, 0.62f, 0.7f, 1.f), line);
@@ -954,6 +1862,66 @@ void render_thread_t::ecps_gui_t::render_chat_message_menu(ecps_backend_t::Proto
     }
     if (gui::menu_item(chat_menu_selection.empty() ? "Copy" : "Copy selection")) {
       owner->engine.window.set_clipboard(chat_menu_selection.empty() ? tag.body : chat_menu_selection);
+    }
+    bool translatable = (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply) &&
+      tag.body.rfind("[file] ", 0) != 0 && tag.body.find_first_not_of(" \t\r\n") != std::string::npos;
+    if (translatable) {
+      chat_translation_view_t view = chat_translation_view(channel_id, message, tag.body);
+      bool same_translation = view.found && view.error.empty() && !view.pending &&
+        (view.translated == tag.body || chat_translation_same_language(view.detected, chat_translation_target));
+      bool has_translation = view.found && view.error.empty() && !view.translated.empty() && !same_translation && !view.pending;
+      if (has_translation) {
+        if (gui::menu_item(view.hidden ? "Show translation" : "Hide translation")) {
+          std::string key = chat_translation_key(channel_id, message, tag.body);
+          std::lock_guard<std::mutex> lock(chat_translation_mutex);
+          auto entry = chat_translation_entries.find(key);
+          if (entry != chat_translation_entries.end()) {
+            entry->second.hidden = !entry->second.hidden;
+          }
+        }
+      }
+      if (same_translation) {
+        gui::begin_disabled(true);
+        std::string label = chat_translation_same_language(view.detected, chat_translation_target) && !view.detected.empty()
+          ? "Already in " + chat_translation_language_name(chat_translation_target) : std::string("No translation needed");
+        gui::menu_item(label.c_str());
+        gui::end_disabled();
+      }
+      if (!has_translation && !same_translation) {
+        bool same = chat_translation_source != "auto" && chat_translation_source == chat_translation_target;
+        gui::begin_disabled(same || (view.found && view.pending));
+        if (gui::menu_item(view.found && view.pending ? "Translating..." : (view.found && !view.error.empty() ? "Try translating again" : "Translate this message"))) {
+          chat_translation_ensure(channel_id, message, tag.body, true, true);
+          std::string user = chat_translation_user_key(message.name);
+          if (!user.empty() && message.from != (std::uint32_t)ecps_backend.session_id.i && !chat_translation_auto_all &&
+            !chat_translation_users.contains(user) && !chat_translation_declined.contains(user)) {
+            chat_translate_suggest_name = message.name;
+            chat_translate_suggest_user = user;
+            chat_translate_suggest_requested = true;
+          }
+          gui::close_current_popup();
+        }
+        gui::end_disabled();
+        if (same && gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
+          gui::set_tooltip("From and Translate to are the same language");
+        }
+      }
+      std::string user = chat_translation_user_key(message.name);
+      if (!user.empty() && !chat_translation_auto_all && message.from != (std::uint32_t)ecps_backend.session_id.i) {
+        bool always = chat_translation_users.contains(user);
+        std::string label = (always ? "Stop translating " : "Always translate messages from ") + message.name;
+        if (gui::menu_item(label.c_str())) {
+          if (always) {
+            chat_translation_users.erase(user);
+            chat_translation_user_labels.erase(user);
+            chat_translation_user_since.erase(user);
+            chat_translation_save();
+          }
+          else {
+            chat_translation_offer_always(message.name);
+          }
+        }
+      }
     }
     if (gui::menu_item(pinned ? "Unpin" : "Pin")) {
       chat_send_pin(channel_id, message.id, tag.body, !pinned);
@@ -1429,6 +2397,10 @@ void render_thread_t::ecps_gui_t::render_side_panel_content(int side, int group)
       }
       if (gui::begin_tab_item("Audio", nullptr, 0)) {
         render_audio_tab();
+        gui::end_tab_item();
+      }
+      if (gui::begin_tab_item("Chat", nullptr, 0)) {
+        render_chat_settings_tab();
         gui::end_tab_item();
       }
       if (gui::begin_tab_item("Theme", nullptr, 0)) {

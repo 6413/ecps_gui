@@ -33,6 +33,7 @@
 #include <random>
 #include <cstdio>
 #include <cctype>
+#include <cstdlib>
 #include <stdexcept>
 #include <expected>
 #include <charconv>

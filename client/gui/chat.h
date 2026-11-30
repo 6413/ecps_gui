@@ -345,6 +345,137 @@
   std::uint32_t chat_menu_id = 0;
   std::string chat_menu_selection;
 
+  // ---- translating messages -----------------------------------------------------------------------------------
+  // Off by default: every message shows exactly as it was written. A right click on one has Translate this
+  // message, and after that ECPS offers to always translate what that person writes. The original always stays in
+  // the log; the translation is drawn under it. Only the messages that are translated are sent to the backend.
+  enum chat_translation_backend_e {
+    chat_translation_backend_google = 0,
+    chat_translation_backend_lingva,
+    chat_translation_backend_mymemory,
+    chat_translation_backend_dummy,
+    chat_translation_backend_count
+  };
+  static const char* chat_translation_backend_name(int backend) {
+    static const char* names[] = { "Google Translate", "Lingva API", "MyMemory API", "Dummy (Rate Limit Test)" };
+    return names[std::clamp(backend, 0, (int)chat_translation_backend_count - 1)];
+  }
+
+  struct chat_translation_language_t {
+    const char* code;
+    const char* name;
+  };
+  static const std::vector<chat_translation_language_t>& chat_translation_languages() {
+    static const std::vector<chat_translation_language_t> languages = {
+      {"en", "English"}, {"fi", "Finnish"}, {"sv", "Swedish"}, {"de", "German"}, {"fr", "French"},
+      {"es", "Spanish"}, {"it", "Italian"}, {"pt", "Portuguese"}, {"nl", "Dutch"}, {"pl", "Polish"},
+      {"ru", "Russian"}, {"uk", "Ukrainian"}, {"tr", "Turkish"}, {"ar", "Arabic"}, {"hi", "Hindi"},
+      {"zh", "Chinese"}, {"ja", "Japanese"}, {"ko", "Korean"}, {"vi", "Vietnamese"}, {"th", "Thai"},
+      {"id", "Indonesian"}, {"cs", "Czech"}, {"da", "Danish"}, {"no", "Norwegian"}, {"el", "Greek"},
+      {"hu", "Hungarian"}, {"ro", "Romanian"}, {"bg", "Bulgarian"}, {"he", "Hebrew"}, {"fa", "Persian"},
+      {"et", "Estonian"}, {"is", "Icelandic"}, {"sk", "Slovak"}, {"sl", "Slovenian"}, {"hr", "Croatian"},
+      {"sr", "Serbian"}, {"lt", "Lithuanian"}, {"lv", "Latvian"},
+    };
+    return languages;
+  }
+  static std::string chat_translation_language_name(const std::string& code) {
+    std::string base = code;
+    for (std::size_t i = 0; i < base.size(); ++i) {
+      if (base[i] == '-' || base[i] == '_') {
+        base.resize(i);
+        break;
+      }
+    }
+    for (auto& c : base) {
+      c = (char)std::tolower((unsigned char)c);
+    }
+    for (const auto& language : chat_translation_languages()) {
+      if (base == language.code) {
+        return language.name;
+      }
+    }
+    return code;
+  }
+  static std::string chat_translation_system_language();
+  // names are what the suggestion says, the key is what is saved and compared
+  static std::string chat_translation_user_key(const std::string& name) {
+    std::size_t from = name.find_first_not_of(" \t\r\n");
+    std::size_t to = name.find_last_not_of(" \t\r\n");
+    std::string key = from == std::string::npos ? std::string() : name.substr(from, to - from + 1);
+    for (auto& c : key) {
+      c = (char)std::tolower((unsigned char)c);
+    }
+    return key;
+  }
+
+  struct chat_translation_entry_t {
+    bool pending = false;   // in the queue, or a request is on its way
+    bool in_flight = false;
+    bool manual = false;    // asked for by a right click: show a line while it waits, and errors
+    bool hidden = false;    // Show original in the right-click menu
+    std::string text;
+    std::string translated;
+    std::string detected;
+    std::string error;
+    int backend = 0;
+    std::string source;
+    std::string target;
+    std::chrono::steady_clock::time_point created{};
+  };
+  struct chat_translation_view_t {
+    bool found = false;
+    bool pending = false;
+    bool manual = false;
+    bool hidden = false;
+    std::string translated;
+    std::string detected;
+    std::string error;
+  };
+  struct chat_translation_fetched_t {
+    std::string text;
+    std::string detected;
+    std::string error;
+  };
+
+  mutable std::mutex chat_translation_mutex;
+  std::unordered_map<std::string, chat_translation_entry_t> chat_translation_entries;
+  // keys waiting for a request; the gui fills it, two at a time go out so a busy channel doesn't open a hundred
+  std::deque<std::string> chat_translation_queue;
+  std::atomic<int> chat_translation_inflight{0};
+  bool chat_translation_loaded = false;
+  int chat_translation_backend = chat_translation_backend_google;
+  std::string chat_translation_source = "auto";
+  std::string chat_translation_target;
+  std::string chat_translation_lingva_url = "https://lingva.ml";
+  bool chat_translation_auto_all = false;
+  std::unordered_set<std::string> chat_translation_users;
+  std::unordered_map<std::string, std::string> chat_translation_user_labels;
+  std::unordered_set<std::string> chat_translation_declined;
+  // when always-translate was turned on for a person, so opening a long history doesn't ask for every old message
+  std::unordered_map<std::string, std::int64_t> chat_translation_user_since;
+  std::int64_t chat_translation_auto_since = 0;
+  std::string chat_translate_suggest_name;
+  std::string chat_translate_suggest_user;
+  bool chat_translate_suggest_requested = false;
+
+  static fan::event::runv_t<chat_translation_fetched_t> chat_translation_fetch(std::string text, int backend,
+    std::string source, std::string target, std::string lingva_url);
+  void chat_translation_load();
+  void chat_translation_save();
+  void chat_translation_pump();
+  bool chat_translation_auto_for(const ecps_backend_t::chat_message_t& message) const;
+  std::string chat_translation_key(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+    const ecps_backend_t::chat_message_t& message, const std::string& text) const;
+  void chat_translation_ensure(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+    const ecps_backend_t::chat_message_t& message, const std::string& text, bool manual, bool force = false);
+  chat_translation_view_t chat_translation_view(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+    const ecps_backend_t::chat_message_t& message, const std::string& text);
+  void render_chat_translation(const ecps_backend_t::Protocol_ChannelID_t& channel_id,
+    const ecps_backend_t::chat_message_t& message, const std::string& text);
+  void render_chat_translation_suggest();
+  void render_chat_settings_tab();
+  void chat_translation_offer_always(const std::string& name);
+
   void chat_send_pin(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t id, const std::string& text, bool pin);
 
 
