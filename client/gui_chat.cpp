@@ -1400,6 +1400,9 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
     }
 
     // ---- the input: attach, text, send (phone upload was taken out of the window)
+    if (!chat_command_note.empty()) {
+      gui::text_wrapped(chat_command_note.c_str());
+    }
     if (icon_button("##chat_attach", icon_e::send_file, "Send a file to everyone here", 0.f)) {
       fan::graphics::open_file("", [this, channel_id](std::string_view path) {
         chat_dropped_files.push_back(std::string(path));
@@ -1499,7 +1502,92 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       chat_input.clear();
       chat_focus_input = true;
     }
+    else if ((enter || send) && has_text && chat_input.size() > 1 && chat_input[0] == '/' && chat_input[1] != '/') {
+      // a /command: /send <path> [more paths], quotes around a path with spaces. // at the start sends a normal message
+      std::string line = chat_input;
+      while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) {
+        line.pop_back();
+      }
+      std::size_t space = line.find_first_of(" \t");
+      std::string command = line.substr(1, space == std::string::npos ? std::string::npos : space - 1);
+      std::string rest = space == std::string::npos ? std::string() : line.substr(space + 1);
+      chat_command_note.clear();
+      if (command == "send" || command == "file") {
+        std::vector<std::string> paths;
+        std::size_t i = 0;
+        while (i < rest.size()) {
+          while (i < rest.size() && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\n' || rest[i] == '\r')) {
+            ++i;
+          }
+          if (i >= rest.size()) {
+            break;
+          }
+          if (rest[i] == '"' || rest[i] == '\'') {
+            char quote = rest[i++];
+            std::size_t end = rest.find(quote, i);
+            paths.push_back(rest.substr(i, end == std::string::npos ? std::string::npos : end - i));
+            i = end == std::string::npos ? rest.size() : end + 1;
+          }
+          else {
+            // without quotes the whole rest of the line is one path when it is a file, so spaces work too
+            std::string whole = rest.substr(i);
+            std::error_code ec;
+            if (paths.empty() && std::filesystem::is_regular_file(std::filesystem::path(whole), ec)) {
+              paths.push_back(whole);
+              break;
+            }
+            std::size_t end = rest.find_first_of(" \t\n\r", i);
+            paths.push_back(rest.substr(i, end == std::string::npos ? std::string::npos : end - i));
+            i = end == std::string::npos ? rest.size() : end;
+          }
+        }
+        std::vector<std::string> good;
+        std::string missing;
+        for (auto& p : paths) {
+          std::error_code ec;
+          if (!p.empty() && p[0] == '~') {
+            const char* home = std::getenv("HOME");
+#if defined(_WIN32)
+            if (!home) {
+              home = std::getenv("USERPROFILE");
+            }
+#endif
+            if (home) {
+              p = std::string(home) + p.substr(1);
+            }
+          }
+          if (std::filesystem::is_regular_file(std::filesystem::path(p), ec)) {
+            good.push_back(p);
+          }
+          else {
+            missing += (missing.empty() ? "" : ", ") + p;
+          }
+        }
+        if (paths.empty()) {
+          chat_command_note = "Usage: /send <file path>  (quotes around a path with spaces, several paths are fine)";
+        }
+        else if (!missing.empty()) {
+          chat_command_note = "No such file: " + missing;
+        }
+        else {
+          chat_send_files(channel_id, good);
+          chat_input.clear();
+        }
+      }
+      else if (command == "help") {
+        chat_command_note = "Commands: /send <file path> sends a file to everyone here. Start with // to send a message that begins with /";
+        chat_input.clear();
+      }
+      else {
+        chat_command_note = "Unknown command /" + command + ". Type /help for the list, or start with // to send it as a message";
+      }
+      chat_focus_input = true;
+    }
     else if ((enter || send) && (has_text || !chat_pending_files.empty())) {
+      chat_command_note.clear();
+      if (has_text && chat_input.size() > 1 && chat_input[0] == '/' && chat_input[1] == '/') {
+        chat_input.erase(0, 1);
+      }
       if (replying && has_text) {
         // the tag line goes in front, a ] in the name would end the tag early
         std::string name = chat_reply_name;
@@ -2241,7 +2329,7 @@ void render_thread_t::ecps_gui_t::render_chat_text(const std::string& text, std:
       std::size_t lines = 1 + (std::size_t)std::count(code.begin(), code.end(), '\n');
       std::string id = std::to_string(message_id) + "_" + std::to_string(block++);
       {
-        gui::font_scope_t mono(gui::get_font_size(), gui::font::mono);
+        gui::font_scope_t mono(gui::get_font_size() / std::max(gui::get_font_scale(), 0.5f), gui::font::mono);
         f32_t height = lines * gui::get_text_line_height_with_spacing() + gui::get_style().WindowPadding.y * 2 +
           gui::get_style().ScrollbarSize;
         gui::push_style_color(gui::col_child_bg, fan::color(0.f, 0.f, 0.f, 0.35f));
@@ -2256,7 +2344,20 @@ void render_thread_t::ecps_gui_t::render_chat_text(const std::string& text, std:
           bool copied = chat_copied_id == id && std::chrono::steady_clock::now() - chat_copied_at < std::chrono::milliseconds(1500);
           if (gui::is_window_hovered() || copied) {
             f32_t button = gui::get_frame_height();
-            gui::set_cursor_screen_pos(gui::get_window_pos() + fan::vec2(gui::get_window_size().x - button - 6.f, 6.f));
+            // the message's own buttons (reply, edit...) sit over the block's top right corner and took the click:
+            // the copy button goes to the bottom right, or left of those buttons when the block is too short
+            f32_t bar_size = std::round(gui::get_frame_height() * 0.72f);
+            f32_t bar_width = bar_size * 4.f + 3.f * 3.f + 6.f + 2.f;
+            fan::vec2 window_size = gui::get_window_size();
+            fan::vec2 offset(window_size.x - button - 6.f, 6.f);
+            f32_t bottom = window_size.y - button - gui::get_style().ScrollbarSize - 4.f;
+            if (bottom >= bar_size + 6.f + 4.f) {
+              offset.y = bottom;
+            }
+            else {
+              offset.x = std::max(6.f, window_size.x - bar_width - button - 10.f);
+            }
+            gui::set_cursor_screen_pos(gui::get_window_pos() + offset);
             if (icon_button(("##chat_code_copy" + id).c_str(), icon_e::copy, copied ? "Copied" : "Copy", button)) {
               owner->engine.window.set_clipboard(code);
               chat_copied_id = id;

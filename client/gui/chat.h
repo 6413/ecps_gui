@@ -102,6 +102,8 @@
   std::vector<std::string> chat_dropped_files;
   // files chosen to send, shown above the input until Enter or Send
   std::vector<std::string> chat_pending_files;
+  // what a typed /command said back (a bad path, an unknown command), shown above the input until the next send
+  std::string chat_command_note;
   static constexpr f32_t chat_pending_height = 72.f;
 
   // longer text than this goes as a .txt file, a message holds Protocol::ChatTextMax bytes

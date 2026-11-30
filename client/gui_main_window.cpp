@@ -474,7 +474,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
             }
           }
           {
-            gui::font_scope_t title(gui::get_font_size() * 1.15f, gui::font::bold);
+            gui::font_scope_t title(gui::get_font_size() * 1.15f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
             gui::text(channel_name);
           }
           if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
