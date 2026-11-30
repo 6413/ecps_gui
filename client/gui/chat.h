@@ -688,6 +688,9 @@
   }
   std::unordered_set<std::uint64_t> chat_accepted_pictures;
   bool chat_scroll_down = false;
+  // the log was at the bottom last frame: stays there when it grows by itself (a translation coming in)
+  bool chat_at_bottom = true;
+  f32_t chat_last_scroll_y = 0.f;
   // the code block whose copy icon was pressed last, it says Copied for a moment
   std::string chat_copied_id;
   std::chrono::steady_clock::time_point chat_copied_at{};
@@ -1084,9 +1087,6 @@
       bool hovered = gui::is_item_hovered();
       if (!is_fullscreen_stream && gui::is_item_active() && gui::is_mouse_dragging(0, 6.f)) {
         side_panel_moving = panel;
-      }
-      if (hovered && side_panel_moving < 0 && !is_fullscreen_stream) {
-        gui::set_tooltip("Drag to move or dock: the lower half of a side puts it under the panel there, the upper half beside it as a tab");
       }
       if (clicked && side_panel_moving < 0) {
         if (is_fullscreen_stream) {

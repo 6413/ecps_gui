@@ -789,7 +789,8 @@ void render_thread_t::ecps_gui_t::chat_translation_save() {
   }
 
 bool render_thread_t::ecps_gui_t::chat_translation_auto_for(const ecps_backend_t::chat_message_t& message) const {
-    if (message.from == (std::uint32_t)ecps_backend.session_id.i) {
+    // one's own messages only when everything is translated
+    if (!chat_translation_auto_all && message.from == (std::uint32_t)ecps_backend.session_id.i) {
       return false;
     }
     std::string key = chat_translation_user_key(message.name);
@@ -1319,7 +1320,13 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
         chat_new_below = 0;
         chat_newest_id = 0;
       }
-      if (picture_down || channel_changed || chat_jump_latest || (new_messages && (near_bottom || mine_last))) {
+      // was at the bottom and not scrolled up since: a line that grew the log (a translation) keeps it at the bottom
+      f32_t scroll_y = gui::get_scroll_y();
+      bool follow = chat_at_bottom && !channel_changed && scroll_y >= chat_last_scroll_y - 1.f && scroll_y < gui::get_scroll_max_y();
+      bool going_down = picture_down || channel_changed || chat_jump_latest || follow || (new_messages && (near_bottom || mine_last));
+      chat_at_bottom = going_down || scroll_y >= gui::get_scroll_max_y() - 2.f;
+      chat_last_scroll_y = scroll_y;
+      if (going_down) {
         gui::set_scroll_here_y();
         chat_new_below = 0;
         chat_jump_latest = false;
