@@ -1622,6 +1622,43 @@ void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backen
       chat_mark_from = chat_mark_to = chat_hit(m);
       chat_marking = true;
       chat_has_mark = false;
+      // a double click marks the word under the mouse, a triple click the whole line
+      int clicks = gui::get_io().MouseClickedCount[0];
+      int at_line = chat_line_index(chat_mark_from.key);
+      if (clicks >= 2 && at_line >= 0) {
+        const std::string& text = chat_lines[at_line].text;
+        std::size_t from = 0;
+        std::size_t to = text.size();
+        if (clicks == 2 && !chat_lines[at_line].whole) {
+          auto word = [&](std::size_t i) {
+            unsigned char c = (unsigned char)text[i];
+            return c >= 0x80 || std::isalnum(c) || c == '_' || c == '\'' || c == '-';
+          };
+          std::size_t at = std::min(chat_mark_from.at, text.size());
+          // clicked just past the end of a word: that word
+          if ((at == text.size() || !word(at)) && at > 0 && word(at - 1)) {
+            --at;
+          }
+          if (at < text.size() && word(at)) {
+            from = at;
+            to = at;
+            while (from > 0 && word(from - 1)) {
+              --from;
+            }
+            while (to < text.size() && word(to)) {
+              ++to;
+            }
+          }
+          else {
+            from = at;
+            to = std::min(at + 1, text.size());
+          }
+        }
+        chat_mark_from.at = from;
+        chat_mark_to.at = to;
+        chat_has_mark = to > from;
+        chat_marking = false;
+      }
     }
     if (chat_marking) {
       if (fan::window::is_mouse_down(0)) {
