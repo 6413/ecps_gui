@@ -220,8 +220,9 @@ struct top_bar_t {
     }
   }
 
-  void render_autohide_bar(fan::vec2 area_pos, fan::vec2 area_size) {
-    if (!gui.ui_autohide) {
+  // always: full screen, where the bar is never drawn otherwise
+  void render_autohide_bar(fan::vec2 area_pos, fan::vec2 area_size, bool always = false) {
+    if (!gui.ui_autohide && !always) {
       return;
     }
     auto& io = gui::get_io();

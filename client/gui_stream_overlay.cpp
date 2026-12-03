@@ -202,10 +202,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     }
     gui::same_line(area_size.x - frame_height - 4.f);
     if (icon_button("##btn_fullscreen", icon_e::fullscreen, "Full screen", frame_height, icon_style_e::overlay)) {
-      is_fullscreen_stream = true;
-      fullscreen_toolbar_alpha = 1.f;
-      fullscreen_toolbar_visible_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
-      owner->engine.window.set_borderless();
+      set_fullscreen_stream(true);
     }
     gui::pop_style_var();
     render_stream_volume_popup(volume_at, frame_height);

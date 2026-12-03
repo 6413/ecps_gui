@@ -350,6 +350,9 @@ struct ecps_gui_t {
     if (on) {
       fullscreen_toolbar_alpha = 1.f;
       fullscreen_toolbar_visible_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+      // a panel tucked away at its side stays tucked away in full screen, it only shows its tab
+      int shown = side_shown(-1);
+      fullscreen_panel_hidden = shown >= 0 && side_hidden[side_of[shown]];
       engine.window.set_borderless();
     }
     else {
@@ -474,6 +477,11 @@ struct ecps_gui_t {
     }
     if (is_fullscreen_stream) {
       render_fullscreen_stream();
+      // the top bar comes down when the mouse goes to the top edge
+      push_theme();
+      auto* viewport = gui::get_main_viewport();
+      top_bar.render_autohide_bar(fan::vec2(viewport->Pos.x, viewport->Pos.y), fan::vec2(viewport->Size.x, viewport->Size.y), true);
+      pop_theme();
       render_chat_viewer();
       update_input_control();
       return;
