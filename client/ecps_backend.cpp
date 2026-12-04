@@ -296,6 +296,84 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   ecps_flick("a frame failed to decode ({} bytes)", frame_data.size());
 }
 
+// a CPU frame of the preview made about as small as the corner shows it, as NV12 (what the picture's shader is set
+// to). The whole 1080p frame went up from the window's thread before, its colour planes put together there too, up to
+// 60 times a second for a picture a quarter of the size: the window drew only ~40 times a second and the watched
+// stream stuttered. False when the format isn't one this knows
+static bool shrink_own_frame(const fan::graphics::screen_decode_t::decode_data_t& in,
+  fan::graphics::screen_decode_t::decode_data_t& out) {
+  bool nv12 = in.pixel_format == fan::graphics::image_format_e::nv12;
+  bool yuv420p = in.pixel_format == fan::graphics::image_format_e::yuv420p;
+  if ((!nv12 && !yuv420p) || in.image_size.x < 2 || in.image_size.y < 2 || in.data[0].empty() || in.data[1].empty() ||
+    (yuv420p && in.data[2].empty())) {
+    return false;
+  }
+  std::uint32_t f = 1;
+  while (in.image_size.x / f > 960) {
+    f *= 2;
+  }
+  std::uint32_t w = (in.image_size.x / f) & ~1u;
+  std::uint32_t h = (in.image_size.y / f) & ~1u;
+  std::uint32_t ys = in.stride[0].x;
+  std::uint32_t cs1 = in.stride[1].x;
+  std::uint32_t cs2 = yuv420p ? in.stride[2].x : 0;
+  std::uint32_t half = f > 1 ? f / 2 : 0; // the second row and column of the 2x2 that is averaged
+  // every read inside the planes as they came
+  std::uint32_t last_y = std::min(in.image_size.y - 1, (h - 1) * f + half);
+  std::uint32_t last_c = std::min((in.image_size.y + 1) / 2 - 1, (h / 2 - 1) * f + half);
+  if ((std::size_t)ys * last_y + std::min(in.image_size.x - 1, (w - 1) * f + half) >= in.data[0].size() ||
+    (std::size_t)cs1 * last_c + (nv12 ? 2 * ((w / 2 - 1) * f + half) + 1 : (w / 2 - 1) * f + half) >= in.data[1].size() ||
+    (yuv420p && (std::size_t)cs2 * last_c + (w / 2 - 1) * f + half >= in.data[2].size())) {
+    return false;
+  }
+  out.data[0].resize((std::size_t)w * h);
+  out.data[1].resize((std::size_t)w * (h / 2));
+  out.data[2].clear();
+  out.data[3].clear();
+  const std::uint8_t* y = in.data[0].data();
+  for (std::uint32_t r = 0; r < h; ++r) {
+    const std::uint8_t* a = y + (std::size_t)ys * (r * f);
+    const std::uint8_t* b = y + (std::size_t)ys * (r * f + half);
+    std::uint8_t* o = out.data[0].data() + (std::size_t)w * r;
+    for (std::uint32_t x = 0; x < w; ++x) {
+      std::uint32_t sx = x * f;
+      o[x] = (std::uint8_t)((a[sx] + a[sx + half] + b[sx] + b[sx + half] + 2) / 4);
+    }
+  }
+  const std::uint8_t* c1 = in.data[1].data();
+  const std::uint8_t* c2 = yuv420p ? in.data[2].data() : nullptr;
+  for (std::uint32_t r = 0; r < h / 2; ++r) {
+    std::uint32_t r0 = r * f, r1 = r * f + half;
+    std::uint8_t* o = out.data[1].data() + (std::size_t)w * r;
+    for (std::uint32_t x = 0; x < w / 2; ++x) {
+      std::uint32_t c0 = x * f, cx = x * f + half;
+      if (nv12) {
+        const std::uint8_t* p0 = c1 + (std::size_t)cs1 * r0;
+        const std::uint8_t* p1 = c1 + (std::size_t)cs1 * r1;
+        o[x * 2] = (std::uint8_t)((p0[c0 * 2] + p0[cx * 2] + p1[c0 * 2] + p1[cx * 2] + 2) / 4);
+        o[x * 2 + 1] = (std::uint8_t)((p0[c0 * 2 + 1] + p0[cx * 2 + 1] + p1[c0 * 2 + 1] + p1[cx * 2 + 1] + 2) / 4);
+      }
+      else {
+        const std::uint8_t* u0 = c1 + (std::size_t)cs1 * r0;
+        const std::uint8_t* u1 = c1 + (std::size_t)cs1 * r1;
+        const std::uint8_t* v0 = c2 + (std::size_t)cs2 * r0;
+        const std::uint8_t* v1 = c2 + (std::size_t)cs2 * r1;
+        o[x * 2] = (std::uint8_t)((u0[c0] + u0[cx] + u1[c0] + u1[cx] + 2) / 4);
+        o[x * 2 + 1] = (std::uint8_t)((v0[c0] + v0[cx] + v1[c0] + v1[cx] + 2) / 4);
+      }
+    }
+  }
+  out.stride = {};
+  out.stride[0] = {w, 0};
+  out.stride[1] = {w, 0};
+  out.image_size = {w, h};
+  out.pixel_format = fan::graphics::image_format_e::nv12;
+  out.type = 1;
+  out.gpu_slot = -1;
+  out.gpu_frame_id = 0;
+  return true;
+}
+
 // your own frame for the corner preview, on its own decoder: a loss there is yours, so the keyframe it needs is made
 // here by the encoder, no viewer is asked
 void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
@@ -322,7 +400,25 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
       }
       without_picture = 0;
       keyframes_asked = 0;
-      rt->own_latest_frame.publish(frame);
+      if (frame.gpu_slot >= 0) {
+        // on the graphics card (Windows): nothing goes through memory, shown as it is
+        rt->own_latest_frame.publish(frame);
+        rt->own_decoder.recycle(frame);
+        return true;
+      }
+      // a CPU frame: every frame is decoded (the next ones need it), at most 30 a second are shown, made small first
+      static std::chrono::steady_clock::time_point last_shown {};
+      static fan::graphics::screen_decode_t::decode_data_t small;
+      if (now - last_shown >= std::chrono::milliseconds(32)) {
+        if (shrink_own_frame(frame, small)) {
+          last_shown = now;
+          rt->own_latest_frame.publish(small);
+        }
+        else {
+          last_shown = now;
+          rt->own_latest_frame.publish(frame);
+        }
+      }
       rt->own_decoder.recycle(frame);
       return true;
     }
