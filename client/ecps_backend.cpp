@@ -300,6 +300,17 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
 // here by the encoder, no viewer is asked
 void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   static int without_picture = 0;
+  // keyframes asked for since the last picture, and when the last one was asked: a preview that can't decode this
+  // codec here (Linux decodes it on the CPU, which has no AV1 decoder) asked for one every 5 frames, forever. The
+  // stream became mostly keyframes and froze for the viewers, and the decoder reopened over and over on the decode
+  // thread the watched stream shares
+  static int keyframes_asked = 0;
+  static std::chrono::steady_clock::time_point last_asked {};
+  static std::chrono::steady_clock::time_point paused_until {};
+  auto now = std::chrono::steady_clock::now();
+  if (now < paused_until) {
+    return;
+  }
   auto decoded = ecps_expected_sync([&]() -> bool {
     auto frame = rt->own_decoder.decode(frame_data.data(), frame_data.size(), rt->own_frame);
     bool switched = std::exchange(rt->own_decoder.decoder_.codec_switched_, false);
@@ -310,17 +321,35 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
           (frame.gpu_slot >= 0 ? " (GPU)" : " (CPU)"));
       }
       without_picture = 0;
+      keyframes_asked = 0;
       rt->own_latest_frame.publish(frame);
       rt->own_decoder.recycle(frame);
       return true;
     }
     if (switched || ++without_picture >= 5) {
-      static int told = 0;
-      if (told++ < 3) {
-        fan::print("own preview in the corner: 5 frames gave no picture (type " + std::to_string(frame.type) + "), asking for a keyframe");
-      }
       without_picture = 0;
-      rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+      if (keyframes_asked >= 3) {
+        // three keyframes gave nothing: this codec doesn't decode here. Left alone for 10 s, then tried again (the
+        // stream may have changed codec by then)
+        static int told_pause = 0;
+        if (told_pause++ < 3) {
+          fan::print("own preview in the corner: no picture after 3 keyframes (type " + std::to_string(frame.type) +
+            "), paused for 10 s");
+        }
+        keyframes_asked = 0;
+        paused_until = now + std::chrono::seconds(10);
+        return false;
+      }
+      // at most one every 2 s: each keyframe is a big frame every viewer gets too
+      if (now - last_asked >= std::chrono::seconds(2)) {
+        static int told = 0;
+        if (told++ < 3) {
+          fan::print("own preview in the corner: 5 frames gave no picture (type " + std::to_string(frame.type) + "), asking for a keyframe");
+        }
+        last_asked = now;
+        ++keyframes_asked;
+        rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+      }
     }
     return false;
   });
