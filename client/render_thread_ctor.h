@@ -30,10 +30,9 @@ render_thread_t::render_thread_t() {
     if (!screen_decoder.open()) {
       fan::print("Failed to open modern decoder");
     }
-#if defined(__linux__)
-    // Linux: a second NVIDIA decoder ran the card out of memory and the watched picture lost its colour plane
-    own_decoder.decoder_.cpu_only = true;
-#endif
+    // the preview decodes on the graphics card again on Linux too: it ran the card out of memory there (the watched
+    // picture lost its colour plane) while each decoder made its own CUDA context and the preview was full size. The
+    // decoders now share one context and the preview's pictures come out small (decode_own_frame sets the size)
     if (!own_decoder.open()) {
       fan::print("Failed to open the own preview decoder");
     }

@@ -389,6 +389,26 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   if (now < paused_until) {
     return;
   }
+  // an NVIDIA decoder gives the preview its pictures about as small as the corner shows them, scaled on the card
+  // (960 wide or less, the stream's shape). Its output and zero copy buffers are then a quarter of the size. A new size
+  // opens the decoder again, the frames after need a keyframe (asked for below as for any frame without a picture)
+  {
+    std::uint32_t w = rt->screen_encoder.config_.width;
+    std::uint32_t h = rt->screen_encoder.config_.height;
+    std::uint32_t f = 1;
+    while (w / f > 960) {
+      f *= 2;
+    }
+    std::string want = w && h && f > 1 ? std::to_string((w / f) & ~1u) + "x" + std::to_string((h / f) & ~1u) : std::string();
+    auto& own = rt->own_decoder;
+    if (own.decoder_.resize_to != want) {
+      own.decoder_.resize_to = want;
+      if (own.decoder_.using_hardware_) {
+        std::lock_guard<std::mutex> lock(own.mutex);
+        own.update_flags |= fan::graphics::codec_update_e::codec;
+      }
+    }
+  }
   auto decoded = ecps_expected_sync([&]() -> bool {
     auto frame = rt->own_decoder.decode(frame_data.data(), frame_data.size(), rt->own_frame);
     bool switched = std::exchange(rt->own_decoder.decoder_.codec_switched_, false);
