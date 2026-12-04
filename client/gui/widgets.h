@@ -426,14 +426,20 @@
       bool ctrl = engine.window.is_key_down(fan::key_left_control) || engine.window.is_key_down(fan::key_right_control);
       // in full screen there is nothing else for the wheel to do: it zooms without Ctrl
       bool zoom_mod = ctrl || fullscreen;
-      if (over && zoom_mod && io.MouseWheel != 0.f) {
+      // the wheel over your own preview makes it bigger or smaller (where it was last frame)
+      bool over_own_before = over && own_max.x > own_min.x && mouse.x >= own_min.x && mouse.y >= own_min.y &&
+        mouse.x <= own_max.x && mouse.y <= own_max.y;
+      if (over_own_before && io.MouseWheel != 0.f) {
+        This->own_preview_size = std::clamp(This->own_preview_size * std::pow(1.12f, io.MouseWheel), 0.08f, 0.6f);
+      }
+      else if (over && zoom_mod && io.MouseWheel != 0.f) {
         f32_t old_zoom = zoom;
         zoom = std::clamp(zoom * std::pow(1.15f, io.MouseWheel), 1.f, 10.f);
         fan::vec2 at = center + offset;
         at = mouse + (at - mouse) * (zoom / old_zoom);
         offset = at - center;
       }
-      if (over && !own_dragging && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
+      if (over && !own_dragging && !own_hovered && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
         offset += fan::vec2(io.MouseDelta);
       }
       if (over && zoom_mod && fan::window::is_mouse_clicked(2)) {
@@ -474,7 +480,7 @@
       fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
       if (This->own_in_corner() && rt->network_frame.get_image() != engine.default_texture &&
         rt->own_frame.get_image() != engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
-        fan::vec2 own_half = gui::fit_size(available_area * 0.25f, own_size);
+        fan::vec2 own_half = gui::fit_size(available_area * This->own_preview_size, own_size);
         fan::vec2 own_center;
         if (This->own_preview_at.x < 0.f || This->own_preview_at.y < 0.f) {
           // not named far: windows.h defines far as nothing, the corner then went off the top left
@@ -485,7 +491,8 @@
           own_center = This->own_preview_at * available_area;
         }
         bool over_own = over && std::abs(mouse.x - own_center.x) <= own_half.x && std::abs(mouse.y - own_center.y) <= own_half.y;
-        if (over_own && !zoom_mod && fan::window::is_mouse_clicked(0)) {
+        // Ctrl+drag still pans the zoomed stream; in full screen a plain drag moves the preview too
+        if (over_own && !ctrl && fan::window::is_mouse_clicked(0)) {
           own_dragging = true;
           own_grab = own_center - mouse;
         }
