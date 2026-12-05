@@ -2531,7 +2531,50 @@ void render_thread_t::ecps_gui_t::render_side_panel_content(int side, int group)
     else if (shown == side_channels) {
       window_handler.render_channels_content();
     }
-    else if (gui::begin_tab_bar("SettingsTabs")) {
+    else {
+      render_settings_search();
+    }
+  }
+
+void render_thread_t::ecps_gui_t::render_settings_search() {
+    // a search over all the settings tabs: while it has text, every tab's matching rows show together under the tab's
+    // name instead of the tab bar
+    gui::push_item_width(-1);
+    fan::vec2 box_at = gui::get_cursor_screen_pos();
+    gui::input_text("##settings_search", &settings_search);
+    gui::pop_item_width();
+    if (settings_search.empty() && !gui::is_item_active()) {
+      fan::vec2 padding = gui::get_style().FramePadding;
+      gui::get_window_draw_list()->AddText(box_at + padding,
+        gui::get_color_u32(gui::col_text_disabled), "Search settings");
+    }
+    std::string search = settings_search;
+    while (!search.empty() && std::isspace((unsigned char)search.back())) {
+      search.pop_back();
+    }
+    while (!search.empty() && std::isspace((unsigned char)search.front())) {
+      search.erase(search.begin());
+    }
+    if (!search.empty()) {
+      gui::settings_filter = search;
+      gui::begin_child("##settings_search_results", fan::vec2(0, 0));
+      auto tab = [&](const char* name, auto&& render) {
+        gui::push_id(name);
+        gui::dummy(fan::vec2(0, 4.f));
+        gui::text_disabled(name);
+        render();
+        gui::pop_id();
+      };
+      tab("Stream", [&] { window_handler.render_stream_settings_content_compact(); });
+      tab("Camera", [&] { render_camera_tab(); });
+      tab("Audio", [&] { render_audio_tab(); });
+      tab("Chat", [&] { render_chat_settings_tab(); });
+      tab("Theme", [&] { render_theme_tab(); });
+      gui::end_child();
+      gui::settings_filter.clear();
+      return;
+    }
+    if (gui::begin_tab_bar("SettingsTabs")) {
       if (gui::begin_tab_item("Stream", nullptr, 0)) {
         window_handler.render_stream_settings_content_compact();
         gui::end_tab_item();

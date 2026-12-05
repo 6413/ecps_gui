@@ -1127,6 +1127,7 @@
 
   // a panel: its tabs and the one shown
   void render_side_panel_content(int side = -1, int group = 0);
+  void render_settings_search();
 
   // a side with panels above and below: both halves and the line between them, which drags the split
   void render_side_split(int side, fan::vec2 at, fan::vec2 size);

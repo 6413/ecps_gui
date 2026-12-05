@@ -222,6 +222,7 @@ struct top_bar_t {
 
   // always: full screen, where the bar is never drawn otherwise
   void render_autohide_bar(fan::vec2 area_pos, fan::vec2 area_size, bool always = false) {
+    gui.autohide_bar_bottom = 0.f;
     if (!gui.ui_autohide && !always) {
       return;
     }
@@ -243,6 +244,7 @@ struct top_bar_t {
       gui.autohide_alpha = 0.f;
       return; // no window at all, so nothing blocks the stream under it
     }
+    gui.autohide_bar_bottom = area_pos.y + (bar_height + 2.f) * gui.autohide_alpha;
 
     gui::set_next_window_pos(area_pos);
     gui::set_next_window_size(fan::vec2(area_size.x, bar_height + 2.f));

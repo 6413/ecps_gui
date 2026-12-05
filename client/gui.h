@@ -547,6 +547,8 @@ struct ecps_gui_t {
   fan::vec2 own_preview_at = fan::vec2(-1.f, -1.f);
   // how big the own preview is, as a part of the stream area (the wheel over it changes it)
   f32_t own_preview_size = 0.25f;
+  // the search box over the settings tabs
+  std::string settings_search;
   ecps_backend_t::Protocol_ChannelID_t selected_channel_id{ (uint16_t)-1 };
   ecps_backend_t::Protocol_ChannelID_t input_control_channel{ (uint16_t)-1 };
   bool send_midi = false;

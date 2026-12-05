@@ -407,6 +407,9 @@
     bool own_dragging = false;
     fan::vec2 own_grab = 0;
     bool own_hovered = false;
+    // the wheel resized the preview this frame: it is placed so the point under the mouse stays there
+    bool own_resize_pending = false;
+    fan::vec2 own_resize_rel = 0, own_resize_at = 0;
     // its place in the stream area (min == max: not shown), the black bars leave it out
     fan::vec2 own_min = 0, own_max = 0;
 
@@ -431,6 +434,14 @@
         mouse.x <= own_max.x && mouse.y <= own_max.y;
       if (over_own_before && io.MouseWheel != 0.f) {
         This->own_preview_size = std::clamp(This->own_preview_size * std::pow(1.12f, io.MouseWheel), 0.08f, 0.6f);
+        // it grows and shrinks around the mouse, so the mouse stays on it. Around its centre (or its corner), a smaller
+        // one slid out from under the mouse and the next turn of the wheel zoomed the stream instead
+        fan::vec2 own_mid = (own_min + own_max) * 0.5f;
+        fan::vec2 own_half_before = (own_max - own_min) * 0.5f;
+        own_resize_rel = fan::vec2((mouse.x - own_mid.x) / std::max(1.f, own_half_before.x),
+          (mouse.y - own_mid.y) / std::max(1.f, own_half_before.y));
+        own_resize_at = mouse;
+        own_resize_pending = true;
       }
       else if (over && zoom_mod && io.MouseWheel != 0.f) {
         f32_t old_zoom = zoom;
@@ -504,13 +515,31 @@
             own_center = mouse + own_grab;
           }
         }
+        bool resized = std::exchange(own_resize_pending, false);
+        if (resized) {
+          own_center = own_resize_at - own_resize_rel * own_half;
+        }
         own_center = fan::vec2(
           std::clamp(own_center.x, own_half.x, std::max(own_half.x, available_area.x - own_half.x)),
           std::clamp(own_center.y, own_half.y, std::max(own_half.y, available_area.y - own_half.y)));
-        if (own_dragging && available_area.x > 0.f && available_area.y > 0.f) {
+        if ((own_dragging || resized) && available_area.x > 0.f && available_area.y > 0.f) {
           This->own_preview_at = own_center / available_area;
         }
         own_hovered = over_own || own_dragging;
+        if (over_own && fan::window::is_mouse_clicked(1)) {
+          gui::open_popup("##own_preview_menu");
+        }
+        if (gui::begin_popup("##own_preview_menu")) {
+          if (gui::menu_item("Hide own preview")) {
+            This->own_preview_corner = false;
+          }
+          if (gui::menu_item("Reset place and size")) {
+            This->own_preview_at = fan::vec2(-1.f);
+            This->own_preview_size = 0.25f;
+          }
+          gui::text_disabled("Turn it back on in Stream settings");
+          gui::end_popup();
+        }
         rt->own_frame.set_position(fan::vec2(std::round(own_center.x), std::round(own_center.y)));
         rt->own_frame.set_size(own_half);
         own_min = own_center - own_half;

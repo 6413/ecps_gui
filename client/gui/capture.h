@@ -480,7 +480,7 @@
           }
           else {
             capture.target_window = 0;
-            capture.target_monitor = monitor->primary ? 0 : monitor->handle;
+            capture.target_monitor = monitor->handle;
           }
           remember_source(r.window, r.title);
           recent_changed = true;
@@ -572,8 +572,8 @@
         bool selected = current == 0 && (current_monitor ? monitor.handle == current_monitor : monitor.primary);
         if (card(monitor.handle | monitor_key_bit, monitor.title, selected)) {
           capture.target_window = 0;
-          // the main display as 0: it stays the main one even if Windows changes which that is
-          capture.target_monitor = monitor.primary ? 0 : monitor.handle;
+          // that monitor itself, also the main one: the capture keeps to it when Windows changes which is the main
+          capture.target_monitor = monitor.handle;
           remember_source(false, monitor.title);
           changed = true;
         }

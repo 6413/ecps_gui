@@ -239,12 +239,14 @@
           fullscreen_panel_hidden = true;
         }
         fullscreen_edge_was_active = edge_active;
-        gui::set_cursor_pos(fan::vec2(stream_area.x, 0));
+        // the top bar that comes down over the top: the panel moves under it so its tabs stay usable
+        f32_t under_bar = std::clamp(This->autohide_bar_bottom - gui::get_window_pos().y, 0.f, window_content_size.y * 0.5f);
+        gui::set_cursor_pos(fan::vec2(stream_area.x, under_bar));
         gui::push_style_var(gui::style_var_window_padding, fan::vec2(10.f, 10.f));
         gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 4.f));
         gui::push_style_var(gui::style_var_frame_padding, fan::vec2(6.f, 4.f));
         gui::begin_child("##fullscreen_settings_panel",
-          fan::vec2(This->stream_settings.settings_panel_width, window_content_size.y),
+          fan::vec2(This->stream_settings.settings_panel_width, window_content_size.y - under_bar),
           true);
         This->render_side_panel_content();
         gui::end_child();

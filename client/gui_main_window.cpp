@@ -46,6 +46,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
           gui.top_bar.render_about_popup();
         }
         else {
+        gui.autohide_bar_bottom = 0.f;
         gui.top_bar.render_top_bar();
 
         static bool first_open = true;
@@ -687,8 +688,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 if (gui::settings_switch("Preview own stream", &gui_ptr->show_own_stream, "Shows your own shared screen here")) {
                   gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
                 }
-                gui::settings_switch("Own preview in the corner", &gui_ptr->own_preview_corner,
-                  "While you share and watch someone, your own screen shows small in the corner of theirs");
                 gui_ptr->render_share_audio_checkbox();
                 gui_ptr->render_channel_password_controls(gui_ptr->selected_channel_id);
                 gui::dummy(fan::vec2(0, 8.f));
@@ -785,11 +784,35 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         "Off: it hides unless the mouse is near the bottom")) {
         gui_ptr->save_ui_config();
       }
+      if (gui::settings_switch("Own preview in the corner", &gui_ptr->own_preview_corner,
+        "While you share and watch someone, your own screen shows small in the corner of theirs. Right click it to hide it")) {
+        gui_ptr->save_ui_config();
+      }
       bool remote_control = gui_ptr->stream_settings.input_control != 0;
       if (gui::settings_switch("Remote control", &remote_control,
         "Viewers can use your mouse and keyboard")) {
-        gui_ptr->stream_settings.input_control = remote_control ? 1 : 0;
-        gui_ptr->send_input_control_flag();
+        if (remote_control) {
+          // turning it on hands the PC to others, so it waits for a yes
+          gui::open_popup("##remote_control_confirm");
+        }
+        else {
+          gui_ptr->stream_settings.input_control = 0;
+          gui_ptr->send_input_control_flag();
+        }
+      }
+      if (gui::begin_popup("##remote_control_confirm")) {
+        gui::text("Let other people control your PC?");
+        gui::text_wrapped_disabled("Viewers can move your mouse and type on your keyboard until you turn it off.");
+        if (gui::button("Allow##remote_control_yes")) {
+          gui_ptr->stream_settings.input_control = 1;
+          gui_ptr->send_input_control_flag();
+          gui::close_current_popup();
+        }
+        gui::same_line();
+        if (gui::button("Cancel##remote_control_no")) {
+          gui::close_current_popup();
+        }
+        gui::end_popup();
       }
       if (remote_control) {
         settings_warning("Viewers can use your mouse and keyboard");
@@ -1081,7 +1104,13 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       f32_t share = left && right ? 0.4f : 0.7f;
       f32_t right_width = std::clamp(gui_ptr->stream_settings.settings_panel_width, 250.f, std::max(250.f, area.x * share));
       f32_t left_width = std::clamp(gui_ptr->side_left_width, 250.f, std::max(250.f, area.x * share));
+      // the auto-hide bar comes down over the top: the side panels move under it, the stream stays (its overlays move)
+      f32_t under_bar = std::clamp(gui_ptr->autohide_bar_bottom - origin.y, 0.f, top_height * 0.5f);
       auto panel = [&](int side, fan::vec2 at, fan::vec2 size) {
+        if (side != 1) {
+          at.y += under_bar;
+          size.y -= under_bar;
+        }
         bool upper = !gui_ptr->panels_on(side, 0).empty();
         bool lower = side != 1 && !gui_ptr->panels_on(side, 1).empty();
         if (upper && lower) {

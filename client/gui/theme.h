@@ -420,6 +420,9 @@
 
   // a settings section header: an icon in a tinted square, its name, and a line out to the edge
   static void settings_section_icon(icon_e icon, const char* title) {
+    if (gui::settings_filtering()) {
+      return;
+    }
     gui::dummy(fan::vec2(0, settings_space(3.f)));
     f32_t box = gui::get_frame_height() * 0.9f;
     fan::vec2 at = gui::get_cursor_screen_pos();
@@ -440,6 +443,9 @@
 
   // a dim line of help under a control: smaller, indented, closer to its row than to the next
   static void settings_hint(const std::string& text) {
+    if (gui::settings_filtering()) {
+      return;
+    }
     // get_font_size is already the scaled size, get_font applies the scale again: undo it here or a text scale
     // above 1 makes every hint bigger than the row it belongs to
     gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
@@ -456,6 +462,9 @@
 
   // an amber line for a choice with a catch, quieter than an error
   static void settings_warning(const std::string& text) {
+    if (gui::settings_filtering()) {
+      return;
+    }
     gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + 10.f);
     // the colour goes to text() itself: text(std::string) takes fan's overload that sets white, over a pushed colour
@@ -468,6 +477,10 @@
 
   // a part of the panel that folds away: an arrow and its name on a darker strip
   static bool settings_fold(const char* title, bool* open) {
+    // searching: what is folded away is searched too, without its strip
+    if (gui::settings_filtering()) {
+      return true;
+    }
     gui::dummy(fan::vec2(0, 2.f));
     f32_t height = gui::get_frame_height();
     f32_t width = gui::get_content_region_avail().x;

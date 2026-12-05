@@ -109,6 +109,9 @@
   bool autohide_bar_active = false;
 
   bool ui_autohide = false;
+  // the screen y the auto-hide bar reaches down to while it shows (as much as it has come in), 0 while hidden. The side
+  // panels start under it so it does not cover their tabs
+  f32_t autohide_bar_bottom = 0.f;
   f32_t autohide_alpha = 0.f;
   std::chrono::steady_clock::time_point autohide_visible_until;
 
