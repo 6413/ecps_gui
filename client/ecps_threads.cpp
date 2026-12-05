@@ -3,38 +3,6 @@
 #include "app_state.h"
 #include "ecps_threads.h"
 
-// This process's class in the GPU scheduler. The capture raises it to HIGH when it starts (fan's
-// wgc::raise_gpu_priority), so a game in front can't starve the capture and the encoder. It covers every GPU job of the
-// process, this window's draws too: in front, drawn at the monitor's rate with HIGH, they went ahead of every other
-// program on the card and the desktop froze. So HIGH only while sharing or watching with ECPS in the background (then the window
-// draws 20-30 times a second), NORMAL otherwise. Set again every second: the capture sets HIGH whenever it restarts
-static void pace_gpu_priority(bool sharing, bool background) {
-#if defined(_WIN32)
-  static int applied = -1;
-  static auto last_set = std::chrono::steady_clock::time_point{};
-  int wanted = sharing && background ? 4 /* D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH */ : 2 /* NORMAL */;
-  auto now = std::chrono::steady_clock::now();
-  // not sharing and already NORMAL: nothing raises it, no need to keep setting it
-  if (wanted == applied && (now - last_set < std::chrono::seconds(1) || !sharing)) {
-    return;
-  }
-  last_set = now;
-  using set_class_t = LONG(APIENTRY*)(HANDLE, int);
-  static auto set_class = [] {
-    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
-    return gdi ? (set_class_t)GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass") : nullptr;
-  }();
-  if (set_class && set_class(GetCurrentProcess(), wanted) == 0) {
-    if (wanted != applied) {
-      fan::print(std::string("GPU priority: ") + (wanted == 4 ? "high (sharing or watching, in the background)" : "normal"));
-    }
-    applied = wanted;
-  }
-#else
-  (void)sharing;
-  (void)background;
-#endif
-}
 
 void run_render_thread(std::promise<void>& render_thread_promise) {
   render_thread_t render_thread_instance;
@@ -280,12 +248,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       if (int target = render_thread_instance.engine.target_fps; target > 0) {
         std::this_thread::sleep_until(last_draw + at_fps(target));
       }
-      // In front it follows the settings (Target Framerate, vsync), also while sharing: the GPU priority is normal
-      // then (pace_gpu_priority), so drawing at the monitor's rate takes no more than any other program's fair share
+      // In front it follows the settings (Target Framerate, vsync). The window's draws keep the normal GPU priority,
+      // only the capture's device is raised (wgc::raise_gpu_priority), so they never go ahead of a game's frames
       bool background = !render_thread_instance.engine.window.is_focused();
-      // watching too: with a game in front the decode and the upload waited for the game, the decode queue filled and
-      // the picture froze until a keyframe came
-      pace_gpu_priority(ecps_backend.is_streaming_to_any_channel() || ecps_backend.is_viewing_any_channel(), background);
       if (background) {
         // a video background plays at its own rate also behind other windows (not while minimized)
         f64_t least_fps = 20.0;

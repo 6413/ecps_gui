@@ -121,7 +121,8 @@ struct ecps_gui_t {
         saved_stream.fps = stream.value("fps", 0);
         saved_stream.bitrate_mode = stream.value("bitrate_mode", 0);
         saved_stream.bitrate_mbps = stream.value("bitrate_mbps", 10.f);
-        saved_stream.scaling_quality = stream.value("scaling_quality", -1);
+        // a new name: the old one held Fast (1) for everyone who never picked one, Lanczos is the default now
+        saved_stream.scaling_quality = stream.value("scaling", -1);
         saved_stream.preset = stream_preset_from_config(stream);
         saved_stream.valid = true;
       }

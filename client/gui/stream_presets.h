@@ -18,12 +18,12 @@
   // 0 is not a preset: it keeps whatever the rows below say. The rest set all of them together. Saved by name, so
   // the order can change
   inline static constexpr stream_preset_t stream_presets[] = {
-    {"Custom", "Use the settings below as they are", 0, 0, 0, 0, 0.f, 0, false, false, 1},
-    {"Low bandwidth", "720p, 30 fps, 2.5 Mbit/s, H.264", 1280, 720, 30, 1, 2.5f, 0, false, false, 1},
-    {"Performance", "720p, 60 fps, 6 Mbit/s, H.264", 1280, 720, 60, 1, 6.f, 0, false, false, 1},
-    {"Balanced", "1080p, 60 fps, automatic bitrate, H.264", 1920, 1080, 60, 0, 10.f, 0, false, false, 1},
-    {"High quality", "1080p, 60 fps, 15 Mbit/s, HEVC", 1920, 1080, 60, 1, 15.f, 1, false, false, 3},
-    {"AV1", "1080p, 60 fps, 12 Mbit/s, AV1", 1920, 1080, 60, 1, 12.f, 2, false, false, 3},
+    {"Custom", "Use the settings below as they are", 0, 0, 0, 0, 0.f, 0, false, false, 4},
+    {"Low bandwidth", "720p, 30 fps, 2.5 Mbit/s, H.264", 1280, 720, 30, 1, 2.5f, 0, false, false, 4},
+    {"Performance", "720p, 60 fps, 6 Mbit/s, H.264", 1280, 720, 60, 1, 6.f, 0, false, false, 4},
+    {"Balanced", "1080p, 60 fps, automatic bitrate, H.264", 1920, 1080, 60, 0, 10.f, 0, false, false, 4},
+    {"High quality", "1080p, 60 fps, 15 Mbit/s, HEVC", 1920, 1080, 60, 1, 15.f, 1, false, false, 4},
+    {"AV1", "1080p, 60 fps, 12 Mbit/s, AV1", 1920, 1080, 60, 1, 12.f, 2, false, false, 4},
     {"Sharp text", "1080p, 60 fps, 20 Mbit/s, HEVC 4:4:4", 1920, 1080, 60, 1, 20.f, 1, true, false, 4},
     {"Lossless", "1080p, 60 fps, HEVC 4:4:4 at QP 0, very high bitrate", 1920, 1080, 60, 1, 15.f, 1, true, true, 4},
   };

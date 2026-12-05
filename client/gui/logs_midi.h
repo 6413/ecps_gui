@@ -99,6 +99,7 @@
     gui::checkbox("stderr", &logs_show_err);
     gui::same_line();
     gui::checkbox("Follow", &logs_follow);
+    gui::same_line();
     if (gui::button("Copy all")) {
       engine.window.set_clipboard(remote_logs.all_text(logs_show_out, logs_show_err));
     }
@@ -108,9 +109,11 @@
     }
     gui::text_wrapped_disabled("Click a line to copy it");
 
-    // the whole history stays in memory, only the rows on screen are drawn
+    // the whole history stays in memory, only the rows on screen are drawn. It takes the rest of the panel, but at
+    // least about 16 lines: in a small panel it was two lines high, the panel scrolls down to it instead
     std::uint64_t revision = remote_logs.current_revision();
-    if (gui::begin_child("##remote_log", fan::vec2(0, 0), true, gui::window_flags_horizontal_scrollbar)) {
+    f32_t log_height = std::max(gui::get_content_region_avail().y, gui::get_text_line_height_with_spacing() * 16.f);
+    if (gui::begin_child("##remote_log", fan::vec2(0, log_height), true, gui::window_flags_horizontal_scrollbar)) {
       if (gui::is_window_hovered() && gui::get_io().MouseWheel > 0.f) {
         logs_follow = false; // scrolling up means reading, don't pull it back down
       }

@@ -932,7 +932,7 @@
   // open, and the tab shown where it is
   bool panel_shown(int panel) {
     return side_open[panel] && (side_shown(side_of[panel], (int)lower_of(panel)) == panel ||
-      (panel != side_channels && is_fullscreen_stream && side_shown(-1) == panel));
+      (panel != side_channels && is_fullscreen_stream && !fullscreen_panel_hidden && side_shown(-1) == panel));
   }
   bool any_side_panel_open() const {
     return side_open[side_settings] || side_open[side_chat] || side_open[side_channels];
@@ -1029,6 +1029,8 @@
     front_of(panel) = panel;
     if (panel != side_channels) {
       side_front[3] = panel;
+      // full screen shows it too, also when its panel was tucked away there
+      fullscreen_panel_hidden = false;
     }
     if (panel == side_chat) {
       chat_focus_input = true;

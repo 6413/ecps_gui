@@ -72,7 +72,7 @@
   }drop_down_server;
 
   struct stream_settings_t {
-    int selected_scaling_quality = 1;
+    int selected_scaling_quality = 4; // Lanczos
     int selected_resolution = 0;
     int framerate = 30;
     int selected_encoder = 0;

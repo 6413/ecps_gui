@@ -746,7 +746,7 @@ void render_thread_t::ecps_gui_t::save_stream_settings_now() {
     stream["fps"] = current.fps;
     stream["bitrate_mode"] = current.bitrate_mode;
     stream["bitrate_mbps"] = current.bitrate_mbps;
-    stream["scaling_quality"] = current.scaling_quality;
+    stream["scaling"] = current.scaling_quality;
     stream["preset"] = current.preset;
     // by name: the list's order can change between versions
     stream["preset_name"] = stream_presets[std::clamp(current.preset, 0, stream_preset_count - 1)].name;
