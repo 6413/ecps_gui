@@ -430,13 +430,16 @@ struct ecps_gui_t {
     }
     if (is_mini_player && !gui::get_io().WantTextInput && engine.window.is_key_clicked(fan::key_escape)) {
       set_mini_player(false);
+      engine.use_settings_key();
     }
     if (!gui::get_io().WantTextInput && engine.is_active(action_shortcuts)) {
       show_shortcuts = !show_shortcuts;
     }
     // Esc leaves full screen, unless it is closing something being typed in
+    // the same Esc does not also open the settings menu once the window is back
     if (is_fullscreen_stream && !gui::get_io().WantTextInput && engine.window.is_key_clicked(fan::key_escape)) {
       set_fullscreen_stream(false);
+      engine.use_settings_key();
     }
   }
 

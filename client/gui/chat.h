@@ -837,8 +837,6 @@
 
   // Escape also opens the engine's settings menu. When it closed the picture it is put back as it was, for this and
   // the next frame (the engine's toggle can come before or after this)
-  int chat_viewer_keep_settings_frames = 0;
-  bool chat_viewer_keep_settings_state = false;
 
   void render_chat_viewer();
 

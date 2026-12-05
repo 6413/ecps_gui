@@ -1383,6 +1383,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       // Escape in the input leaves it, the words typed so far go
       if (icon_button("##chat_edit_cancel", icon_e::close, "Stop editing (Esc)", gui::get_frame_height()) ||
         (chat_input_active && owner->engine.window.is_key_clicked(fan::key_escape))) {
+        owner->engine.use_settings_key();
         chat_edit_id = 0;
         chat_input.clear();
         editing = false;
@@ -1401,6 +1402,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       // Escape in the input drops the reply too
       if (icon_button("##chat_reply_cancel", icon_e::close, "Stop replying (Esc)", gui::get_frame_height()) ||
         (chat_input_active && owner->engine.window.is_key_clicked(fan::key_escape))) {
+        owner->engine.use_settings_key();
         chat_reply_id = 0;
         replying = false;
       }
@@ -1706,10 +1708,6 @@ void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backen
     }
   }
 void render_thread_t::ecps_gui_t::render_chat_viewer() {
-    if (chat_viewer_keep_settings_frames > 0) {
-      --chat_viewer_keep_settings_frames;
-      owner->engine.get_render_settings_menu() = chat_viewer_keep_settings_state;
-    }
     if (chat_viewer_path.empty()) {
       return;
     }
@@ -1717,8 +1715,7 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
     bool escape = owner->engine.window.is_key_clicked(fan::key_escape);
     if (found == chat_pictures.end() || !found->second.ready || escape) {
       if (escape) {
-        chat_viewer_keep_settings_state = owner->engine.get_render_settings_menu();
-        chat_viewer_keep_settings_frames = 2;
+        owner->engine.use_settings_key();
       }
       chat_viewer_path.clear();
       return;
