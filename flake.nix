@@ -9,7 +9,7 @@
 
     # fan engine and the header-only repos its install.sh would clone
     fan = { url = "github:6413/fan/242e92cfcc11d37e81414f5338c4fa4994083a1c"; flake = false; };
-    WITCH = { url = "github:7244/WITCH/12fe0f51d52f6196a8db51bb9b6766b239815c49"; flake = false; };
+    WITCH = { url = "github:7244/WITCH/14f425e22eb47b053a06dcd59992e0a99bfc5c73"; flake = false; };
     BCOL = { url = "github:7244/BCOL/48de3320c1de4e34f908b5546330e73e33953fbf"; flake = false; };
     BLL = { url = "github:7244/BLL/06ae42a7d8ec242a0fe5dd28d07bde3c4e52dd3a"; flake = false; };
     BVEC = { url = "github:7244/BVEC/79138022d089d7fb7ea16d9fb510c3b057a68f99"; flake = false; };
