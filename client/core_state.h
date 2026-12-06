@@ -159,6 +159,8 @@ inline void close_capture(auto& encoder) {
 }
 
 void stop_worker_threads();
+// stops waiting for a pick in the Linux share dialog (ecps_encode.cpp)
+void cancel_capture_open();
 
 #include "backend.h"
 

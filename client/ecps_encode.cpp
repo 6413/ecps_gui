@@ -3,6 +3,12 @@
 #include "app_state.h"
 #include "ecps_threads.h"
 
+void cancel_capture_open() {
+  if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
+    rt->screen_encoder.cancel_capture_open();
+  }
+}
+
 void run_encode_thread() {
   worker_thread_scope_t worker_scope;
   auto* rt = render_thread_ptr.load(std::memory_order_acquire);
@@ -85,6 +91,8 @@ void run_encode_thread() {
       #if !defined(_WIN32)
         if (rt->screen_encoder.take_capture_open_failed()) {
           rt->ecps_gui.capture_armed = false;
+          // nothing to send: stop the share, or viewers wait on "Loading the stream" for a picture that never comes
+          rt->ecps_gui.stream_capture_failed.store(true);
         }
       #endif
         ++stats.read_failed;

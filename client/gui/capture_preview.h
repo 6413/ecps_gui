@@ -10,6 +10,7 @@
   std::atomic<bool> capture_preview_wanted {false};
   // set by the encode thread when the shared window closed; the gui stops the share on the next frame
   std::atomic<bool> stream_source_lost {false};
+  std::atomic<bool> stream_capture_failed {false}; // the screen could not be opened (Linux: the share dialog failed or was cancelled)
   std::atomic<int> capture_preview_width {960};     // the width the preview is drawn at, the copy is made about that wide
 
   std::mutex capture_preview_mutex;

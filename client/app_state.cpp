@@ -145,6 +145,8 @@ stage_scope_t::~stage_scope_t() {
 
  void stop_worker_threads() {
   app_stopping.store(true);
+  // the encode thread may be waiting for a pick in the Linux share dialog
+  cancel_capture_open();
   // a worker stuck in a driver call must not keep the program from closing
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (worker_threads_active.load() > 0 && std::chrono::steady_clock::now() < deadline) {

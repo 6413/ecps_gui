@@ -99,7 +99,6 @@
     gui::checkbox("stderr", &logs_show_err);
     gui::same_line();
     gui::checkbox("Follow", &logs_follow);
-    gui::same_line();
     if (gui::button("Copy all")) {
       engine.window.set_clipboard(remote_logs.all_text(logs_show_out, logs_show_err));
     }

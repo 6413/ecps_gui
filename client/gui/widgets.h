@@ -27,11 +27,16 @@
     static void set_sharing(bool on) {
       if (!on) {
         // a stop is final: nothing from before an update starts the share again
-        if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
+        auto* rt = render_thread_ptr.load(std::memory_order_acquire);
+        if (rt) {
           rt->ecps_gui.resume_share.active = false;
         }
         if (ecps_backend.is_streaming_to_any_channel()) {
           fan::print("share: stopped");
+          // a share dialog still waiting for a pick (Linux) goes away with the share
+          if (rt) {
+            rt->screen_encoder.cancel_capture_open();
+          }
         }
         for (const auto& channel : ecps_backend.channel_info) {
           if (channel.is_streaming) {

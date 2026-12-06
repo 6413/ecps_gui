@@ -979,6 +979,10 @@ void render_thread_t::ecps_gui_t::update_stream_state() {
       fan::print("share: the shared window closed, stopped sharing");
       stream_button_renderer_t::set_sharing(false);
     }
+    if (stream_capture_failed.exchange(false) && ecps_backend.is_streaming_to_any_channel()) {
+      fan::print("share: the screen could not be opened (the share dialog failed or was cancelled), stopped sharing");
+      stream_button_renderer_t::set_sharing(false);
+    }
     auto now = std::chrono::steady_clock::now();
     bool refresh = now - stream_state_sent_at > std::chrono::seconds(10);
     for (const auto& channel : ecps_backend.channel_info) {
