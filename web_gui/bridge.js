@@ -32,6 +32,13 @@ let voiceVolume = Number(localStorage.getItem('ecps.voiceVolume') ?? 1)
 let voiceMembers = []
 let voiceMutedMembers = []
 let voiceError = ''
+// the screen or camera being shared, kept through a dropped connection
+let sharedStream = null
+// what was going on when the connection dropped: the share and the voice chat go on once the gui is back in a
+// channel, as the app does after a server update. A while later the capture is let go
+let resume = null
+let resumeTimer = null
+const RESUME_MS = 120000
 const pictures = new Map()
 const pictureLines = []
 const pendingPictures = []
@@ -185,6 +192,18 @@ pictureInput.onchange = () => {
 }
 pictureInput.style.display = 'none'
 document.body.appendChild(pictureInput)
+
+// any kind of file for everyone here: the same chat line and offers as a picture (it shows in the chat only when it
+// is one)
+const everyoneInput = document.createElement('input')
+everyoneInput.type = 'file'
+everyoneInput.multiple = true
+everyoneInput.onchange = () => {
+  sendPictures(everyoneInput.files)
+  everyoneInput.value = ''
+}
+everyoneInput.style.display = 'none'
+document.body.appendChild(everyoneInput)
 globalThis.ecpsPictures = pictures
 
 async function pictureBlobPng(blob) {
@@ -347,6 +366,9 @@ async function startSharing() {
     return
   }
   sharing = true
+  sharedStream = stream
+  // the gui shows it small in the corner of the stream watched (ecps_own_update)
+  globalThis.ecpsOwnStream = stream
   sendText({ t: 'shareHere' })
   const track = stream.getAudioTracks()[0]
   if (encodesItself && track && audioShareSupported()) {
@@ -357,17 +379,53 @@ async function startSharing() {
   }
 }
 
-function stopSharing() {
-  sharer?.stop()
+// keepStream: the connection dropped, the capture stays for the share to go on after the reconnect
+function stopSharing(keepStream = false) {
+  sharer?.stop(keepStream)
   sharer = null
+  globalThis.ecpsOwnStream = null
   audioSharer?.stop()
   audioSharer = null
-  pendingStream?.getTracks().forEach(t => t.stop())
-  pendingStream = null
+  if (!keepStream) {
+    pendingStream?.getTracks().forEach(t => t.stop())
+    pendingStream = null
+    sharedStream = null
+  }
   if (sharing) {
     sendText({ t: 'stopShare' })
   }
   sharing = false
+}
+
+function dropResume() {
+  clearTimeout(resumeTimer)
+  resumeTimer = null
+  if (resume?.stream && resume.stream != pendingStream && resume.stream != sharedStream) {
+    resume.stream.getTracks().forEach(t => t.stop())
+  }
+  resume = null
+}
+
+// back in a channel after a dropped connection: the share and the voice chat as they were
+function resumeAfterReconnect(created) {
+  const r = resume
+  if (!r) {
+    return
+  }
+  clearTimeout(resumeTimer)
+  resumeTimer = null
+  resume = null
+  if (r.stream && r.stream.getVideoTracks().some(t => t.readyState == 'live')) {
+    pendingStream = r.stream
+    sharingCamera = r.camera
+    // a new channel of its own starts sharing on 'created' anyway
+    if (!created) {
+      startSharing()
+    }
+  }
+  if (r.voice && canVoice()) {
+    joinVoice(r.voice.muted)
+  }
 }
 
 function stopAudio() {
@@ -525,6 +583,7 @@ globalThis.ecpsBridge = {
         break
       case 'created':
         joinedChannel = message.channel
+        resumeAfterReconnect(true)
         startSharing()
         break
       case 'joined':
@@ -537,6 +596,7 @@ globalThis.ecpsBridge = {
         voiceMutedMembers = []
         pictureLines.length = 0
         pendingPictures.length = 0
+        resumeAfterReconnect(false)
         break
       case 'chatReady': chatReady = true; break
       case 'users':
@@ -569,7 +629,14 @@ globalThis.ecpsBridge = {
   },
   onClose() {
     files.reset()
-    stopSharing()
+    // a share or a voice chat that was on goes on after the reconnect (a deliberate leave stopped them already)
+    const keep = sharing && sharedStream?.getVideoTracks().some(t => t.readyState == 'live')
+    dropResume()
+    if (keep || voiceJoined) {
+      resume = { stream: keep ? sharedStream : null, camera: sharingCamera, voice: voiceJoined ? { muted: voiceMuted } : null }
+      resumeTimer = setTimeout(dropResume, RESUME_MS)
+    }
+    stopSharing(keep)
     stopAudio()
     stopVoice(false)
     joinedChannel = 0
@@ -622,9 +689,12 @@ globalThis.ecpsBridge = {
         voiceMixer?.setVolume(a.session, a.volume)
         break
       }
-      case 'leave': files.reset(); stopSharing(); stopAudio(); stopVoice(true); joinedChannel = 0; chatReady = false; pictures.clear(); pictureLines.length = 0; pendingPictures.length = 0; break
+      case 'leave': files.reset(); dropResume(); stopSharing(); stopAudio(); stopVoice(true); joinedChannel = 0; chatReady = false; pictures.clear(); pictureLines.length = 0; pendingPictures.length = 0; break
       case 'sendFile': filePeer = a; fileInput.value = ''; fileInput.click(); break
       case 'sendPicture': pictureInput.value = ''; pictureInput.click(); break
+      // the chat's /send and /file: any files, to everyone in the channel, as the app's command does
+      case 'sendToEveryone': everyoneInput.value = ''; everyoneInput.click(); break
+      case 'language': return navigator.language || 'en'
       case 'copyPicture': copyPicture(a); break
       case 'savePicture': savePicture(a); break
       case 'openPicture': openPicture(a); break

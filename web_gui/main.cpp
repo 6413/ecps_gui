@@ -19,6 +19,10 @@ extern "C" {
   void ecps_video_reset();
   int ecps_video_update(int device, int* size);
   int ecps_video_frames();
+  int ecps_pip_supported();
+  void ecps_pip_toggle();
+  int ecps_pip_open();
+  int ecps_own_update(int device, int* size);
   int ecps_picture_update(int device, const char* name, int* size);
   void ecps_picture_release(const char* name, int* size);
   void ecps_sound_play(int kind, const float* pcm, int frames);
@@ -262,6 +266,17 @@ struct ecps_web_t {
     chat.clear();
     chat_ready = false;
     chat_input.clear();
+    chat_command_note.clear();
+    // message ids are the channel's own: a new channel's 5 isn't this one's
+    translations.clear();
+    translations_hidden.clear();
+    translation_asked.clear();
+    chat_selection.reset();
+    // the session is gone: nothing is held on the host any more
+    host_flags.clear();
+    control_captured = false;
+    control_keys.clear();
+    control_buttons.clear();
     chat_editing.reset();
     chat_reply.reset();
     draw_ready = false;
@@ -281,6 +296,7 @@ struct ecps_web_t {
       lock_message.clear();
       return;
     }
+    join_password = password;
     if (current) {
       pending_join = {id, password};
       fresh_session();
@@ -313,6 +329,12 @@ struct ecps_web_t {
   void watch_stop() {
     if (watched) {
       js("watch", false);
+    }
+    if (control_captured || !control_keys.empty() || !control_buttons.empty()) {
+      release_host();
+    }
+    if (ecps_pip_open()) {
+      ecps_pip_toggle();
     }
     watched.reset();
     pen_line.reset();
@@ -360,6 +382,16 @@ struct ecps_web_t {
   }
   void on_close() {
     bool was_online = status == status_e::online;
+    // the connection dropped (a server update, the network): back into the channel after the reconnect, as the
+    // app does. Your own channel went with the session, a new one is opened for the share to go on in
+    if (was_online && !suppress_disconnect && current && !pending_join && !pending_create) {
+      if (is_host()) {
+        rejoin_create = sharing;
+      }
+      else {
+        rejoin = std::pair{*current, join_password};
+      }
+    }
     watch_stop();
     current.reset();
     reset_extras();
@@ -392,6 +424,14 @@ struct ecps_web_t {
         send({{"t", "join"}, {"channel", (int)pending_join->first}, {"password", pending_join->second}});
         pending_join.reset();
       }
+      else if (rejoin_create) {
+        send({{"t", "share"}});
+      }
+      else if (rejoin) {
+        send({{"t", "join"}, {"channel", (int)rejoin->first}, {"password", rejoin->second}});
+      }
+      rejoin_create = false;
+      rejoin.reset();
     }
     else if (t == "denied") {
       status = status_e::denied;
@@ -491,6 +531,12 @@ struct ecps_web_t {
     }
     else if (t == "chat") {
       on_chat(m);
+    }
+    else if (t == "translation") {
+      on_translation(m);
+    }
+    else if (t == "hostFlag") {
+      host_flags[(std::uint16_t)m["channel"].get<int>()] = (std::uint8_t)m["flag"].get<int>();
     }
     else if (t == "drawReady") {
       draw_ready = true;
@@ -631,18 +677,41 @@ struct ecps_web_t {
     auto byte = [](f32_t v) { return (std::uint32_t)std::lround(std::clamp(v, 0.f, 1.f) * 255.f); };
     return (byte(c.a) << 24) | (byte(c.b) << 16) | (byte(c.g) << 8) | byte(c.r);
   }
-  // A message's text with links and mentions lit up. Words are placed by hand so a clickable link can wrap like
-  // the text around it. Lines and spaces are kept; a token longer than the panel runs over its edge.
-  void render_rich_text(const std::string& text) {
+  // the words picked in a message (offsets into its text): a double click picks a word, a triple click the line, a
+  // drag the words between. Ctrl+C or the menu's Copy copies them
+  struct chat_selection_t {
+    std::uint32_t message = 0;
+    std::size_t from = 0, to = 0;
+    // where a drag started, the word under the press
+    std::size_t anchor_from = 0, anchor_to = 0;
+    bool dragging = false;
+  };
+  std::optional<chat_selection_t> chat_selection;
+  // a press in the chat that landed on no word: the selection goes
+  bool chat_word_hit = false;
+  std::string chat_selected_text;
+
+  // text drawn slanted: the glyphs' top edge moved right, as a font's italic face is
+  static void slant_since(ImDrawList* list, int first_vertex, f32_t base_y, f32_t amount) {
+    for (int i = first_vertex; i < list->VtxBuffer.Size; ++i) {
+      list->VtxBuffer[i].pos.x += (base_y - list->VtxBuffer[i].pos.y) * amount;
+    }
+  }
+  // A message's text with links and mentions lit up, **bold** and *italic*. Words are placed by hand so a clickable
+  // link can wrap like the text around it. Lines and spaces are kept; a token longer than the panel runs over its edge.
+  void render_rich_text(const std::string& text, std::uint32_t message = 0) {
     fan::vec2 start = gui::get_cursor_screen_pos();
     f32_t width = std::max(gui::get_content_region_avail().x, 1.f);
     f32_t line_height = gui::get_text_line_height_with_spacing();
     f32_t space = gui::calc_text_size(" ").x;
     fan::vec2 at = start;
     auto* list = gui::get_window_draw_list();
+    auto& io = gui::get_io();
     std::uint32_t text_color = gui::get_color_u32(gui::col_text);
     std::uint32_t link_color = pack_color(accent_color);
     std::uint32_t mention_color = pack_color(fan::color(0.45f, 0.75f, 1.f, 1.f));
+    std::uint32_t selected_color = gui::get_color_u32(gui::col_text_selected_bg);
+    bool bold = false, italic = false;
     std::size_t line_start = 0;
     while (true) {
       std::size_t line_end = text.find('\n', line_start);
@@ -652,16 +721,35 @@ struct ecps_web_t {
       while (word_start <= line.size()) {
         std::size_t word_end = line.find(' ', word_start);
         std::string word = line.substr(word_start, word_end == std::string::npos ? std::string::npos : word_end - word_start);
+        std::size_t abs_from = line_start + word_start, abs_to = abs_from + word.size();
         if (!word.empty()) {
-          // markdown markers are not shown; the words under them are (bold has no separate face here)
-          if (word.size() > 4 && word.starts_with("**") && word.ends_with("**")) {
-            word = word.substr(2, word.size() - 4);
-          }
-          else if (word.size() > 2 && word.starts_with("*") && word.ends_with("*")) {
+          // markdown markers are not shown, the words under them are bold or slanted. A span can cover several words
+          bool code = word.size() > 2 && word.starts_with("`") && word.ends_with("`");
+          bool word_bold = bold, word_italic = italic, end_bold = false, end_italic = false;
+          if (code) {
             word = word.substr(1, word.size() - 2);
           }
-          else if (word.size() > 2 && word.starts_with("`") && word.ends_with("`")) {
-            word = word.substr(1, word.size() - 2);
+          else {
+            for (const char* marker : {"***", "**", "*"}) {
+              std::string_view m = marker;
+              if (word.size() > m.size() && word.starts_with(m)) {
+                word = word.substr(m.size());
+                word_bold |= m.size() >= 2;
+                word_italic |= m.size() != 2;
+                bold |= m.size() >= 2;
+                italic |= m.size() != 2;
+                break;
+              }
+            }
+            for (const char* marker : {"***", "**", "*"}) {
+              std::string_view m = marker;
+              if (word.size() > m.size() && word.ends_with(m)) {
+                word.resize(word.size() - m.size());
+                end_bold = m.size() >= 2;
+                end_italic = m.size() != 2;
+                break;
+              }
+            }
           }
           fan::vec2 size = gui::calc_text_size(word);
           if (x > 0 && x + size.x > width) {
@@ -672,15 +760,36 @@ struct ecps_web_t {
           bool link = word.starts_with("http://") || word.starts_with("https://");
           bool mention = word.starts_with("@");
           fan::vec2 pos = at + fan::vec2(x, 0);
+          bool hovered = gui::is_mouse_hovering_rect(pos, pos + fan::vec2(size.x + space, line_height)) && gui::is_window_hovered();
           bool link_hover = link && gui::is_mouse_hovering_rect(pos, pos + size);
-          list->AddText(pos, link ? (link_hover ? 0xffffffffu : link_color) : mention ? mention_color : text_color, word.c_str());
+          if (message) {
+            render_word_selection(message, text, line_start, line, abs_from, abs_to, hovered && !link_hover);
+            if (chat_selection && chat_selection->message == message && abs_from < chat_selection->to && abs_to > chat_selection->from) {
+              list->AddRectFilled(pos, pos + fan::vec2(size.x + space, line_height), selected_color);
+            }
+          }
+          std::uint32_t color = link ? (link_hover ? 0xffffffffu : link_color) : mention ? mention_color : text_color;
+          int first_vertex = list->VtxBuffer.Size;
+          list->AddText(pos, color, word.c_str());
+          if (word_bold) {
+            list->AddText(pos + fan::vec2(1.f, 0.f), color, word.c_str());
+          }
+          if (word_italic) {
+            slant_since(list, first_vertex, pos.y + size.y, 0.2f);
+          }
           if (link) {
             list->AddLine(pos + fan::vec2(0, size.y), pos + fan::vec2(size.x, size.y), link_hover ? 0xffffffffu : link_color, 1.f);
-            if (link_hover && gui::get_io().MouseClicked[0]) {
+            if (link_hover && io.MouseClicked[0]) {
               js("openLink", word);
             }
           }
-          x += size.x + space;
+          x += size.x + space + (word_bold ? 1.f : 0.f);
+          if (end_bold) {
+            bold = false;
+          }
+          if (end_italic) {
+            italic = false;
+          }
         }
         if (word_end == std::string::npos) {
           break;
@@ -695,6 +804,33 @@ struct ecps_web_t {
       line_start = line_end + 1;
     }
     gui::dummy(fan::vec2(0, std::max(at.y - start.y, line_height)));
+  }
+  // a press, a drag or a double or triple click on one of a message's words
+  void render_word_selection(std::uint32_t message, const std::string& text, std::size_t line_start, const std::string& line,
+    std::size_t from, std::size_t to, bool hovered) {
+    auto& io = gui::get_io();
+    if (hovered && io.MouseClicked[0]) {
+      chat_word_hit = true;
+      int clicks = io.MouseClickedCount[0];
+      if (clicks >= 3) {
+        chat_selection = chat_selection_t{message, line_start, line_start + line.size(), line_start, line_start + line.size(), false};
+      }
+      else if (clicks == 2) {
+        chat_selection = chat_selection_t{message, from, to, from, to, false};
+      }
+      else {
+        // a plain press picks nothing yet: a drag from here picks the words it crosses
+        chat_selection = chat_selection_t{message, 0, 0, from, to, true};
+      }
+    }
+    if (hovered && io.MouseDown[0] && chat_selection && chat_selection->message == message && chat_selection->dragging &&
+      (from != chat_selection->anchor_from || chat_selection->to > chat_selection->from)) {
+      chat_selection->from = std::min(from, chat_selection->anchor_from);
+      chat_selection->to = std::max(to, chat_selection->anchor_to);
+    }
+    if (chat_selection && chat_selection->message == message && chat_selection->to > chat_selection->from) {
+      chat_selected_text = text.substr(chat_selection->from, chat_selection->to - chat_selection->from);
+    }
   }
   static bool chat_code_block(const std::string& text) {
     return text.starts_with("```");
@@ -781,6 +917,32 @@ struct ecps_web_t {
     if (text.empty() || !chat_ready) {
       return;
     }
+    // commands, as in the app. // sends a message that starts with /
+    if (!chat_editing && text[0] == '/' && !(text.size() > 1 && text[1] == '/')) {
+      std::string command = text.substr(1, text.find_first_of(" \t") - 1);
+      std::string rest = text.size() > command.size() + 1 ? text.substr(command.size() + 1) : std::string();
+      rest.erase(0, rest.find_first_not_of(" \t"));
+      if (command == "send" || command == "file") {
+        // a browser can't open a file by its path: the file picker opens, the files go to everyone here
+        js("sendToEveryone");
+        chat_command_note = rest.empty() ? "" : "A browser can't open a file by its path, pick it in the window that opened";
+        chat_input.clear();
+      }
+      else if (command == "help") {
+        chat_command_note = "Commands: /send or /file picks files to send to everyone here. Start with // to send a "
+          "message that begins with /";
+        chat_input.clear();
+      }
+      else {
+        chat_command_note = "Unknown command /" + command + ". Type /help for the list, or start with // to send it as a message";
+      }
+      chat_focus = true;
+      return;
+    }
+    chat_command_note.clear();
+    if (text.size() > 1 && text[0] == '/' && text[1] == '/') {
+      text.erase(0, 1);
+    }
     if (chat_editing) {
       // a reply keeps its first line, only what was written under it changes
       send({{"t", "chatChange"}, {"id", (std::int64_t)chat_editing->first}, {"text", chat_editing->second + text}});
@@ -794,6 +956,217 @@ struct ecps_web_t {
       send({{"t", "chat"}, {"text", text}});
     }
     chat_input.clear();
+  }
+
+  // ---- translating messages ----
+  static constexpr const char* translation_backend_names[] = {"Google Translate", "Lingva API", "MyMemory API", "Dummy (Rate Limit Test)"};
+  static constexpr const char* translation_backend_ids[] = {"google", "lingva", "mymemory", "dummy"};
+  struct language_t {
+    const char* code;
+    const char* name;
+  };
+  static constexpr language_t translation_languages[] = {
+    {"en", "English"}, {"fi", "Finnish"}, {"sv", "Swedish"}, {"de", "German"}, {"fr", "French"},
+    {"es", "Spanish"}, {"it", "Italian"}, {"pt", "Portuguese"}, {"nl", "Dutch"}, {"pl", "Polish"},
+    {"ru", "Russian"}, {"uk", "Ukrainian"}, {"tr", "Turkish"}, {"ar", "Arabic"}, {"hi", "Hindi"},
+    {"zh", "Chinese"}, {"ja", "Japanese"}, {"ko", "Korean"}, {"vi", "Vietnamese"}, {"th", "Thai"},
+    {"id", "Indonesian"}, {"cs", "Czech"}, {"da", "Danish"}, {"no", "Norwegian"}, {"el", "Greek"},
+    {"hu", "Hungarian"}, {"ro", "Romanian"}, {"bg", "Bulgarian"}, {"he", "Hebrew"}, {"fa", "Persian"},
+    {"et", "Estonian"}, {"is", "Icelandic"}, {"sk", "Slovak"}, {"sl", "Slovenian"}, {"hr", "Croatian"},
+    {"sr", "Serbian"}, {"lt", "Lithuanian"}, {"lv", "Latvian"},
+  };
+  static std::string language_base(std::string code) {
+    code.resize(std::min(code.find_first_of("-_"), code.size()));
+    std::ranges::transform(code, code.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return code;
+  }
+  static std::string language_name(const std::string& code) {
+    std::string base = language_base(code);
+    for (auto& l : translation_languages) {
+      if (base == l.code) {
+        return l.name;
+      }
+    }
+    return code;
+  }
+  // a person's name as saved and compared
+  static std::string translation_key(const std::string& name) {
+    std::size_t from = name.find_first_not_of(" \t\r\n"), to = name.find_last_not_of(" \t\r\n");
+    std::string key = from == std::string::npos ? std::string() : name.substr(from, to - from + 1);
+    std::ranges::transform(key, key.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return key;
+  }
+  void load_translation() {
+    fan::json saved = js("load", "translation");
+    if (saved.is_string() && !saved.get<std::string>().empty()) {
+      fan::json t = fan::json::parse(saved.get<std::string>());
+      if (t.is_object()) {
+        translation_backend = std::clamp(t.value("backend", 0), 0, (int)std::size(translation_backend_ids) - 1);
+        translation_source = t.value("source", std::string("auto"));
+        translation_target = t.value("target", std::string());
+        translation_lingva = t.value("lingva", translation_lingva);
+        translation_all = t.value("all", false);
+        translation_all_since = t.value("allSince", (std::int64_t)0);
+        if (t.contains("users") && t["users"].is_object()) {
+          for (auto it = t["users"].begin(); it != t["users"].end(); ++it) {
+            translation_users[it.key()] = it.value().get<std::int64_t>();
+          }
+        }
+        if (t.contains("declined") && t["declined"].is_array()) {
+          for (std::size_t i = 0; i < t["declined"].size(); ++i) {
+            translation_declined.insert(t["declined"][i].get<std::string>());
+          }
+        }
+      }
+    }
+    if (translation_target.empty()) {
+      // the browser's own language, as the app takes the system's
+      fan::json language = js("language");
+      translation_target = language.is_string() ? language_base(language.get<std::string>()) : "en";
+      if (translation_target.empty()) {
+        translation_target = "en";
+      }
+    }
+  }
+  void save_translation() {
+    fan::json users = fan::json::object();
+    for (auto& [key, since] : translation_users) {
+      users[key] = since;
+    }
+    fan::json declined = fan::json::array();
+    for (auto& key : translation_declined) {
+      declined.push_back(key);
+    }
+    fan::json t = {{"backend", translation_backend}, {"source", translation_source}, {"target", translation_target},
+      {"lingva", translation_lingva}, {"all", translation_all}, {"allSince", translation_all_since}, {"users", users},
+      {"declined", declined}};
+    save_value("translation", t.dump());
+  }
+  bool translation_same_language() const {
+    return translation_source != "auto" && language_base(translation_source) == language_base(translation_target);
+  }
+  // the words of a message that can be translated: not pins, pictures, files or code
+  std::string translatable(const chat_t& c) {
+    chat_tag_t tag = chat_tag(c.text);
+    if (tag.kind == chat_tag_t::pin || tag.kind == chat_tag_t::unpin || tag.body.starts_with("[file]") ||
+      !chat_picture_name(tag.body).empty() || chat_code_block(tag.body)) {
+      return {};
+    }
+    return tag.body.find_first_not_of(" \t\r\n") == std::string::npos ? std::string() : tag.body;
+  }
+  void request_translation(const chat_t& c, bool asked) {
+    std::string text = translatable(c);
+    if (text.empty()) {
+      return;
+    }
+    translations_hidden.erase(c.id);
+    if (translation_same_language()) {
+      translations[c.id] = translation_t{false, {}, {}, "From and Translate to are the same language: nothing needs translating."};
+      return;
+    }
+    translations[c.id] = translation_t{};
+    if (asked) {
+      translation_asked.insert(c.id);
+    }
+    send({{"t", "translate"}, {"id", (std::int64_t)c.id}, {"text", text}, {"backend", translation_backend_ids[translation_backend]},
+      {"source", translation_source}, {"target", translation_target}, {"lingva", translation_lingva}});
+  }
+  bool translation_auto_for(const chat_t& c) {
+    if (translations_hidden.contains(c.id) || translatable(c).empty()) {
+      return false;
+    }
+    // with every message translated, your own are too
+    if (translation_all && c.time >= translation_all_since) {
+      return true;
+    }
+    if (c.from == session_id) {
+      return false;
+    }
+    auto it = translation_users.find(translation_key(c.name.empty() ? user_name(c.from) : c.name));
+    return it != translation_users.end() && c.time >= it->second;
+  }
+  void on_translation(const fan::json& m) {
+    std::uint32_t id = (std::uint32_t)m.value("id", (std::int64_t)0);
+    auto it = translations.find(id);
+    if (it == translations.end()) {
+      return;
+    }
+    translation_t& t = it->second;
+    t.pending = false;
+    t.error = m.value("error", std::string());
+    t.text = m.value("text", std::string());
+    t.detected = m.value("detected", std::string());
+    auto chat_it = std::ranges::find(chat, id, &chat_t::id);
+    if (t.error.empty() && chat_it != chat.end()) {
+      // already in the language it was translated to: nothing to show under it
+      std::string original = translation_key(translatable(*chat_it));
+      if (translation_key(t.text) == original || (!t.detected.empty() && language_base(t.detected) == language_base(translation_target))) {
+        t.text.clear();
+      }
+    }
+    bool asked = translation_asked.erase(id) > 0;
+    if (asked && t.error.empty() && chat_it != chat.end() && chat_it->from != session_id) {
+      std::string name = chat_it->name.empty() ? user_name(chat_it->from) : chat_it->name;
+      std::string key = translation_key(name);
+      if (!key.empty() && !translation_users.contains(key) && !translation_declined.contains(key)) {
+        translation_suggest = name;
+      }
+    }
+    chat_scroll = chat_at_bottom;
+  }
+  // under a message: its translation, that it is coming, or why it failed with a way to try again
+  void render_translation(const chat_t& c) {
+    auto it = translations.find(c.id);
+    if (it == translations.end()) {
+      return;
+    }
+    const translation_t& t = it->second;
+    if (t.pending) {
+      gui::text_disabled("Translating...");
+    }
+    else if (!t.error.empty()) {
+      gui::push_style_color(gui::col_text, fan::color(1.f, 0.55f, 0.45f, 1.f));
+      gui::text_wrapped("Translation failed: " + t.error);
+      gui::pop_style_color();
+      if (gui::button("Retry##translation" + std::to_string(c.id))) {
+        request_translation(c, false);
+      }
+    }
+    else if (!t.text.empty()) {
+      gui::text_disabled("Translated" + (t.detected.empty() ? std::string() : " from " + language_name(t.detected)));
+      gui::push_style_color(gui::col_text, fan::color(0.78f, 0.84f, 0.95f, 1.f));
+      gui::text_wrapped(t.text);
+      gui::pop_style_color();
+    }
+  }
+  void render_translation_suggest() {
+    if (!translation_suggest) {
+      return;
+    }
+    const char* id = "Translate?##translate_suggest";
+    if (!gui::is_popup_open(id)) {
+      gui::open_popup(id);
+    }
+    gui::set_next_window_pos(engine.viewport_get_size() / 2.f, 0, fan::vec2(0.5f, 0.5f));
+    if (gui::begin_popup_modal(id, gui::window_flags_always_auto_resize | gui::window_flags_no_move)) {
+      std::string name = *translation_suggest;
+      gui::text("Always translate messages from " + name + "?");
+      gui::text_disabled("Their messages will show the translation under the original. You can stop this in Settings > Chat.");
+      if (gui::button("Always translate##translate_suggest_yes", fan::vec2(160, 0))) {
+        translation_users[translation_key(name)] = (std::int64_t)std::time(nullptr);
+        save_translation();
+        translation_suggest.reset();
+        gui::close_current_popup();
+      }
+      gui::same_line();
+      if (gui::button("Not now##translate_suggest_no", fan::vec2(160, 0))) {
+        translation_declined.insert(translation_key(name));
+        save_translation();
+        translation_suggest.reset();
+        gui::close_current_popup();
+      }
+      gui::end_popup();
+    }
   }
 
   // ---- drawing on the stream ----
@@ -930,6 +1303,7 @@ struct ecps_web_t {
     gui::same_line();
     if (web_icons::button("##settings", web_icons::icon_e::gear, "Settings")) {
       settings_open = true;
+      settings_search_focus = true;
     }
     gui::same_line();
     if (web_icons::button("##fullscreen", is_full ? web_icons::icon_e::exit_fullscreen : web_icons::icon_e::fullscreen,
@@ -1230,6 +1604,23 @@ struct ecps_web_t {
         pan = 0;
       }
     }
+    // the app's mini player: the browser's own picture-in-picture window, on top of other programs
+    if (watched && *watched != session_id && ecps_pip_supported()) {
+      gui::same_line();
+      bool open = ecps_pip_open() != 0;
+      if (open) {
+        gui::push_style_color(gui::col_button, accent_color);
+      }
+      if (gui::button("Mini player")) {
+        ecps_pip_toggle();
+      }
+      if (open) {
+        gui::pop_style_color();
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip("The stream in a small window that stays on top of other programs");
+      }
+    }
     if (narrow && current) {
       gui::same_line();
       std::string label = show_chat ? "Stream" : chat_unread > 0 ? "Chat (" + std::to_string(chat_unread) + ")" : "Chat";
@@ -1355,6 +1746,233 @@ struct ecps_web_t {
       }
     }
   }
+  // ---- your own share in the corner of the stream watched ----
+  // As in the app: on by default while you share and watch someone. Drag it anywhere in the stream area, the wheel
+  // over it makes it bigger or smaller around the mouse, a right click hides or resets it. Place and size are kept
+  bool own_preview = true;
+  // its center as a part of the stream area, and its width as a part of the area's width
+  fan::vec2 own_center = fan::vec2(0.84f, 0.84f);
+  f32_t own_width = 0.26f;
+  bool own_drag = false;
+  fan::vec2 own_drag_offset = 0;
+  void save_own_preview() {
+    save_value("ownPreview", fan::json({{"on", own_preview}, {"x", own_center.x}, {"y", own_center.y}, {"w", own_width}}).dump());
+  }
+  void load_own_preview() {
+    fan::json saved = js("load", "ownPreview");
+    if (saved.is_string() && !saved.get<std::string>().empty()) {
+      fan::json o = fan::json::parse(saved.get<std::string>());
+      if (o.is_object()) {
+        own_preview = o.value("on", true);
+        own_center = fan::vec2((f32_t)o.value("x", 0.84), (f32_t)o.value("y", 0.84));
+        own_width = (f32_t)o.value("w", 0.26);
+      }
+    }
+  }
+  // true while the mouse is over it, the stream under it then gets nothing
+  bool render_own_preview(fan::vec2 area_at, fan::vec2 area) {
+    std::int32_t size[2] = {};
+    int view = sharing && own_preview && watched && *watched != session_id ? ecps_own_update((int)(std::uintptr_t)engine.device, size) : 0;
+    if (!view || size[0] <= 0 || size[1] <= 0) {
+      own_drag = false;
+      return false;
+    }
+    auto& io = gui::get_io();
+    fan::vec2 picture(size[0], size[1]);
+    own_width = std::clamp(own_width, 0.1f, 0.6f);
+    fan::vec2 shown(area.x * own_width, area.x * own_width * picture.y / picture.x);
+    fan::vec2 center = area_at + own_center * area;
+    fan::vec2 min = center - shown / 2.f;
+    // it stays inside the stream area
+    min.x = std::clamp(min.x, area_at.x, std::max(area_at.x, area_at.x + area.x - shown.x));
+    min.y = std::clamp(min.y, area_at.y, std::max(area_at.y, area_at.y + area.y - shown.y));
+    fan::vec2 max = min + shown;
+    auto* list = gui::get_window_draw_list();
+    list->AddRectFilled(min - 2.f, max + 2.f, 0xc0000000u, 4.f);
+    list->AddImage((gui::texture_id_t)view, min, max);
+    bool hovered = gui::is_window_hovered() && gui::is_mouse_hovering_rect(min, max) && !gui::is_any_popup_open();
+    if (hovered || own_drag) {
+      list->AddRect(min - 2.f, max + 2.f, pack_color(accent_color), 4.f, 0, 2.f);
+    }
+    if (hovered && io.MouseClicked[0]) {
+      own_drag = true;
+      own_drag_offset = fan::vec2(io.MousePos) - (min + shown / 2.f);
+    }
+    if (own_drag) {
+      if (!io.MouseDown[0]) {
+        own_drag = false;
+        save_own_preview();
+      }
+      else {
+        own_center = (fan::vec2(io.MousePos) - own_drag_offset - area_at) / area;
+      }
+    }
+    if (hovered && io.MouseWheel != 0) {
+      // bigger or smaller around the mouse: the point under it stays there
+      fan::vec2 under = (fan::vec2(io.MousePos) - min) / shown;
+      f32_t next = std::clamp(own_width * std::pow(1.12f, io.MouseWheel), 0.1f, 0.6f);
+      fan::vec2 next_shown(area.x * next, area.x * next * picture.y / picture.x);
+      fan::vec2 next_min = fan::vec2(io.MousePos) - under * next_shown;
+      own_center = (next_min + next_shown / 2.f - area_at) / area;
+      own_width = next;
+      save_own_preview();
+    }
+    if (hovered && io.MouseClicked[1]) {
+      gui::open_popup("##own_preview_menu");
+    }
+    if (gui::begin_popup("##own_preview_menu")) {
+      if (gui::selectable("Hide your own preview")) {
+        own_preview = false;
+        save_own_preview();
+      }
+      if (gui::selectable("Reset its place and size")) {
+        own_center = fan::vec2(0.84f, 0.84f);
+        own_width = 0.26f;
+        save_own_preview();
+      }
+      gui::end_popup();
+    }
+    return hovered;
+  }
+
+  // ---- driving the host's mouse and keyboard ----
+  // As in the app (client/gui/input.h): only the channel's host's own screen, only while the host allows it (its
+  // InputControl flag). Clicking the picture gives it the mouse and keyboard, clicking anywhere else takes them back
+  static constexpr std::uint8_t input_control_flag = 0x01;
+  bool can_control_host() const {
+    auto* c = current_channel();
+    if (!c || !watched || c->host != *watched || c->host == session_id) {
+      return false;
+    }
+    auto it = host_flags.find(c->id);
+    return it != host_flags.end() && (it->second & input_control_flag);
+  }
+  // ImGui's keys to the scancodes the host injects, as fan's table (window/input_common_impl.cpp). The extended
+  // ones carry 0xE0 in the high byte, which both a Windows and a Linux host take
+  static std::uint16_t host_scancode(ImGuiKey key) {
+    static const std::pair<ImGuiKey, std::uint16_t> table[] = {
+      {ImGuiKey_Escape, 0x01}, {ImGuiKey_1, 0x02}, {ImGuiKey_2, 0x03}, {ImGuiKey_3, 0x04}, {ImGuiKey_4, 0x05},
+      {ImGuiKey_5, 0x06}, {ImGuiKey_6, 0x07}, {ImGuiKey_7, 0x08}, {ImGuiKey_8, 0x09}, {ImGuiKey_9, 0x0A},
+      {ImGuiKey_0, 0x0B}, {ImGuiKey_Minus, 0x0C}, {ImGuiKey_Equal, 0x0D}, {ImGuiKey_Backspace, 0x0E},
+      {ImGuiKey_Tab, 0x0F}, {ImGuiKey_Q, 0x10}, {ImGuiKey_W, 0x11}, {ImGuiKey_E, 0x12}, {ImGuiKey_R, 0x13},
+      {ImGuiKey_T, 0x14}, {ImGuiKey_Y, 0x15}, {ImGuiKey_U, 0x16}, {ImGuiKey_I, 0x17}, {ImGuiKey_O, 0x18},
+      {ImGuiKey_P, 0x19}, {ImGuiKey_LeftBracket, 0x1A}, {ImGuiKey_RightBracket, 0x1B}, {ImGuiKey_Enter, 0x1C},
+      {ImGuiKey_LeftCtrl, 0x1D}, {ImGuiKey_A, 0x1E}, {ImGuiKey_S, 0x1F}, {ImGuiKey_D, 0x20}, {ImGuiKey_F, 0x21},
+      {ImGuiKey_G, 0x22}, {ImGuiKey_H, 0x23}, {ImGuiKey_J, 0x24}, {ImGuiKey_K, 0x25}, {ImGuiKey_L, 0x26},
+      {ImGuiKey_Semicolon, 0x27}, {ImGuiKey_Apostrophe, 0x28}, {ImGuiKey_GraveAccent, 0x29},
+      {ImGuiKey_LeftShift, 0x2A}, {ImGuiKey_Backslash, 0x2B}, {ImGuiKey_Z, 0x2C}, {ImGuiKey_X, 0x2D},
+      {ImGuiKey_C, 0x2E}, {ImGuiKey_V, 0x2F}, {ImGuiKey_B, 0x30}, {ImGuiKey_N, 0x31}, {ImGuiKey_M, 0x32},
+      {ImGuiKey_Comma, 0x33}, {ImGuiKey_Period, 0x34}, {ImGuiKey_Slash, 0x35}, {ImGuiKey_RightShift, 0x36},
+      {ImGuiKey_KeypadMultiply, 0x37}, {ImGuiKey_LeftAlt, 0x38}, {ImGuiKey_Space, 0x39},
+      {ImGuiKey_CapsLock, 0x3A}, {ImGuiKey_F1, 0x3B}, {ImGuiKey_F2, 0x3C}, {ImGuiKey_F3, 0x3D},
+      {ImGuiKey_F4, 0x3E}, {ImGuiKey_F5, 0x3F}, {ImGuiKey_F6, 0x40}, {ImGuiKey_F7, 0x41}, {ImGuiKey_F8, 0x42},
+      {ImGuiKey_F9, 0x43}, {ImGuiKey_F10, 0x44}, {ImGuiKey_F11, 0x57}, {ImGuiKey_F12, 0x58},
+      {ImGuiKey_NumLock, 0x45}, {ImGuiKey_ScrollLock, 0x46}, {ImGuiKey_Keypad7, 0x47}, {ImGuiKey_Keypad8, 0x48},
+      {ImGuiKey_Keypad9, 0x49}, {ImGuiKey_KeypadSubtract, 0x4A}, {ImGuiKey_Keypad4, 0x4B},
+      {ImGuiKey_Keypad5, 0x4C}, {ImGuiKey_Keypad6, 0x4D}, {ImGuiKey_KeypadAdd, 0x4E}, {ImGuiKey_Keypad1, 0x4F},
+      {ImGuiKey_Keypad2, 0x50}, {ImGuiKey_Keypad3, 0x51}, {ImGuiKey_Keypad0, 0x52},
+      {ImGuiKey_KeypadDecimal, 0x53}, {ImGuiKey_KeypadEnter, 0xE01C}, {ImGuiKey_RightCtrl, 0xE01D},
+      {ImGuiKey_KeypadDivide, 0xE035}, {ImGuiKey_RightAlt, 0xE038}, {ImGuiKey_Home, 0xE047},
+      {ImGuiKey_UpArrow, 0xE048}, {ImGuiKey_PageUp, 0xE049}, {ImGuiKey_LeftArrow, 0xE04B},
+      {ImGuiKey_RightArrow, 0xE04D}, {ImGuiKey_End, 0xE04F}, {ImGuiKey_DownArrow, 0xE050},
+      {ImGuiKey_PageDown, 0xE051}, {ImGuiKey_Insert, 0xE052}, {ImGuiKey_Delete, 0xE053},
+      {ImGuiKey_LeftSuper, 0xE05B}, {ImGuiKey_RightSuper, 0xE05C}, {ImGuiKey_Menu, 0xE05D},
+      {ImGuiKey_PrintScreen, 0xE037},
+    };
+    for (auto& [k, code] : table) {
+      if (k == key) {
+        return code;
+      }
+    }
+    return 0;
+  }
+  // nothing held down here may stay down on the host
+  void release_host() {
+    for (std::uint16_t code : control_keys) {
+      send({{"t", "hostKey"}, {"scancode", (int)code}, {"down", false}});
+    }
+    for (int button : control_buttons) {
+      send({{"t", "hostButton"}, {"button", button}, {"down", false}, {"x", -1}, {"y", -1}});
+    }
+    control_keys.clear();
+    control_buttons.clear();
+    control_captured = false;
+    control_last = fan::vec2i(-1, -1);
+  }
+  // the stream picture has the mouse: where on the host's screen, its buttons, the wheel and the keys go there
+  void drive_host(bool hovered, fan::vec2 picture, fan::vec2 video) {
+    auto& io = gui::get_io();
+    bool over = hovered && picture.x >= 0 && picture.x < 1 && picture.y >= 0 && picture.y < 1;
+    fan::vec2i at(-1, -1);
+    if (over) {
+      at = fan::vec2i(std::min((int)(picture.x * video.x), (int)video.x - 1), std::min((int)(picture.y * video.y), (int)video.y - 1));
+    }
+    // the order the host's mouse api numbers them: left, right, middle
+    for (int button = 0; button < 3; ++button) {
+      auto held = std::ranges::find(control_buttons, button);
+      if (held != control_buttons.end() && io.MouseReleased[button]) {
+        control_buttons.erase(held);
+        send({{"t", "hostButton"}, {"button", button}, {"down", false}, {"x", at.x}, {"y", at.y}});
+      }
+      else if (io.MouseClicked[button] && over) {
+        control_captured = true;
+        control_buttons.push_back(button);
+        send({{"t", "hostButton"}, {"button", button}, {"down", true}, {"x", at.x}, {"y", at.y}});
+      }
+    }
+    if (!control_captured) {
+      return;
+    }
+    if (over) {
+      if (at.x != control_last.x || at.y != control_last.y) {
+        control_last = at;
+        send({{"t", "hostPointer"}, {"x", at.x}, {"y", at.y}});
+      }
+      // the wheel is buttons 3 (up) and 4 (down) to the host
+      if (io.MouseWheel != 0) {
+        int button = io.MouseWheel > 0 ? 3 : 4;
+        send({{"t", "hostButton"}, {"button", button}, {"down", true}, {"x", at.x}, {"y", at.y}});
+      }
+    }
+    // typing into this page's own fields stays here
+    for (auto it = control_keys.begin(); it != control_keys.end();) {
+      bool still = false;
+      for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+        if (host_scancode((ImGuiKey)k) == *it && ImGui::IsKeyDown((ImGuiKey)k)) {
+          still = true;
+          break;
+        }
+      }
+      if (!still) {
+        send({{"t", "hostKey"}, {"scancode", (int)*it}, {"down", false}});
+        it = control_keys.erase(it);
+      }
+      else {
+        ++it;
+      }
+    }
+    if (!io.WantTextInput) {
+      for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+        std::uint16_t code = host_scancode((ImGuiKey)k);
+        if (code && ImGui::IsKeyPressed((ImGuiKey)k, false)) {
+          control_keys.push_back(code);
+          send({{"t", "hostKey"}, {"scancode", (int)code}, {"down", true}});
+        }
+      }
+    }
+  }
+  // after the frame: a press outside the picture, the host taking control back, or another stream ends it
+  void update_host_control(bool over_picture) {
+    if (!control_captured && control_keys.empty() && control_buttons.empty()) {
+      return;
+    }
+    auto& io = gui::get_io();
+    bool pressed_elsewhere = !over_picture && (io.MouseClicked[0] || io.MouseClicked[1] || io.MouseClicked[2]);
+    if (pressed_elsewhere || !can_control_host() || pen_on) {
+      release_host();
+    }
+  }
+
   void render_stream(fan::vec2 size) {
     gui::push_style_color(gui::col_child_bg, fan::color(0, 0, 0, 1));
     gui::begin_child("##stream", size, gui::child_flags_borders, gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
@@ -1390,6 +2008,7 @@ struct ecps_web_t {
     else if (!view) {
       note = "Waiting for the stream";
     }
+    bool over_picture = false;
     if (avail.x < 1 || avail.y < 1) {
       note = "";
       view = 0;
@@ -1411,6 +2030,7 @@ struct ecps_web_t {
       list->PushClipRect(at, at + avail, true);
       list->AddImage((gui::texture_id_t)view, pos, pos + shown);
       draw_strokes(pos, shown);
+      bool own_hovered = render_own_preview(at, avail);
       list->PopClipRect();
       if (avail.x > 320.f) {
         std::string stats = std::to_string(video_size[0]) + "x" + std::to_string(video_size[1]) + "   " +
@@ -1421,11 +2041,22 @@ struct ecps_web_t {
 
       gui::set_cursor_screen_pos(at);
       gui::invisible_button("##view", avail);
-      bool hovered = gui::is_item_hovered(), active = gui::is_item_active();
+      // your own preview on top of it takes the mouse while it is over it
+      bool hovered = gui::is_item_hovered() && !own_hovered && !own_drag, active = gui::is_item_active() && !own_drag;
       auto& io = gui::get_io();
       fan::vec2 mouse = io.MousePos;
       fan::vec2 picture = (mouse - pos) / shown;
-      if (hovered && io.MouseWheel != 0) {
+      over_picture = hovered && picture.x >= 0 && picture.x < 1 && picture.y >= 0 && picture.y < 1;
+      if (can_control_host()) {
+        // what clicking does: the host's own mouse and keyboard, as in the app
+        std::string hint = control_captured ? "Using " + user_name(*watched) + "'s mouse and keyboard. Click outside the picture to stop" :
+          "Click the picture to use " + user_name(*watched) + "'s mouse and keyboard";
+        fan::vec2 hint_size = gui::calc_text_size(hint);
+        fan::vec2 hint_at = at + fan::vec2((avail.x - hint_size.x) / 2.f, 8.f);
+        list->AddRectFilled(hint_at - fan::vec2(8.f, 4.f), hint_at + hint_size + fan::vec2(8.f, 4.f), 0xa0000000u, 6.f);
+        list->AddText(hint_at, 0xe0ffffffu, hint.c_str());
+      }
+      if (hovered && io.MouseWheel != 0 && !control_captured) {
         f32_t next = std::clamp(zoom * std::pow(1.15f, io.MouseWheel), 1.f, 8.f);
         fan::vec2 next_shown = video * fit * next;
         // the point under the mouse stays there
@@ -1451,6 +2082,9 @@ struct ecps_web_t {
           pen_line.reset();
         }
       }
+      else if (can_control_host()) {
+        drive_host(hovered, picture, video);
+      }
       else {
         if (active && zoom > 1.f) {
           pan += fan::vec2(io.MouseDelta);
@@ -1466,6 +2100,7 @@ struct ecps_web_t {
         }
       }
     }
+    update_host_control(over_picture);
     gui::end_child();
     gui::pop_style_color();
   }
@@ -1478,6 +2113,10 @@ struct ecps_web_t {
     }
     f32_t input_height = gui::get_frame_height() + gui::get_style().ItemSpacing.y;
     f32_t banner = chat_editing || chat_reply ? gui::get_frame_height() + gui::get_style().ItemSpacing.y : 0.f;
+    if (!chat_command_note.empty()) {
+      f32_t width = std::max(gui::get_content_region_avail().x, 1.f);
+      banner += gui::calc_text_size(chat_command_note, nullptr, false, width).y + gui::get_style().ItemSpacing.y;
+    }
     gui::begin_child("##messages", fan::vec2(0, -input_height - banner));
     bool near_bottom = gui::get_scroll_y() >= gui::get_scroll_max_y() - 40.f;
     chat_at_bottom = near_bottom;
@@ -1485,6 +2124,7 @@ struct ecps_web_t {
       chat_unread = 0;
     }
     auto& io = gui::get_io();
+    chat_word_hit = false;
     for (auto& c : chat) {
       chat_tag_t tag = chat_tag(c.text);
       std::string id = std::to_string(c.id);
@@ -1528,8 +2168,12 @@ struct ecps_web_t {
           render_chat_code(tag.body, id);
         }
         else {
-          render_rich_text(tag.body);
+          render_rich_text(tag.body, c.id);
         }
+        if (!translations.contains(c.id) && translation_auto_for(c)) {
+          request_translation(c, false);
+        }
+        render_translation(c);
       }
       f32_t bottom = gui::get_cursor_screen_pos().y;
       gui::spacing();
@@ -1538,6 +2182,19 @@ struct ecps_web_t {
         chat_menu = c.id;
         gui::open_popup("##chat_menu");
       }
+    }
+    // the picked words: a press elsewhere in the chat lets them go, a drag ends with the button, Ctrl+C copies them
+    if (io.MouseClicked[0] && gui::is_window_hovered() && !chat_word_hit) {
+      chat_selection.reset();
+    }
+    if (chat_selection && !io.MouseDown[0]) {
+      chat_selection->dragging = false;
+      if (chat_selection->to <= chat_selection->from) {
+        chat_selection.reset();
+      }
+    }
+    if (chat_selection && !control_captured && !io.WantTextInput && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) {
+      ecps_clipboard_write(chat_selected_text.c_str());
     }
     if (chat_scroll && near_bottom) {
       gui::set_scroll_here_y();
@@ -1556,8 +2213,37 @@ struct ecps_web_t {
           chat_editing.reset();
           chat_reply = chat_reply_t{c.id, c.name.empty() ? user_name(c.from) : c.name, snippet(tag.body)};
         }
-        if (!tag.body.empty() && gui::selectable("Copy")) {
-          ecps_clipboard_write(tag.body.c_str());
+        // the picked words of this message, else all of it
+        bool picked = chat_selection && chat_selection->message == c.id && chat_selection->to > chat_selection->from;
+        if (!tag.body.empty() && gui::selectable(picked ? "Copy selection" : "Copy")) {
+          ecps_clipboard_write(picked ? chat_selected_text.c_str() : tag.body.c_str());
+        }
+        if (!translatable(c).empty()) {
+          auto shown = translations.find(c.id);
+          if (shown != translations.end() && !shown->second.pending && shown->second.error.empty()) {
+            if (gui::selectable("Hide translation")) {
+              translations.erase(c.id);
+              translations_hidden.insert(c.id);
+            }
+          }
+          else if (shown == translations.end() && gui::selectable("Translate this message")) {
+            request_translation(c, true);
+          }
+          std::string author = c.name.empty() ? user_name(c.from) : c.name;
+          std::string key = translation_key(author);
+          if (!mine && !key.empty()) {
+            if (translation_users.contains(key)) {
+              if (gui::selectable("Stop translating " + author)) {
+                translation_users.erase(key);
+                save_translation();
+              }
+            }
+            else if (gui::selectable("Always translate messages from " + author)) {
+              translation_users[key] = c.time;
+              translation_declined.erase(key);
+              save_translation();
+            }
+          }
         }
         std::string picture_name = chat_picture_name(tag.body);
         if (!picture_name.empty()) {
@@ -1608,6 +2294,9 @@ struct ecps_web_t {
         chat_reply.reset();
         chat_input.clear();
       }
+    }
+    if (!chat_command_note.empty()) {
+      gui::text_wrapped(chat_command_note);
     }
     gui::begin_disabled(!chat_ready);
     gui::set_next_item_width(-gui::calc_button_width("Send") - gui::get_frame_height() - gui::get_style().ItemSpacing.x * 2.f);
@@ -1774,6 +2463,19 @@ struct ecps_web_t {
     }
     gui::end_popup();
   }
+  // a setting shows while the search is empty or one of its words has what was typed in it
+  bool settings_match(std::initializer_list<std::string_view> words) const {
+    if (settings_search.empty()) {
+      return true;
+    }
+    auto lower = [](std::string_view s) {
+      std::string out(s);
+      std::ranges::transform(out, out.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+      return out;
+    };
+    std::string needle = lower(settings_search);
+    return std::ranges::any_of(words, [&](std::string_view w) { return lower(w).find(needle) != std::string::npos; });
+  }
   void render_settings() {
     if (!settings_open) {
       return;
@@ -1791,25 +2493,70 @@ struct ecps_web_t {
         save_value("themeContrast", std::to_string(theme.contrast));
         save_value("themeGlow", std::to_string(theme.glow));
       };
-      gui::text_disabled("Name");
-      gui::set_next_item_width(260.f);
-      gui::input_text("##settings_name", &name_input);
-      gui::same_line();
-      if (gui::button("Set name##settings") && status == status_e::online) {
-        send({{"t", "name"}, {"name", name_input}});
-        save_value("name", name_input);
+      // the search finds settings in every section, as the app's
+      gui::set_next_item_width(-1.f);
+      if (settings_search_focus) {
+        gui::set_keyboard_focus_here();
+        settings_search_focus = false;
       }
-      gui::separator();
-      gui::text_disabled("Theme");
-      bool theme_changed = gui::color_edit3("Accent", &theme.accent);
-      gui::set_next_item_width(300.f);
-      theme_changed |= gui::slider("Backdrop", &theme.background_brightness, 0.02f, 0.4f);
-      gui::set_next_item_width(300.f);
-      theme_changed |= gui::slider("Panels", &theme.panel_opacity, 0.3f, 1.f);
-      gui::set_next_item_width(300.f);
-      theme_changed |= gui::slider("Contrast", &theme.contrast, 0.f, 1.f);
-      gui::set_next_item_width(300.f);
-      theme_changed |= gui::slider("Glow", &theme.glow, 0.f, 1.5f);
+      gui::input_text("##settings_search", &settings_search);
+      if (settings_search.empty() && !gui::is_item_active()) {
+        gui::get_window_draw_list()->AddText(gui::get_item_rect_min() + fan::vec2(gui::get_style().FramePadding), 0x80ffffffu,
+          "Search settings");
+      }
+      f32_t bottom = gui::get_frame_height() + gui::get_style().ItemSpacing.y * 2.f;
+      gui::begin_child("##settings_body", fan::vec2(0, -bottom));
+      bool any = false;
+      // a section's title shows above the first of its settings that matches
+      auto section = [&](const char* title, bool& shown) {
+        if (!shown) {
+          if (any) {
+            gui::separator();
+          }
+          gui::text_disabled(title);
+          shown = true;
+          any = true;
+        }
+      };
+
+      bool name_shown = false;
+      if (settings_match({"name", "nickname", "user"})) {
+        section("Name", name_shown);
+        gui::set_next_item_width(260.f);
+        gui::input_text("##settings_name", &name_input);
+        gui::same_line();
+        if (gui::button("Set name##settings") && status == status_e::online) {
+          send({{"t", "name"}, {"name", name_input}});
+          save_value("name", name_input);
+        }
+      }
+
+      bool theme_shown = false;
+      bool theme_changed = false;
+      if (settings_match({"theme", "accent", "color", "colour"})) {
+        section("Theme", theme_shown);
+        theme_changed |= gui::color_edit3("Accent", &theme.accent);
+      }
+      if (settings_match({"theme", "backdrop", "background", "brightness"})) {
+        section("Theme", theme_shown);
+        gui::set_next_item_width(300.f);
+        theme_changed |= gui::slider("Backdrop", &theme.background_brightness, 0.02f, 0.4f);
+      }
+      if (settings_match({"theme", "panels", "opacity", "transparent"})) {
+        section("Theme", theme_shown);
+        gui::set_next_item_width(300.f);
+        theme_changed |= gui::slider("Panels", &theme.panel_opacity, 0.3f, 1.f);
+      }
+      if (settings_match({"theme", "contrast"})) {
+        section("Theme", theme_shown);
+        gui::set_next_item_width(300.f);
+        theme_changed |= gui::slider("Contrast", &theme.contrast, 0.f, 1.f);
+      }
+      if (settings_match({"theme", "glow", "light"})) {
+        section("Theme", theme_shown);
+        gui::set_next_item_width(300.f);
+        theme_changed |= gui::slider("Glow", &theme.glow, 0.f, 1.5f);
+      }
       if (theme_changed) {
         apply_theme();
       }
@@ -1831,48 +2578,157 @@ struct ecps_web_t {
         {"Dark", fan::color(0.35f, 0.4f, 0.5f, 1.f), 0.03f, 1.f, 0.f},
         {"High contrast", fan::color(1.f, 0.7f, 0.f, 1.f), 0.02f, 1.f, 1.f},
       };
-      int index = 0;
-      for (auto& preset : presets) {
-        if (index && index % 4) {
+      if (settings_match({"theme", "presets", "blue", "violet", "emerald", "crimson", "amber", "graphite", "dark", "high contrast"})) {
+        section("Theme", theme_shown);
+        int index = 0;
+        for (auto& preset : presets) {
+          if (index && index % 4) {
+            gui::same_line();
+          }
+          if (gui::button(preset.name, fan::vec2(118.f, 0))) {
+            theme.accent = preset.accent;
+            theme.background_brightness = preset.brightness;
+            theme.panel_opacity = preset.opacity;
+            theme.contrast = preset.contrast;
+            apply_theme();
+            save_theme();
+          }
+          ++index;
+        }
+      }
+
+      bool sound_shown = false;
+      if (settings_match({"sound", "alerts", "volume", "notification"})) {
+        section("Sound", sound_shown);
+        gui::set_next_item_width(300.f);
+        if (percent_slider("Alerts volume##alerts", &notify_volume)) {
+          notify_built_volume = -1.f;
+        }
+        if (gui::is_item_deactivated_after_edit()) {
+          save_value("notifyVolume", std::to_string(notify_volume));
+        }
+      }
+      if (settings_match({"sound", "voice", "volume"})) {
+        section("Sound", sound_shown);
+        gui::set_next_item_width(300.f);
+        if (percent_slider("Voice volume##voice_settings", &voice.volume)) {
+          js("voiceVolume", voice.volume);
+        }
+      }
+      if (settings_match({"sound", "voice", "mute", "microphone", "deafen", "others"})) {
+        section("Sound", sound_shown);
+        bool voice_muted = voice.muted;
+        gui::begin_disabled(!voice.joined);
+        if (gui::checkbox("Mute my microphone", &voice_muted) && voice.joined) {
+          js("voiceMute", voice_muted);
+        }
+        gui::same_line();
+        bool voice_deafened = voice.deafened;
+        if (gui::checkbox("Mute others", &voice_deafened) && voice.joined) {
+          js("voiceDeafen", voice_deafened);
+        }
+        gui::end_disabled();
+      }
+
+      bool stream_shown = false;
+      if (settings_match({"stream", "own preview", "corner", "preview"})) {
+        section("Stream", stream_shown);
+        if (gui::checkbox("Own preview in the corner", &own_preview)) {
+          save_own_preview();
+        }
+        if (gui::is_item_hovered()) {
+          gui::set_tooltip("While you share and watch someone, your own screen shows small in the corner of theirs");
+        }
+      }
+
+      bool chat_shown = false;
+      if (settings_match({"chat", "translate", "translation", "backend", "google", "lingva", "mymemory", "service"})) {
+        section("Chat", chat_shown);
+        gui::text_disabled("Right-click a message and choose Translate this message. The page then offers to always translate that person.");
+        gui::set_next_item_width(300.f);
+        if (gui::begin_combo("Translate with##translation_backend", translation_backend_names[translation_backend])) {
+          for (int i = 0; i < (int)std::size(translation_backend_names); ++i) {
+            if (gui::selectable(translation_backend_names[i], translation_backend == i)) {
+              translation_backend = i;
+              save_translation();
+            }
+          }
+          gui::end_combo();
+        }
+        if (translation_backend == 0 && gui::is_item_hovered()) {
+          gui::set_tooltip("Free Google Translate endpoint. Busy networks can be refused; Lingva or MyMemory may work then.");
+        }
+        if (translation_backend == 1) {
+          gui::set_next_item_width(300.f);
+          gui::input_text("Lingva address##translation_lingva_url", &translation_lingva);
+          if (gui::is_item_deactivated_after_edit()) {
+            save_translation();
+          }
+        }
+      }
+      if (settings_match({"chat", "translate", "translation", "language", "from", "to"})) {
+        section("Chat", chat_shown);
+        auto language_combo = [&](const char* label, std::string& code, bool with_auto) {
+          gui::set_next_item_width(300.f);
+          std::string preview = code == "auto" ? std::string("Detect the language") : language_name(code);
+          if (gui::begin_combo(label, preview)) {
+            if (with_auto && gui::selectable("Detect the language", code == "auto")) {
+              code = "auto";
+              save_translation();
+            }
+            for (auto& l : translation_languages) {
+              if (gui::selectable(l.name, language_base(code) == l.code)) {
+                code = l.code;
+                save_translation();
+              }
+            }
+            gui::end_combo();
+          }
+        };
+        language_combo("From##translation_source", translation_source, true);
+        language_combo("Translate to##translation_target", translation_target, false);
+        if (translation_same_language()) {
+          gui::text_disabled("From and Translate to are the same language: nothing needs translating.");
+        }
+      }
+      if (settings_match({"chat", "translate", "translation", "auto", "all", "every"})) {
+        section("Chat", chat_shown);
+        if (gui::checkbox("Auto-translate all messages", &translation_all)) {
+          translation_all_since = (std::int64_t)std::time(nullptr);
+          save_translation();
+        }
+        if (gui::is_item_hovered()) {
+          gui::set_tooltip("Translate every new message in every channel. Off by default: right-click one message to translate it.");
+        }
+      }
+      if (settings_match({"chat", "translate", "translation", "always", "people", "users"})) {
+        section("Chat", chat_shown);
+        gui::text_disabled("Always translated");
+        if (translation_users.empty()) {
+          gui::text_disabled("  Nobody yet");
+        }
+        std::optional<std::string> stop;
+        for (auto& [key, since] : translation_users) {
+          gui::text("  " + key);
           gui::same_line();
+          if (gui::button("Stop##translation_stop" + key)) {
+            stop = key;
+          }
         }
-        if (gui::button(preset.name, fan::vec2(118.f, 0))) {
-          theme.accent = preset.accent;
-          theme.background_brightness = preset.brightness;
-          theme.panel_opacity = preset.opacity;
-          theme.contrast = preset.contrast;
-          apply_theme();
-          save_theme();
+        if (stop) {
+          translation_users.erase(*stop);
+          save_translation();
         }
-        ++index;
+        gui::text_disabled("Only messages that are translated are sent to the service. The original stays in the chat.");
       }
-      gui::separator();
-      gui::text_disabled("Sound");
-      gui::set_next_item_width(300.f);
-      if (percent_slider("Alerts volume##alerts", &notify_volume)) {
-        notify_built_volume = -1.f;
+      if (!any) {
+        gui::text_disabled("No setting has \"" + settings_search + "\" in it");
       }
-      if (gui::is_item_deactivated_after_edit()) {
-        save_value("notifyVolume", std::to_string(notify_volume));
-      }
-      gui::set_next_item_width(300.f);
-      if (percent_slider("Voice volume##voice_settings", &voice.volume)) {
-        js("voiceVolume", voice.volume);
-      }
-      bool voice_muted = voice.muted;
-      gui::begin_disabled(!voice.joined);
-      if (gui::checkbox("Mute my microphone", &voice_muted) && voice.joined) {
-        js("voiceMute", voice_muted);
-      }
-      gui::same_line();
-      bool voice_deafened = voice.deafened;
-      if (gui::checkbox("Mute others", &voice_deafened) && voice.joined) {
-        js("voiceDeafen", voice_deafened);
-      }
-      gui::end_disabled();
+      gui::end_child();
       gui::separator();
       if (gui::button("Close##settings", fan::vec2(140.f, 0))) {
         settings_open = false;
+        settings_search.clear();
         gui::close_current_popup();
       }
       gui::end_popup();
@@ -1945,6 +2801,7 @@ struct ecps_web_t {
       lock_prompt.reset();
     }
     confirm_popup();
+    render_translation_suggest();
     render_settings();
     render_picture_viewer();
     gui::end();
@@ -1969,6 +2826,10 @@ struct ecps_web_t {
   std::optional<std::uint32_t> watched;
   std::optional<std::pair<std::uint16_t, std::string>> pending_join;
   bool pending_create = false;
+  // the channel to go back into after a dropped connection (see on_close), and the password it was joined with
+  std::optional<std::pair<std::uint16_t, std::string>> rejoin;
+  bool rejoin_create = false;
+  std::string join_password;
   std::optional<std::uint16_t> lock_prompt;
   std::string lock_password;
   std::string lock_message;
@@ -1977,6 +2838,8 @@ struct ecps_web_t {
   bool narrow = false;
   bool show_chat = false;
   bool settings_open = false;
+  std::string settings_search;
+  bool settings_search_focus = false;
 
   fan::json bridge;
   bool sharing = false;
@@ -2037,8 +2900,39 @@ struct ecps_web_t {
     std::string name, quote;
   };
   std::optional<chat_reply_t> chat_reply;
+  // what a chat command said (/help, a wrong one), under the input
+  std::string chat_command_note;
 
-  // the picture viewer: fit to the window, wheel zooms around the mouse, drag moves, double click fits again
+  // ---- translating messages, as the app does (client/gui/chat.h) ----
+  // Off by default: every message shows as it was written. A right click on one translates it, and after that the
+  // page offers to always translate that person. The original stays, the translation is drawn under it. The
+  // gateway asks the service (the browser may not), only for the messages that are translated
+  struct translation_t {
+    bool pending = true;
+    std::string text, detected, error;
+  };
+  std::unordered_map<std::uint32_t, translation_t> translations;
+  // the ones the user hid again, so the automatic translation doesn't bring them back
+  std::unordered_set<std::uint32_t> translations_hidden;
+  int translation_backend = 0;
+  std::string translation_source = "auto";
+  std::string translation_target;
+  std::string translation_lingva = "https://lingva.ml";
+  bool translation_all = false;
+  // since when (unix seconds), so turning it on doesn't send a long history to the service
+  std::int64_t translation_all_since = 0;
+  std::map<std::string, std::int64_t> translation_users;
+  std::set<std::string> translation_declined;
+  std::optional<std::string> translation_suggest;
+  // the hosts' flags by channel (InputControl: they let their viewers drive the mouse and keyboard), and what this
+  // page holds down on the host while it has the mouse
+  std::unordered_map<std::uint16_t, std::uint8_t> host_flags;
+  bool control_captured = false;
+  std::vector<std::uint16_t> control_keys;
+  std::vector<int> control_buttons;
+  fan::vec2i control_last = fan::vec2i(-1, -1);
+  // translated because the user asked for that one: a success offers to always translate the person
+  std::unordered_set<std::uint32_t> translation_asked;
   struct picture_viewer_t {
     std::string name;
     fan::vec2 size = 0;
@@ -2133,6 +3027,8 @@ int main() {
     ecps.theme.accent = ecps.color_from_hex(accent.get<std::string>(), ecps.theme.accent);
   }
   ecps.apply_theme();
+  ecps.load_translation();
+  ecps.load_own_preview();
   ecps.connect();
   ecps.engine.loop([&] {
     ecps.render();

@@ -6,6 +6,7 @@ import dgram from 'node:dgram'
 import fs from 'node:fs'
 import net from 'node:net'
 import { EventEmitter } from 'node:events'
+import { VoiceListener, VoiceSender } from './voice.js'
 
 export const C2S = {
   KeepAlive: 0,
@@ -15,6 +16,10 @@ export const C2S = {
   JoinChannel: 4,
   RequestChannelList: 6,
   RequestChannelSessionList: 7,
+  // the host's mouse and keyboard, when it lets its viewers drive them (prot.h Channel_ScreenShare_View_ApplyToHost*)
+  ViewMousePosition: 10,
+  ViewMouseButton: 12,
+  ViewKeyboard: 13,
   ViewToShare: 14,
   FileOffer: 16,
   FileResponse: 17,
@@ -47,6 +52,7 @@ export const S2C = {
   KickedFromChannel: 7,
   ChannelList: 8,
   ChannelSessionList: 9,
+  SetFlag: 10,
   ViewToShare: 16,
   FileOffer: 18,
   FileResponse: 19,
@@ -72,8 +78,10 @@ const S2C_SIZE = [0, 80, 8, 7, 1, 7, 1, 3, 2, 4, 3, 10, 10, 10, 12, 5, 4, 4, 178
   5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2, 67, 149]
 
 // the ones after HostAudioData are asked of a newer server and ignored by an older one, so they are safe to send
-const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, VoiceData: 4, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9 }
-const UDP_S2C = { KeepAlive: 0, ViewStreamData: 1, ViewAudioData: 3, VoiceData: 4 }
+const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, VoiceData: 4, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9, VoiceFeedback: 10 }
+const UDP_S2C = { KeepAlive: 0, ViewStreamData: 1, ViewAudioData: 3, VoiceData: 4, VoiceFeedback: 5 }
+// a voice report after the channel target: Target, Loss, Count and Missing[16] (prot.h Channel_Voice_Feedback)
+const VOICE_FEEDBACK = 4 + 1 + 1 + 16 * 2
 
 const TCP_HEADER = 6
 const UDP_HEADER = 18
@@ -317,6 +325,7 @@ export class EcpsClient extends EventEmitter {
     this.closed = true
     clearInterval(this.keepAliveTimer)
     clearInterval(this.extrasTimer)
+    clearInterval(this.voiceTimer)
     this.tcp?.destroy()
     if (this.udp) {
       try {
@@ -605,6 +614,11 @@ export class EcpsClient extends EventEmitter {
         }
         break
       }
+      case S2C.SetFlag: {
+        // the host's flags for its viewers: whether it lets them drive its mouse and keyboard
+        this.emit('flag', { channel: body.readUInt16LE(0), flag: body[2] })
+        break
+      }
       case S2C.FileOffer:
       case S2C.FileResponse:
       case S2C.FileChunk:
@@ -835,9 +849,29 @@ export class EcpsClient extends EventEmitter {
     else if (command == UDP_S2C.ViewAudioData && parseAudioPacket(plain.subarray(2))) {
       this.emit('audio', plain.subarray(2))
     }
-    else if (command == UDP_S2C.VoiceData && plain.length >= 2 + 4) {
-      // the session id, then the same audio header and Opus the stream's sound has
-      this.emit('voice', Buffer.from(plain.subarray(2)))
+    else if (command == UDP_S2C.VoiceData && plain.length >= 2 + 4 + 2 + 1) {
+      // the session id, then the same audio header and Opus the stream's sound has. The copies a packet carries
+      // bring back lost ones: each packet goes to the browser once, as plain Opus with its own sequence
+      const session = plain.readUInt32LE(2)
+      const sequence = plain.readUInt16LE(6)
+      for (const p of this.voiceListener.onPacket(session, sequence, plain.subarray(8))) {
+        const head = Buffer.alloc(6)
+        head.writeUInt32LE(session, 0)
+        head.writeUInt16LE(p.sequence, 4)
+        this.emit('voice', Buffer.concat([head, p.opus]))
+      }
+    }
+    else if (command == UDP_S2C.VoiceFeedback && plain.length >= 2 + VOICE_FEEDBACK) {
+      // a listener's report on this browser's voice (Source, Loss, Count, Missing): what it missed goes again now,
+      // and its loss sets how many copies each packet carries
+      const count = Math.min(plain[7], 16)
+      const missing = []
+      for (let i = 0; i < count; ++i) {
+        missing.push(plain.readUInt16LE(8 + i * 2))
+      }
+      for (const e of this.voiceSender.onReport(plain.readUInt32LE(2), plain[6], missing)) {
+        this.writeVoice(e.sequence, e.opus)
+      }
     }
   }
 
@@ -953,6 +987,26 @@ export class EcpsClient extends EventEmitter {
     b.writeUInt32LE(this.channel.sessionId, 2)
     b[6] = (joined ? 1 : 0) | (joined && muted ? 2 : 0) | (joined ? 4 : 0)
     this.writeCommand(C2S.VoiceJoin, b)
+    // while in it, each speaker is told how its voice arrives here (see writeVoiceReports)
+    clearInterval(this.voiceTimer)
+    this.voiceListener.clear()
+    this.voiceTimer = joined ? setInterval(() => this.writeVoiceReports(), 50) : null
+  }
+
+  writeVoiceReports() {
+    if (!this.channel) {
+      return
+    }
+    for (const r of this.voiceListener.reports()) {
+      const b = Buffer.alloc(VOICE_FEEDBACK)
+      b.writeUInt32LE(r.speaker >>> 0, 0)
+      b[4] = r.loss
+      b[5] = Math.min(r.missing.length, 16)
+      for (let i = 0; i < b[5]; ++i) {
+        b.writeUInt16LE(r.missing[i], 6 + i * 2)
+      }
+      this.writeUdp(UDP_C2S.VoiceFeedback, Buffer.concat([this.channelTarget(), b]))
+    }
   }
 
   // no audio at all: the server answers with Channel_Voice_Members, so the list is there before anyone joins
@@ -962,16 +1016,55 @@ export class EcpsClient extends EventEmitter {
     }
   }
 
-  // the browser's microphone, an Opus packet
+  // the browser's microphone, an Opus packet. It carries copies of the ones before it, as the app's do
   sendVoice(opus) {
     if (!this.channel || !opus.length || opus.length > MAX_OPUS) {
       return
     }
-    const target = Buffer.alloc(6)
-    target.writeUInt16LE(this.channel.id, 0)
-    target.writeUInt32LE(this.channel.sessionId, 2)
-    this.writeUdp(UDP_C2S.VoiceData, Buffer.concat([target, writeAudioPacket(this.voiceSequence++, opus)]))
-    this.voiceSequence &= 0xffff
+    const sequence = this.voiceSequence
+    this.voiceSequence = (this.voiceSequence + 1) & 0xffff
+    this.writeVoice(sequence, this.voiceSender.pack(sequence, Buffer.from(opus)))
+  }
+
+  // the host's pointer to a place on its screen (pixels of the stream), a button (0 left, 1 right, 2 middle, 3 and 4
+  // the wheel up and down) or a key (a scancode, 0xE0xx for the extended ones). The host acts on them only while it
+  // allows it, the server passes them on
+  hostPointer(x, y) {
+    if (!this.channel) {
+      return
+    }
+    const b = Buffer.alloc(8)
+    b.writeInt32LE(x | 0, 0)
+    b.writeInt32LE(y | 0, 4)
+    this.writeCommand(C2S.ViewMousePosition, Buffer.concat([this.channelTarget(), b]))
+  }
+
+  hostButton(button, down, x, y) {
+    if (!this.channel) {
+      return
+    }
+    const b = Buffer.alloc(10)
+    b[0] = button & 0xff
+    b[1] = down ? 1 : 0
+    b.writeInt32LE(x | 0, 2)
+    b.writeInt32LE(y | 0, 6)
+    this.writeCommand(C2S.ViewMouseButton, Buffer.concat([this.channelTarget(), b]))
+  }
+
+  hostKey(scancode, down) {
+    if (!this.channel) {
+      return
+    }
+    const b = Buffer.alloc(3)
+    b.writeUInt16LE(scancode & 0xffff, 0)
+    b[2] = down ? 1 : 0
+    this.writeCommand(C2S.ViewKeyboard, Buffer.concat([this.channelTarget(), b]))
+  }
+
+  writeVoice(sequence, body) {
+    if (this.channel) {
+      this.writeUdp(UDP_C2S.VoiceData, Buffer.concat([this.channelTarget(), writeAudioPacket(sequence, body)]))
+    }
   }
 
   async pumpFrames() {
@@ -1013,6 +1106,9 @@ export class EcpsClient extends EventEmitter {
   frameIndex = 0
   audioSequence = 0
   voiceSequence = 0
+  voiceSender = new VoiceSender()
+  voiceListener = new VoiceListener()
+  voiceTimer = null
   // the server has said who shares (S2C.Streamers): it knows the commands to pick a screen and to announce sharing.
   // An older one closes the connection on them
   multiStream = false

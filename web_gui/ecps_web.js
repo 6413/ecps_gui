@@ -133,6 +133,9 @@ addToLibrary({
       ecps.closeDecoder()
       ecps.decoder = new VideoDecoder({
         output: frame => {
+          if (ecps.pip) {
+            ecps.pipFrame(frame)
+          }
           ecps.pending?.close()
           ecps.pending = frame
         },
@@ -170,7 +173,136 @@ addToLibrary({
         ecps.decoder.close()
       }
       ecps.decoder = null
+    },
+
+    // The mini player: the browser's picture-in-picture window, the app's mini player in a page. It shows a video
+    // element, so the decoded frames also go into a track for it: a MediaStreamTrackGenerator where the browser has
+    // one, else a canvas drawn with each frame and captured
+    pipFrame: function(frame) {
+      const pip = ecps.pip
+      if (pip.writer) {
+        // a frame the window hasn't taken yet is skipped, the newest one counts
+        if (pip.writer.desiredSize > 0) {
+          pip.writer.write(frame.clone()).catch(() => {})
+        }
+        return
+      }
+      if (pip.canvas.width != frame.displayWidth || pip.canvas.height != frame.displayHeight) {
+        pip.canvas.width = frame.displayWidth
+        pip.canvas.height = frame.displayHeight
+      }
+      pip.context.drawImage(frame, 0, 0)
+    },
+    pipOpen: async function() {
+      if (ecps.pip || !document.pictureInPictureEnabled) {
+        return
+      }
+      const pip = { video: document.createElement('video') }
+      let track
+      if (typeof MediaStreamTrackGenerator != 'undefined') {
+        track = new MediaStreamTrackGenerator({ kind: 'video' })
+        pip.writer = track.writable.getWriter()
+      }
+      else {
+        pip.canvas = document.createElement('canvas')
+        pip.canvas.width = Math.max(ecps.width ?? 0, 16)
+        pip.canvas.height = Math.max(ecps.height ?? 0, 16)
+        pip.context = pip.canvas.getContext('2d')
+        track = pip.canvas.captureStream().getVideoTracks()[0]
+      }
+      pip.track = track
+      pip.video.muted = true
+      pip.video.playsInline = true
+      pip.video.srcObject = new MediaStream([track])
+      pip.video.addEventListener('leavepictureinpicture', () => ecps.pipClose())
+      ecps.pip = pip
+      try {
+        await pip.video.play()
+        await pip.video.requestPictureInPicture()
+      }
+      catch (e) {
+        console.error('picture in picture:', e)
+        ecps.pipClose()
+      }
+    },
+    pipClose: function() {
+      const pip = ecps.pip
+      if (!pip) {
+        return
+      }
+      ecps.pip = null
+      if (document.pictureInPictureElement == pip.video) {
+        document.exitPictureInPicture().catch(() => {})
+      }
+      pip.writer?.close().catch(() => {})
+      pip.track?.stop()
+      pip.video.srcObject = null
     }
+  },
+
+  // the mini player: on or off, and whether this browser has one at all
+  ecps_pip_supported: () => document.pictureInPictureEnabled ? 1 : 0,
+  ecps_pip_toggle__deps: ['$ecps'],
+  ecps_pip_toggle: () => {
+    if (ecps.pip) {
+      ecps.pipClose()
+    }
+    else {
+      ecps.pipOpen()
+    }
+  },
+  ecps_pip_open__deps: ['$ecps'],
+  ecps_pip_open: () => ecps.pip ? 1 : 0,
+
+  // your own share small in the corner of the stream watched, as in the app: the capture bridge.js shares
+  // (globalThis.ecpsOwnStream) through a hidden video element into a texture of its own
+  ecps_own_update__deps: ['$ecps', '$WebGPU'],
+  ecps_own_update: (device_id, size) => {
+    const stream = globalThis.ecpsOwnStream
+    if (!stream || !stream.getVideoTracks().some(t => t.readyState == 'live')) {
+      if (ecps.ownVideo) {
+        ecps.ownVideo.srcObject = null
+        ecps.ownVideo = null
+      }
+      HEAP32[size >> 2] = 0
+      HEAP32[(size >> 2) + 1] = 0
+      return 0
+    }
+    if (!ecps.ownVideo || ecps.ownVideo.srcObject != stream) {
+      ecps.ownVideo = document.createElement('video')
+      ecps.ownVideo.muted = true
+      ecps.ownVideo.playsInline = true
+      ecps.ownVideo.srcObject = stream
+      ecps.ownVideo.play().catch(() => {})
+    }
+    const video = ecps.ownVideo
+    const w = video.videoWidth, h = video.videoHeight
+    if (w && h && video.readyState >= 2) {
+      const device = WebGPU.mgrDevice.get(device_id)
+      if (w != ecps.ownWidth || h != ecps.ownHeight) {
+        ecps.ownTexture?.destroy()
+        if (ecps.ownView) {
+          WebGPU.mgrTextureView.release(ecps.ownView)
+        }
+        ecps.ownTexture = device.createTexture({
+          size: [w, h],
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        })
+        ecps.ownView = WebGPU.mgrTextureView.create(ecps.ownTexture.createView())
+        ecps.ownWidth = w
+        ecps.ownHeight = h
+      }
+      // at most 30 times a second, as the app's own preview: the watched stream keeps the GPU's time
+      const now = performance.now()
+      if (!ecps.ownAt || now - ecps.ownAt >= 33) {
+        ecps.ownAt = now
+        device.queue.copyExternalImageToTexture({ source: video }, { texture: ecps.ownTexture }, [w, h])
+      }
+    }
+    HEAP32[size >> 2] = ecps.ownWidth ?? 0
+    HEAP32[(size >> 2) + 1] = ecps.ownHeight ?? 0
+    return ecps.ownView ?? 0
   },
 
   ecps_ws_open__deps: ['$ecps', '$stringToNewUTF8', 'free', 'ecps_on_open', 'ecps_on_text', 'ecps_on_close'],

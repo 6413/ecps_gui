@@ -8,6 +8,7 @@ import { WebSocketServer } from 'ws'
 import { EcpsClient, FRAME_AUDIO, FRAME_KEY, FRAME_VOICE } from './ecps.js'
 import { FRAME_FILE, FileTransfers } from './transfer.js'
 import { RecordingShare, canTranscode } from './recorder.js'
+import { translate } from './translate.js'
 
 // a recording from a browser without an H.264 encoder (Firefox): its video and its audio, turned into H.264 and
 // Opus by ffmpeg here
@@ -120,6 +121,7 @@ function bridge(ws) {
     ecps.on('draw', piece => send({ t: 'draw', ...piece }))
     ecps.on('voiceMembers', info => send({ t: 'voiceMembers', ...info }))
     ecps.on('voiceMuted', info => send({ t: 'voiceMuted', ...info }))
+    ecps.on('flag', info => send({ t: 'hostFlag', ...info }))
     ecps.on('keyframeWanted', () => send({ t: 'keyframe' }))
     ecps.on('closed', reason => {
       send({ t: 'closed', reason })
@@ -232,6 +234,27 @@ function bridge(ws) {
       }
       case 'voiceJoin': {
         ecps.voiceJoin(message.joined === true, message.muted === true)
+        break
+      }
+      // driving the watched host's mouse and keyboard, while it allows that
+      case 'hostPointer': {
+        ecps.hostPointer(Number(message.x), Number(message.y))
+        break
+      }
+      case 'hostButton': {
+        ecps.hostButton(Number(message.button), message.down === true, Number(message.x), Number(message.y))
+        break
+      }
+      case 'hostKey': {
+        ecps.hostKey(Number(message.scancode), message.down === true)
+        break
+      }
+      case 'translate': {
+        // a chat message to translate; the answer carries the same id back
+        if (typeof message.text == 'string' && message.text.length <= 8000) {
+          const id = message.id
+          translate(message).then(result => send({ t: 'translation', id, ...result }))
+        }
         break
       }
       case 'keyframe': {

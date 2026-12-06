@@ -250,10 +250,13 @@ export class Sharer {
     this.keyframeWanted = true
   }
 
-  stop() {
+  // keepStream: the connection dropped, the capture stays so sharing goes on after the reconnect without asking
+  stop(keepStream = false) {
     this.stopped = true
     clearInterval(this.timer)
-    this.stream.getTracks().forEach(track => track.stop())
+    if (!keepStream) {
+      this.stream.getTracks().forEach(track => track.stop())
+    }
     if (this.encoder && this.encoder.state != 'closed') {
       this.encoder.close()
     }
@@ -369,14 +372,16 @@ export class RecordingSharer {
   videoBytes = 0
   statsAt = performance.now()
 
-  stop() {
+  stop(keepStream = false) {
     this.stopped = true
     for (const recorder of this.recorders ?? []) {
       if (recorder.state != 'inactive') {
         recorder.stop()
       }
     }
-    this.stream.getTracks().forEach(track => track.stop())
+    if (!keepStream) {
+      this.stream.getTracks().forEach(track => track.stop())
+    }
   }
 
   stopped = false
