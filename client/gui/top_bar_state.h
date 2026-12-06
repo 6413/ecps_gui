@@ -18,6 +18,8 @@
     ui["lossless"] = lossless;
     ui["decode_on_gpu"] = decode_on_gpu;
   ui["phone_upload"] = phone_upload_enabled;
+    ui["picture_compress"] = picture_compress;
+    ui["picture_quality"] = picture_quality;
     ui["stats_mode"] = top_bar_stats_mode;
     ui["auto_update"] = auto_update;
     ui["mini_width"] = mini_player_size.x;

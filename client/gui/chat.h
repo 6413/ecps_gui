@@ -102,6 +102,16 @@
   std::vector<std::string> chat_dropped_files;
   // files chosen to send, shown above the input until Enter or Send
   std::vector<std::string> chat_pending_files;
+  // config "picture_compress" / "picture_quality": pictures sent from the chat go as WebP at that quality (1-100),
+  // or as they are. Made smaller off the render thread, sent when done (chat_send_compressed_done)
+  bool picture_compress = false;
+  int picture_quality = 80;
+  struct compressed_send_t {
+    ecps_backend_t::Protocol_ChannelID_t channel_id;
+    std::string path;
+  };
+  std::mutex compressed_mutex;
+  std::vector<compressed_send_t> compressed_done;
   // what a typed /command said back (a bad path, an unknown command), shown above the input until the next send
   std::string chat_command_note;
   static constexpr f32_t chat_pending_height = 72.f;
@@ -778,9 +788,54 @@
   }
 
   // a copy of a file where the user picks
+  // the name the save dialog starts with: the file's own, or a GUID when it has none of its own (a pasted picture
+  // is sent as image-<time>.png)
+  static std::string chat_save_name(const std::string& source) {
+    std::filesystem::path path = ecps_backend_t::file_fs_path(source);
+    std::string stem = ecps_backend_t::file_utf8(path.stem());
+    std::string extension = ecps_backend_t::file_utf8(path.extension());
+    bool generic = stem.empty() || stem == "ecps_clipboard";
+    if (!generic && stem.rfind("image-", 0) == 0) {
+      generic = stem.size() > 6 && std::all_of(stem.begin() + 6, stem.end(), [](char c) { return c >= '0' && c <= '9'; });
+    }
+    if (!generic) {
+      return stem + extension;
+    }
+    std::random_device device;
+    std::mt19937_64 random(((std::uint64_t)device() << 32) ^ device() ^ (std::uint64_t)std::chrono::steady_clock::now().time_since_epoch().count());
+    std::uint64_t high = random(), low = random();
+    high = (high & ~0xf000ull) | 0x4000ull;                     // version 4
+    low = (low & 0x3fffffffffffffffull) | 0x8000000000000000ull; // variant 1
+    char guid[40];
+    std::snprintf(guid, sizeof(guid), "%08x-%04x-%04x-%04x-%012llx", (unsigned)(high >> 32), (unsigned)((high >> 16) & 0xffff),
+      (unsigned)(high & 0xffff), (unsigned)(low >> 48), (unsigned long long)(low & 0xffffffffffffull));
+    return guid + (extension.empty() ? std::string(".png") : extension);
+  }
+
+  // where the save dialog opens: Windows remembers the last folder itself, elsewhere it would be the program's
+  // own folder, so Pictures (or Downloads, or home)
+  static std::string chat_save_folder() {
+  #if defined(_WIN32)
+    return {};
+  #else
+    const char* home = std::getenv("HOME");
+    if (!home || !*home) {
+      return {};
+    }
+    std::error_code ec;
+    for (const char* sub : { "Pictures", "Kuvat", "Downloads", "Lataukset" }) {
+      auto folder = std::filesystem::path(home) / sub;
+      if (std::filesystem::is_directory(folder, ec)) {
+        return folder.string();
+      }
+    }
+    return home;
+  #endif
+  }
+
   static void chat_save_copy(const std::string& source) {
-    std::string name = ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(source).filename());
-    fan::graphics::save_file("", [source, name](std::string_view target) {
+    std::string name = chat_save_name(source);
+    fan::graphics::save_file_named("", name, chat_save_folder(), [source, name](std::string_view target) {
       std::error_code ec;
       std::filesystem::path to = ecps_backend_t::file_fs_path(std::string(target));
       if (!to.has_extension()) {
@@ -1177,7 +1232,95 @@
   }
 
   // files into the chat: offered to everyone else in the channel, one line in the chat for each
+  // a still picture that WebP can make smaller: not a GIF (it may move) and not WebP already
+  static bool chat_compressible_picture(const std::string& path) {
+    std::string extension = std::filesystem::path(path).extension().string();
+    for (auto& c : extension) {
+      c = (char)std::tolower((unsigned char)c);
+    }
+    return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga";
+  }
+
+  // the WebP copy of a picture next to the other chat pictures, or the picture itself when that fails or isn't smaller
+  static std::string chat_compress_picture(const std::string& path, int quality) {
+    auto image = ecps_load_image(path);
+    if (!image || !image->valid() || (image->channels != 3 && image->channels != 4)) {
+      return path;
+    }
+    std::size_t pixels = (std::size_t)image->size.x * image->size.y;
+    std::vector<std::uint8_t> rgba(pixels * 4);
+    if (image->channels == 4) {
+      std::memcpy(rgba.data(), image->data.get(), rgba.size());
+    }
+    else {
+      fan::image::convert_channels(image->data.get(), rgba.data(), pixels, 3, 4);
+    }
+    std::filesystem::path source = ecps_backend_t::file_fs_path(path);
+    // a name of its own: an earlier one of the same name may still be on its way
+    std::filesystem::path folder = ecps_backend_t::file_fs_path(chat_picture_folder());
+    std::filesystem::path target = folder / source.stem();
+    target += ".webp";
+    std::error_code exists_ec;
+    for (int i = 1; std::filesystem::exists(target, exists_ec) && i < 1000; ++i) {
+      target = folder / source.stem();
+      target += "-" + std::to_string(i) + ".webp";
+    }
+    std::string target_utf8 = ecps_backend_t::file_utf8(target);
+    if (!fan::image::write(target_utf8, rgba.data(), fan::vec2i(image->size), 4, (f32_t)quality)) {
+      return path;
+    }
+    std::error_code ec;
+    auto before = std::filesystem::file_size(source, ec);
+    auto after = std::filesystem::file_size(target, ec);
+    if (ec || after == 0 || after >= before) {
+      std::filesystem::remove(target, ec);
+      return path;
+    }
+    return target_utf8;
+  }
+
+  // compressed pictures that are ready go out now
+  void chat_send_compressed_done() {
+    std::vector<compressed_send_t> done;
+    {
+      std::lock_guard<std::mutex> lock(compressed_mutex);
+      done.swap(compressed_done);
+    }
+    for (auto& item : done) {
+      chat_send_files_now(item.channel_id, { item.path });
+    }
+  }
+
   void chat_send_files(ecps_backend_t::Protocol_ChannelID_t channel_id, const std::vector<std::string>& paths) {
+    if (!picture_compress) {
+      chat_send_files_now(channel_id, paths);
+      return;
+    }
+    std::vector<std::string> now;
+    std::vector<std::string> pictures;
+    for (const auto& path : paths) {
+      (chat_compressible_picture(path) ? pictures : now).push_back(path);
+    }
+    chat_send_files_now(channel_id, now);
+    if (pictures.empty()) {
+      return;
+    }
+    // a big picture takes a moment to encode: a short worker of its own, like a pasted picture's save, so the
+    // window doesn't stop meanwhile. It ends when they are done
+    std::thread([this, channel_id, pictures, quality = std::clamp(picture_quality, 1, 100)] {
+      worker_thread_scope_t worker_scope; // closing waits for it
+      for (const auto& path : pictures) {
+        if (app_stopping.load()) {
+          return;
+        }
+        std::string sent = chat_compress_picture(path, quality);
+        std::lock_guard<std::mutex> lock(compressed_mutex);
+        compressed_done.push_back({ channel_id, std::move(sent) });
+      }
+    }).detach();
+  }
+
+  void chat_send_files_now(ecps_backend_t::Protocol_ChannelID_t channel_id, const std::vector<std::string>& paths) {
     auto peers = drop_peers(channel_id);
     for (const auto& path : paths) {
       std::error_code ec;

@@ -83,6 +83,9 @@ struct ecps_gui_t {
       if (config.contains("auto_join") && config["auto_join"].is_string()) {
         auto_join_host = config["auto_join"].get<std::string>();
       }
+      if (config.contains("last_channel") && config["last_channel"].is_string()) {
+        last_channel = config["last_channel"].get<std::string>();
+      }
       if (config.contains("theme") && config["theme"].is_object()) {
         load_theme(config["theme"]);
       }
@@ -111,6 +114,8 @@ struct ecps_gui_t {
         draw_overlay = ui.value("draw_overlay", false);
         lossless = ui.value("lossless", false);
         decode_on_gpu = ui.value("decode_on_gpu", true);
+        picture_compress = ui.value("picture_compress", false);
+        picture_quality = std::clamp(ui.value("picture_quality", 80), 1, 100);
   // phone upload is out of the window: a saved "on" no longer starts its page
   phone_upload_enabled = false;
       }

@@ -127,6 +127,11 @@
   std::uint32_t username_seen_seq = 0;
 
   std::string auto_join_host;
+  // config "last_channel": the channel (not our own) we were in when the program closed, joined first on the next
+  // start, before the auto join one. Set when a channel is joined, cleared when it is left by hand
+  std::string last_channel;
+  bool last_channel_queued = false;
+  void remember_last_channel(const std::string& name);
   // our own channel opened by itself on connecting: joined back when the server still has it, made again when not
   bool auto_host = false;
   std::chrono::steady_clock::time_point auto_host_next_try;

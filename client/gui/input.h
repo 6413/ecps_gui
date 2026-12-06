@@ -164,6 +164,7 @@
     update_stale_picture();
     update_debug_sample();
     update_auto_join();
+    chat_send_compressed_done();
     update_server_voice();
     update_server_logs();
     update_resume_share();

@@ -1035,6 +1035,24 @@ void render_thread_t::ecps_gui_t::render_chat_settings_tab() {
       std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);
 
+    settings_section_icon(icon_e::chat, "PICTURES YOU SEND");
+    if (gui::settings_switch("Compress pictures", &picture_compress,
+      "On: pictures go as WebP at the quality below, much smaller and faster to send. Off: lossless, exactly as they are")) {
+      save_ui_config();
+    }
+    if (picture_compress) {
+      gui::settings_row("Quality", [&] {
+        gui::set_next_item_width(-1.f);
+        if (gui::slider("##picture_quality", &picture_quality, 1, 100)) {
+          picture_quality = std::clamp(picture_quality, 1, 100);
+        }
+        if (gui::is_item_deactivated_after_edit()) {
+          save_ui_config();
+        }
+      });
+      settings_hint("100 is nearly lossless, 80 looks the same to most eyes. GIFs and WebPs go as they are, and so does a picture the WebP would not make smaller.");
+    }
+
     settings_section_icon(icon_e::chat, "TRANSLATION");
 #if !defined(ECPS_CHAT_TRANSLATION_HTTP)
     settings_warning("This build has no HTTP client: translation needs a clang build.");

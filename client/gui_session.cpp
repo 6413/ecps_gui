@@ -358,6 +358,11 @@ void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
     write_to_config("auto_join", host_name);
   }
 
+void render_thread_t::ecps_gui_t::remember_last_channel(const std::string& name) {
+    last_channel = name;
+    write_to_config("last_channel", name);
+  }
+
 void render_thread_t::ecps_gui_t::update_auto_join() {
     {
       std::lock_guard<std::mutex> lock(ecps_backend.rejoin_mutex);
@@ -379,6 +384,33 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         if (!resume_share.own && std::find(resume_join.begin(), resume_join.end(), reshare) == resume_join.end()) {
           resume_join.push_back(reshare);
         }
+      }
+    }
+    // where we were when the program closed: joined again like after an update, unless an update's state says where
+    if (!last_channel_queued) {
+      last_channel_queued = true;
+      if (resume_join.empty() && !last_channel.empty()) {
+        resume_join.push_back(last_channel);
+        if (resume_select.empty()) {
+          resume_select = last_channel;
+        }
+      }
+    }
+    // the channel we are in now is the one to come back to
+    if (ecps_backend.connected && ecps_backend.channel_list_received) {
+      const std::string* joined = nullptr;
+      bool last_joined = false;
+      for (const auto& channel : ecps_backend.available_channels) {
+        if (channel.host_session_id.i == ecps_backend.session_id.i || !ecps_backend.is_channel_joined(channel.channel_id)) {
+          continue;
+        }
+        last_joined |= channel.name == last_channel;
+        if (!joined) {
+          joined = &channel.name;
+        }
+      }
+      if (joined && !last_joined) {
+        remember_last_channel(*joined);
       }
     }
     if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host) {
@@ -462,27 +494,47 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       }
     }
 
-    std::vector<std::string> wanted = resume_join;
-    if (!auto_join_host.empty()) {
-      wanted.push_back(auto_join_host);
-    }
+    // only one channel (besides our own) is joined by itself: where we were before an update or when the program
+    // closed comes first, the auto join one only when none of those is on the server. In another channel already,
+    // or a join on its way, nothing more is joined
+    auto own_channel = [](const ecps_backend_t::channel_list_info_t& channel) {
+      return channel.host_session_id.i == ecps_backend.session_id.i;
+    };
+    bool busy = false;
     for (const auto& channel : ecps_backend.available_channels) {
-      if (std::find(wanted.begin(), wanted.end(), channel.name) == wanted.end() || left_channels.count(channel.name)) {
+      if (own_channel(channel)) {
         continue;
-      }
-      if (channel.host_session_id.i == ecps_backend.session_id.i) {
-        continue; // our own channel
       }
       if (ecps_backend.is_channel_joined(channel.channel_id)) {
         resume_join.erase(std::remove(resume_join.begin(), resume_join.end(), channel.name), resume_join.end());
-        continue;
+        busy = true;
       }
       auto tried = auto_join_tried.find(channel.name);
-      if (tried != auto_join_tried.end() && now - tried->second < std::chrono::seconds(6)) {
-        continue; // a join for it is on its way
+      busy |= tried != auto_join_tried.end() && now - tried->second < std::chrono::seconds(6);
+    }
+    const ecps_backend_t::channel_list_info_t* pick = nullptr;
+    auto find_joinable = [&](const std::string& name) -> const ecps_backend_t::channel_list_info_t* {
+      if (name.empty() || left_channels.count(name)) {
+        return nullptr;
       }
-      auto_join_tried[channel.name] = now;
-      backend_queue([id = channel.channel_id]() -> fan::event::task_t {
+      for (const auto& channel : ecps_backend.available_channels) {
+        if (channel.name == name && !own_channel(channel)) {
+          return &channel;
+        }
+      }
+      return nullptr;
+    };
+    for (const auto& name : resume_join) {
+      if ((pick = find_joinable(name))) {
+        break;
+      }
+    }
+    if (!pick) {
+      pick = find_joinable(auto_join_host);
+    }
+    if (!busy && pick) {
+      auto_join_tried[pick->name] = now;
+      backend_queue([id = pick->channel_id]() -> fan::event::task_t {
         if (auto joined = co_await ecps_expected(ecps_backend.channel_join(id)); !joined) {
           co_return;
         }

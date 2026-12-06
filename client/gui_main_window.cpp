@@ -227,6 +227,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::leave_channel(ecps_back
           gui_ptr->left_channels.insert(channel.name);
           auto& rejoin = gui_ptr->resume_join;
           rejoin.erase(std::remove(rejoin.begin(), rejoin.end(), channel.name), rejoin.end());
+          if (gui_ptr->last_channel == channel.name) {
+            gui_ptr->remember_last_channel(std::string());
+          }
           fan::print("left channel " + channel.name + ", not joined again by itself");
         }
       }
@@ -243,10 +246,18 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::leave_channel(ecps_back
 void render_thread_t::ecps_gui_t::channel_list_window_t::join_channel(ecps_backend_t::Protocol_ChannelID_t channel_id) {
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   gui_ptr->selected_channel_id = channel_id;
+  // one channel at a time (our own aside): the one we were in is left first
+  std::vector<ecps_backend_t::Protocol_ChannelID_t> others;
   for (const auto& channel : ecps_backend.available_channels) {
     if (channel.channel_id.i == channel_id.i) {
       gui_ptr->left_channels.erase(channel.name);
     }
+    else if (ecps_backend.is_channel_joined(channel.channel_id) && channel.host_session_id.i != ecps_backend.session_id.i) {
+      others.push_back(channel.channel_id);
+    }
+  }
+  for (auto other : others) {
+    leave_channel(other);
   }
   gui_ptr->backend_queue([channel_id]() -> fan::event::task_t {
     if (auto joined = co_await ecps_expected(ecps_backend.channel_join(channel_id)); !joined) {
