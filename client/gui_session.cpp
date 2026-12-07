@@ -1037,10 +1037,19 @@ void render_thread_t::ecps_gui_t::update_stream_state() {
     }
     auto now = std::chrono::steady_clock::now();
     bool refresh = now - stream_state_sent_at > std::chrono::seconds(10);
+    std::vector<std::uint32_t> seen;
     for (const auto& channel : ecps_backend.channel_info) {
       std::uint32_t key = (std::uint32_t)channel.channel_id.i;
+      // one state for a channel: were it listed twice, its entries would otherwise say on and off in turn
+      if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+        continue;
+      }
+      seen.push_back(key);
+      bool streaming = false;
+      for (const auto& other : ecps_backend.channel_info) {
+        streaming |= other.channel_id.i == channel.channel_id.i && other.is_streaming;
+      }
       auto sent = stream_state_sent.find(key);
-      bool streaming = channel.is_streaming;
       if (sent == stream_state_sent.end() && !streaming) {
         stream_state_sent[key] = false; // nothing to say yet
         continue;

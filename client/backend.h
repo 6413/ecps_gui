@@ -571,6 +571,7 @@ inline struct ecps_backend_t {
     tcp_secure_ready = false;
     should_stop_tcp_read.store(true);
     session_id = {};
+    joins_on_the_way.clear();
     udp_crypto = {};
     server_new = false;
     voice_joined.store(false);
@@ -757,9 +758,19 @@ inline struct ecps_backend_t {
   fan::event::task_t channel_join(Protocol_ChannelID_t channel_id, bool is_own_channel = false, std::string password = {}) {
     channel_info_t ci;
     password = trim_password(password);
+    bool password_given = !password.empty();
     if (password.empty() && !is_own_channel) {
       password = saved_password(channel_id);
     }
+    // already in it, or a join on its way: a second one would put us in the channel twice, and the two entries would
+    // tell the server sharing and not sharing in turn. Only a password typed in goes next to a join without one
+    std::uint32_t key = (std::uint32_t)channel_id.i;
+    bool on_the_way = std::find(joins_on_the_way.begin(), joins_on_the_way.end(), key) != joins_on_the_way.end();
+    if (auto* existing = find_channel(channel_id); (existing && (existing->join_confirmed || !password_given)) ||
+      (on_the_way && !password_given)) {
+      co_return;
+    }
+    joins_on_the_way.push_back(key);
     // our own channel takes one only when given (the kept one we join back after a restart): a new one has none
     if (!password.empty()) {
       Protocol_C2S_t::JoinChannelPassword_t rest;
@@ -776,6 +787,9 @@ inline struct ecps_backend_t {
     ci.joined_at.start();
     ci.is_own = is_own_channel;
     channel_info.emplace_back(ci);
+    if (auto it = std::find(joins_on_the_way.begin(), joins_on_the_way.end(), key); it != joins_on_the_way.end()) {
+      joins_on_the_way.erase(it);
+    }
     voice_probes.set((std::uint32_t)channel_id.i, 0, 5);
     chat_probes.set((std::uint32_t)channel_id.i, 0,
       Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Chat_Probe_t>());
@@ -1511,6 +1525,8 @@ inline struct ecps_backend_t {
     int flag = 0;
   };
   std::vector<channel_info_t> channel_info;
+  // joins written to the server but not yet in channel_info: a second join of the same channel meanwhile is not sent
+  std::vector<std::uint32_t> joins_on_the_way;
 
   channel_info_t* find_channel(Protocol_ChannelID_t channel_id) {
     for (auto& channel : channel_info) {
