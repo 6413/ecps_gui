@@ -840,19 +840,78 @@
   #endif
   }
 
-  static void chat_save_copy(const std::string& source) {
+  // the picture as WebP at the quality picked, lossless when that is smaller (a screenshot of text)
+  static bool chat_write_webp(const std::string& source, const std::filesystem::path& to, int quality) {
+    auto image = ecps_load_image(source);
+    if (!image || !image->valid() || (image->channels != 3 && image->channels != 4)) {
+      return false;
+    }
+    std::size_t pixels = (std::size_t)image->size.x * image->size.y;
+    std::vector<std::uint8_t> rgba(pixels * 4);
+    if (image->channels == 4) {
+      std::memcpy(rgba.data(), image->data.get(), rgba.size());
+    }
+    else {
+      fan::image::convert_channels(image->data.get(), rgba.data(), pixels, 3, 4);
+    }
+    fan::vec2 size((f32_t)image->size.x, (f32_t)image->size.y);
+    std::uint8_t* lossy = nullptr;
+    std::uint8_t* lossless = nullptr;
+    std::size_t lossy_size = fan::webp::encode_rgba(rgba.data(), size, (f32_t)quality, &lossy);
+    std::size_t lossless_size = fan::webp::encode_lossless_rgba(rgba.data(), size, &lossless);
+    bool use_lossless = lossless_size && (!lossy_size || lossless_size < lossy_size);
+    std::uint8_t* best = use_lossless ? lossless : lossy;
+    std::size_t best_size = use_lossless ? lossless_size : lossy_size;
+    bool written = best && best_size &&
+      fan::io::file::write(ecps_backend_t::file_utf8(to), std::string((const char*)best, best_size), std::ios_base::binary);
+    if (lossy) {
+      fan::webp::free_image(lossy);
+    }
+    if (lossless) {
+      fan::webp::free_image(lossless);
+    }
+    return written;
+  }
+
+  // a picture that isn't WebP yet can be saved as one: offered first while Compress pictures is on, the original
+  // type is the other choice. The type of the name picked decides: .webp is converted, anything else is the file as it is
+  void chat_save_copy(const std::string& source) {
     std::string name = chat_save_name(source);
-    // the file's own type in "Save as type", it was empty
     std::string type = ecps_backend_t::file_utf8(std::filesystem::path(name).extension());
     if (!type.empty() && type[0] == '.') {
       type.erase(0, 1);
     }
-    fan::graphics::save_file_named(type, name, chat_save_folder(), [source, name](std::string_view target) {
-      std::error_code ec;
+    std::string filter = type;
+    if (chat_compressible_picture(source)) {
+      if (picture_compress) {
+        filter = "webp;" + type;
+        name = ecps_backend_t::file_utf8(std::filesystem::path(name).replace_extension(".webp"));
+      }
+      else {
+        filter = type + ";webp";
+      }
+    }
+    int quality = std::clamp(picture_quality, 1, 100);
+    fan::graphics::save_file_named(filter, name, chat_save_folder(), [source, name, quality](std::string_view target) {
       std::filesystem::path to = ecps_backend_t::file_fs_path(std::string(target));
       if (!to.has_extension()) {
         to += std::filesystem::path(name).extension();
       }
+      std::string extension = ecps_backend_t::file_utf8(to.extension());
+      for (auto& c : extension) {
+        c = (char)std::tolower((unsigned char)c);
+      }
+      if (extension == ".webp" && chat_compressible_picture(source)) {
+        // a 4K picture takes a moment to encode: a short worker, the window doesn't wait
+        std::thread([source, to, quality] {
+          worker_thread_scope_t worker_scope;
+          if (!chat_write_webp(source, to, quality)) {
+            fan::print("picture: could not save " + ecps_backend_t::file_utf8(to.filename()) + " as WebP");
+          }
+        }).detach();
+        return;
+      }
+      std::error_code ec;
       std::filesystem::copy_file(ecps_backend_t::file_fs_path(source), to, std::filesystem::copy_options::overwrite_existing, ec);
     });
   }
