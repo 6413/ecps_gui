@@ -106,6 +106,13 @@
   // or as they are. Made smaller off the render thread, sent when done (chat_send_compressed_done)
   bool picture_compress = false;
   int picture_quality = 80;
+  // config "picture_compress_asked": the first picture sent asks whether to compress, the answer is kept. The
+  // pictures wait in picture_ask_* until it is answered
+  bool picture_compress_asked = false;
+  bool picture_ask_requested = false;
+  ecps_backend_t::Protocol_ChannelID_t picture_ask_channel{};
+  std::vector<std::string> picture_ask_paths;
+  void render_picture_compress_ask();
   struct compressed_send_t {
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     std::string path;
@@ -835,7 +842,12 @@
 
   static void chat_save_copy(const std::string& source) {
     std::string name = chat_save_name(source);
-    fan::graphics::save_file_named("", name, chat_save_folder(), [source, name](std::string_view target) {
+    // the file's own type in "Save as type", it was empty
+    std::string type = ecps_backend_t::file_utf8(std::filesystem::path(name).extension());
+    if (!type.empty() && type[0] == '.') {
+      type.erase(0, 1);
+    }
+    fan::graphics::save_file_named(type, name, chat_save_folder(), [source, name](std::string_view target) {
       std::error_code ec;
       std::filesystem::path to = ecps_backend_t::file_fs_path(std::string(target));
       if (!to.has_extension()) {
@@ -1266,16 +1278,39 @@
       target += "-" + std::to_string(i) + ".webp";
     }
     std::string target_utf8 = ecps_backend_t::file_utf8(target);
-    if (!fan::image::write(target_utf8, rgba.data(), fan::vec2i(image->size), 4, (f32_t)quality)) {
-      return path;
-    }
     std::error_code ec;
-    auto before = std::filesystem::file_size(source, ec);
-    auto after = std::filesystem::file_size(target, ec);
-    if (ec || after == 0 || after >= before) {
+    std::uintmax_t before = std::filesystem::file_size(source, ec);
+    std::string name = ecps_backend_t::file_utf8(source.filename());
+    // lossy at the quality picked; a screenshot of text or a window is often smaller as a PNG than that, then
+    // lossless WebP, which is still smaller than the PNG. The smallest goes, the picture itself when neither is
+    fan::vec2 size((f32_t)image->size.x, (f32_t)image->size.y);
+    std::uint8_t* lossy = nullptr;
+    std::uint8_t* lossless = nullptr;
+    std::size_t lossy_size = fan::webp::encode_rgba(rgba.data(), size, (f32_t)quality, &lossy);
+    std::size_t lossless_size = 0;
+    if (!lossy_size || lossy_size >= before) {
+      lossless_size = fan::webp::encode_lossless_rgba(rgba.data(), size, &lossless);
+    }
+    bool use_lossless = lossless_size && (!lossy_size || lossless_size < lossy_size);
+    std::uint8_t* best = use_lossless ? lossless : lossy;
+    std::size_t best_size = use_lossless ? lossless_size : lossy_size;
+    bool written = false;
+    if (best && best_size && best_size < before) {
+      written = fan::io::file::write(target_utf8, std::string((const char*)best, best_size), std::ios_base::binary);
+    }
+    if (lossy) {
+      fan::webp::free_image(lossy);
+    }
+    if (lossless) {
+      fan::webp::free_image(lossless);
+    }
+    if (!written) {
+      fan::print("picture: " + name + " sent as it is, WebP would not make it smaller (" + std::to_string(before / 1024) + " KB)");
       std::filesystem::remove(target, ec);
       return path;
     }
+    fan::print("picture: " + name + " " + std::to_string(before / 1024) + " KB -> " + std::to_string(best_size / 1024) +
+      " KB WebP " + (use_lossless ? std::string("(lossless, smaller than lossy for this one)") : "quality " + std::to_string(quality)));
     return target_utf8;
   }
 
@@ -1292,6 +1327,13 @@
   }
 
   void chat_send_files(ecps_backend_t::Protocol_ChannelID_t channel_id, const std::vector<std::string>& paths) {
+    if (!picture_compress_asked && std::any_of(paths.begin(), paths.end(), chat_compressible_picture)) {
+      // asked once: these wait for the answer, more sent meanwhile join them
+      picture_ask_channel = channel_id;
+      picture_ask_paths.insert(picture_ask_paths.end(), paths.begin(), paths.end());
+      picture_ask_requested = true;
+      return;
+    }
     if (!picture_compress) {
       chat_send_files_now(channel_id, paths);
       return;

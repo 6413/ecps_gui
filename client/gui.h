@@ -116,6 +116,7 @@ struct ecps_gui_t {
         decode_on_gpu = ui.value("decode_on_gpu", true);
         picture_compress = ui.value("picture_compress", false);
         picture_quality = std::clamp(ui.value("picture_quality", 80), 1, 100);
+        picture_compress_asked = ui.value("picture_compress_asked", false);
   // phone upload is out of the window: a saved "on" no longer starts its page
   phone_upload_enabled = false;
       }

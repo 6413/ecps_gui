@@ -13,6 +13,7 @@ export import fan;
 export import fan.fmt;
 export import fan.graphics.video.screen;
 export import fan.graphics.stb;
+export import fan.graphics.webp;
 
 using namespace fan::graphics;
 

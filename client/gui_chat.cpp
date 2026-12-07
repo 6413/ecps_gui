@@ -1038,6 +1038,7 @@ void render_thread_t::ecps_gui_t::render_chat_settings_tab() {
     settings_section_icon(icon_e::chat, "PICTURES YOU SEND");
     if (gui::settings_switch("Compress pictures", &picture_compress,
       "On: pictures go as WebP at the quality below, much smaller and faster to send. Off: lossless, exactly as they are")) {
+      picture_compress_asked = true; // picked here: the first send doesn't ask
       save_ui_config();
     }
     if (picture_compress) {
@@ -1633,6 +1634,59 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       chat_focus_input = true;
     }
     render_chat_translation_suggest();
+    render_picture_compress_ask();
+  }
+
+void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
+    static bool shown = false;
+    if (picture_ask_requested) {
+      picture_ask_requested = false;
+      gui::open_popup("##picture_compress_ask");
+    }
+    if (gui::is_popup_open("##picture_compress_ask")) {
+      gui::set_next_window_size(fan::vec2(gui::get_font_size() * 26.f, 0.f));
+    }
+    auto send_waiting = [this] {
+      auto channel = picture_ask_channel;
+      std::vector<std::string> paths;
+      paths.swap(picture_ask_paths);
+      if (!paths.empty()) {
+        chat_send_files(channel, paths);
+      }
+    };
+    if (!gui::begin_popup("##picture_compress_ask")) {
+      // closed without an answer: these go as they are, the next picture asks again
+      if (shown) {
+        shown = false;
+        bool asked = picture_compress_asked, compress = picture_compress;
+        picture_compress_asked = true;
+        picture_compress = false;
+        send_waiting();
+        picture_compress_asked = asked;
+        picture_compress = compress;
+      }
+      return;
+    }
+    shown = true;
+    gui::text("Compress the pictures you send?");
+    gui::text_wrapped_disabled("Compressed pictures go as WebP: much smaller and faster to send, they look the same to most eyes. "
+      "Lossless sends them exactly as they are. Asked only this once, change it any time in Settings > Chat.");
+    auto answer = [&](bool compress) {
+      picture_compress = compress;
+      picture_compress_asked = true;
+      save_ui_config();
+      shown = false;
+      gui::close_current_popup();
+      send_waiting();
+    };
+    if (gui::button("Compress##picture_ask_yes")) {
+      answer(true);
+    }
+    gui::same_line();
+    if (gui::button("Lossless##picture_ask_no")) {
+      answer(false);
+    }
+    gui::end_popup();
   }
 
 void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backend_t::chat_message_t>& messages) {

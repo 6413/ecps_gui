@@ -11,6 +11,7 @@ import fan.fmt;
 
 import fan.graphics.video.screen;
 import fan.graphics.stb;
+import fan.graphics.webp;
 using namespace fan::graphics;
 #endif
 
