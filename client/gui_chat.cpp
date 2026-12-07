@@ -1654,16 +1654,16 @@ void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
         chat_send_files(channel, paths);
       }
     };
-    if (!gui::begin_popup("##picture_compress_ask")) {
-      // closed without an answer: these go as they are, the next picture asks again
+    // modal: a click outside doesn't close it, it is answered with one of its buttons
+    if (!gui::begin_popup_modal("##picture_compress_ask", gui::window_flags_no_title_bar | gui::window_flags_no_resize |
+      gui::window_flags_no_saved_settings)) {
+      // closed some other way: these go as Settings > Chat says. Picked there meanwhile, it isn't asked again
       if (shown) {
         shown = false;
-        bool asked = picture_compress_asked, compress = picture_compress;
+        bool asked = picture_compress_asked;
         picture_compress_asked = true;
-        picture_compress = false;
         send_waiting();
         picture_compress_asked = asked;
-        picture_compress = compress;
       }
       return;
     }

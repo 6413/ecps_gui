@@ -1257,6 +1257,8 @@
   static std::string chat_compress_picture(const std::string& path, int quality) {
     auto image = ecps_load_image(path);
     if (!image || !image->valid() || (image->channels != 3 && image->channels != 4)) {
+      fan::print("picture: " + ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(path).filename()) +
+        " sent as it is, it could not be read for WebP");
       return path;
     }
     std::size_t pixels = (std::size_t)image->size.x * image->size.y;
