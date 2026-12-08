@@ -224,6 +224,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Create a channel", "Luo kanava"},
   {"Loading the channels...", "Ladataan kanavia..."},
   {"No channel matches the search", "Haulla ei löytynyt kanavia"},
+  {"No setting matches the search", "Mikään asetus ei vastaa hakua"},
   {"Drag to resize, double-click to fit", "Vedä muuttaaksesi kokoa, tuplaklikkaa sovittaaksesi"},
   {"Joins this channel by itself whenever its host is online, also after a restart", "Liittyy tälle kanavalle itsestään aina, kun sen isäntä on paikalla, myös uudelleenkäynnistyksen jälkeen"},
   {"Opens your channel by itself whenever you connect, also after a restart: joined back if the server still has it, made again if not", "Avaa kanavasi itsestään aina, kun yhdistät, myös uudelleenkäynnistyksen jälkeen: liitytään takaisin, jos palvelimella se vielä on, muuten se luodaan uudelleen"},

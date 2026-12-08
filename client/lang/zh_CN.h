@@ -224,6 +224,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Create a channel", "创建频道"},
   {"Loading the channels...", "正在加载频道…"},
   {"No channel matches the search", "没有符合搜索的频道"},
+  {"No setting matches the search", "没有符合搜索的设置"},
   {"Drag to resize, double-click to fit", "拖动调整大小，双击自动适应"},
   {"Joins this channel by itself whenever its host is online, also after a restart", "只要房主在线就自动加入此频道，重启后同样有效"},
   {"Opens your channel by itself whenever you connect, also after a restart: joined back if the server still has it, made again if not", "每次连接时自动开启你的频道，重启后同样有效：服务器上还在就重新加入，不在就重新创建"},

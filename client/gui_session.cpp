@@ -484,6 +484,8 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       auto_join_session = (std::uint32_t)ecps_backend.session_id.i;
       next_auto_join = now;
       next_auto_join_list = now;
+      // where we were may come back a moment later (its host updating too): the auto join one waits for it
+      resume_wait_until = now + std::chrono::seconds(30);
     }
     if (now < next_auto_join) {
       return;
@@ -573,12 +575,16 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       }
       return nullptr;
     };
+    // the channel that was open comes before the others we were in
+    if (std::find(resume_join.begin(), resume_join.end(), resume_select) != resume_join.end()) {
+      pick = find_joinable(resume_select);
+    }
     for (const auto& name : resume_join) {
-      if ((pick = find_joinable(name))) {
+      if (pick || (pick = find_joinable(name))) {
         break;
       }
     }
-    if (!pick) {
+    if (!pick && (resume_join.empty() || now >= resume_wait_until)) {
       pick = find_joinable(auto_join_host);
     }
     if (!busy && pick) {

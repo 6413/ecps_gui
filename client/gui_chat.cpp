@@ -2644,18 +2644,41 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
     if (!search.empty()) {
       gui::settings_filter = search;
       gui::begin_child("##settings_search_results", fan::vec2(0, 0));
+      // a tab's name shows only over rows of its that match: its space is kept, the name drawn once something came
+      bool any = false;
       auto tab = [&](const char* name, auto&& render) {
         gui::push_id(name);
-        gui::dummy(fan::vec2(0, 4.f));
-        gui::text_disabled(name);
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        f32_t header = 4.f + gui::get_text_line_height_with_spacing();
+        gui::dummy(fan::vec2(0, header));
+        f32_t after_header = gui::get_cursor_screen_pos().y;
         render();
+        if (gui::get_cursor_screen_pos().y > after_header + 1.f) {
+          any = true;
+          gui::get_window_draw_list()->AddText(at + fan::vec2(0, 4.f), gui::get_color_u32(gui::col_text_disabled), name);
+        }
+        else {
+          gui::set_cursor_screen_pos(at);
+        }
         gui::pop_id();
       };
       tab(fan::tr("Stream"), [&] { window_handler.render_stream_settings_content_compact(); });
       tab(fan::tr("Camera"), [&] { render_camera_tab(); });
       tab(fan::tr("Audio"), [&] { render_audio_tab(); });
       tab(fan::tr("Chat"), [&] { render_chat_settings_tab(); });
+      tab(fan::tr("Profile"), [&] {
+        // the profile tab has no rows of its own to filter: all of it, when the search is about it
+        if (!gui::settings_filter_hides(fan::tr("Profile"), fan::tr("Picture")) || !gui::settings_filter_hides(fan::tr("Bio"))) {
+          std::string filter = std::move(gui::settings_filter);
+          gui::settings_filter.clear();
+          render_profile_settings_tab();
+          gui::settings_filter = std::move(filter);
+        }
+      });
       tab(fan::tr("Theme"), [&] { render_theme_tab(); });
+      if (!any) {
+        gui::text_disabled(fan::tr("No setting matches the search"));
+      }
       gui::end_child();
       gui::settings_filter.clear();
       return;

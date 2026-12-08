@@ -141,6 +141,7 @@
   std::chrono::steady_clock::time_point auto_host_next_try;
   std::vector<std::string> resume_join;
   std::string resume_select;
+  std::chrono::steady_clock::time_point resume_wait_until{};
   std::chrono::steady_clock::time_point next_auto_join;
   std::uint32_t auto_join_session = 0;
   std::chrono::steady_clock::time_point next_auto_join_list;
