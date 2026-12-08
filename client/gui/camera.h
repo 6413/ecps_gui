@@ -1,5 +1,6 @@
   void render_camera_source() {
     if (gui::settings_switch("Share camera", &stream_settings.share_camera, "Show your camera instead of the screen")) {
+      save_ui_config();
       camera_devices = fan::graphics::get_camera_devices();
     }
     if (!stream_settings.share_camera) {

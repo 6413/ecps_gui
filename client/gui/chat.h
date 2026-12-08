@@ -105,7 +105,7 @@
   // config "picture_compress" / "picture_quality": pictures sent from the chat go as WebP at that quality (1-100),
   // or as they are. Made smaller off the render thread, sent when done (chat_send_compressed_done)
   bool picture_compress = false;
-  int picture_quality = 80;
+  int picture_quality = 98;
   // config "picture_compress_asked": the first picture sent asks whether to compress, the answer is kept. The
   // pictures wait in picture_ask_* until it is answered
   bool picture_compress_asked = false;

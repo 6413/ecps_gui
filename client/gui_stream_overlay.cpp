@@ -144,6 +144,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       gui::invisible_button("##connection_quality", fan::vec2(frame_height * 0.6f, frame_height));
       if (gui::is_item_clicked()) {
         show_stream_stats = !show_stream_stats;
+        save_ui_config();
       }
       static constexpr std::uint32_t colors[] = {0xff5ad06au, 0xff3cc8f0u, 0xff4a4ae8u};
       static constexpr const char* words[] = {"good", "some loss", "bad"};

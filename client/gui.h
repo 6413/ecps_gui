@@ -115,8 +115,15 @@ struct ecps_gui_t {
         lossless = ui.value("lossless", false);
         decode_on_gpu = ui.value("decode_on_gpu", true);
         picture_compress = ui.value("picture_compress", false);
-        picture_quality = std::clamp(ui.value("picture_quality", 80), 1, 100);
+        picture_quality = std::clamp(ui.value("picture_quality", 98), 1, 100);
         picture_compress_asked = ui.value("picture_compress_asked", false);
+        show_own_stream = ui.value("show_own_stream", show_own_stream);
+        own_preview_corner = ui.value("own_preview_corner", own_preview_corner);
+        own_preview_size = std::clamp((f32_t)ui.value("own_preview_size", (double)own_preview_size), 0.08f, 0.6f);
+        own_preview_at = fan::vec2((f32_t)ui.value("own_preview_x", -1.0), (f32_t)ui.value("own_preview_y", -1.0));
+        show_stream_stats = ui.value("show_stream_stats", show_stream_stats);
+        preview_own_share = ui.value("preview_own_share", preview_own_share);
+        stream_settings.share_camera = ui.value("share_camera", stream_settings.share_camera);
   // phone upload is out of the window: a saved "on" no longer starts its page
   phone_upload_enabled = false;
       }

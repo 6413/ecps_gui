@@ -35,7 +35,9 @@
         }
       }
     });
-    gui::settings_switch("Preview", &preview_own_share, "See what you share");
+    if (gui::settings_switch("Preview", &preview_own_share, "See what you share")) {
+      save_ui_config();
+    }
     capture_preview_wanted = preview_own_share;
     if (preview_own_share) {
       render_preview_fps();

@@ -639,7 +639,9 @@
     render_capture_picker(capture, rt);
     // an HDR screen is tone mapped for sharing, how bright that comes out is up to taste and differs per game
     capture.hdr_exposure = hdr_exposure;
-    gui::settings_switch("Preview", &preview_own_share, "See what you share");
+    if (gui::settings_switch("Preview", &preview_own_share, "See what you share")) {
+      save_ui_config();
+    }
 #if defined(_WIN32)
     if (gui::settings_switch("Drawings on my screen", &draw_overlay,
       "Lines the viewers draw show on your screen too, over everything, and fade after a few seconds. "

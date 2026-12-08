@@ -271,7 +271,10 @@
 
   // your own shared screen in the stream view (Preview own stream, and Yourself in the watch picker)
   void set_own_stream_shown(bool shown) {
-    show_own_stream = shown;
+    if (show_own_stream != shown) {
+      show_own_stream = shown;
+      save_ui_config();
+    }
     auto rt = get_render_thread();
     if (!rt) {
       return;

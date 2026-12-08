@@ -698,6 +698,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 10.f));
                 if (gui::settings_switch("Preview own stream", &gui_ptr->show_own_stream, "Shows your own shared screen here")) {
                   gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
+                  gui_ptr->save_ui_config();
                 }
                 gui_ptr->render_share_audio_checkbox();
                 gui_ptr->render_channel_password_controls(gui_ptr->selected_channel_id);
@@ -786,8 +787,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
       // ---- how it shows
       settings_section_icon(icon_e::eye, "DISPLAY");
       gui::indent(settings_space(2.f));
-      gui::settings_switch("Stats over the picture", &gui_ptr->show_stream_stats,
-        "Drag the box to move it");
+      if (gui::settings_switch("Stats over the picture", &gui_ptr->show_stream_stats,
+        "Drag the box to move it")) {
+        gui_ptr->save_ui_config();
+      }
       if (gui_ptr->show_stream_stats) {
         settings_hint("FPS and bitrate are drawn over the picture");
       }

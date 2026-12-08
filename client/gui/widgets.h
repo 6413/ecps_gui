@@ -515,6 +515,7 @@
         if (own_dragging) {
           if (!io.MouseDown[0]) {
             own_dragging = false;
+            This->save_ui_config(); // where it was let go
           }
           else {
             own_center = mouse + own_grab;
@@ -529,6 +530,9 @@
           std::clamp(own_center.y, own_half.y, std::max(own_half.y, available_area.y - own_half.y)));
         if ((own_dragging || resized) && available_area.x > 0.f && available_area.y > 0.f) {
           This->own_preview_at = own_center / available_area;
+          if (resized) {
+            This->save_ui_config(); // a turn of the wheel: its new size
+          }
         }
         own_hovered = over_own || own_dragging;
         if (over_own && fan::window::is_mouse_clicked(1)) {
@@ -537,10 +541,12 @@
         if (gui::begin_popup("##own_preview_menu")) {
           if (gui::menu_item("Hide own preview")) {
             This->own_preview_corner = false;
+            This->save_ui_config();
           }
           if (gui::menu_item("Reset place and size")) {
             This->own_preview_at = fan::vec2(-1.f);
             This->own_preview_size = 0.25f;
+            This->save_ui_config();
           }
           gui::text_disabled("Turn it back on in Stream settings");
           gui::end_popup();

@@ -21,6 +21,14 @@
     ui["picture_compress"] = picture_compress;
     ui["picture_quality"] = picture_quality;
     ui["picture_compress_asked"] = picture_compress_asked;
+    ui["show_own_stream"] = show_own_stream;
+    ui["own_preview_corner"] = own_preview_corner;
+    ui["own_preview_size"] = own_preview_size;
+    ui["own_preview_x"] = own_preview_at.x;
+    ui["own_preview_y"] = own_preview_at.y;
+    ui["show_stream_stats"] = show_stream_stats;
+    ui["preview_own_share"] = preview_own_share;
+    ui["share_camera"] = stream_settings.share_camera;
     ui["stats_mode"] = top_bar_stats_mode;
     ui["auto_update"] = auto_update;
     ui["mini_width"] = mini_player_size.x;
