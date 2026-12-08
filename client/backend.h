@@ -353,6 +353,7 @@ inline struct ecps_backend_t {
     channel_sessions.clear();
     channel_list_received = false;
     session_id = {};
+    profile_reset();
     {
       // the new connection has to ask for the drawings again
       std::lock_guard<std::mutex> lock(draw_mutex);
@@ -621,7 +622,59 @@ inline struct ecps_backend_t {
     keepalive_sent_time = fan::event::now();
     if (auto sent = co_await ecps_expected(udp_write(0, ProtocolUDP::C2S_t::KeepAlive, {}, 0, 0)); !sent) {
       mark_disconnected("keep alive write failed");
+      co_return;
     }
+    co_await send_author_key();
+  }
+
+  // ---- who wrote a chat message, over sessions ----
+  // a secret of this install (config "author_key"): the server keeps a hash of it with each message sent, so the
+  // messages stay ours to edit and delete after a restart, an update or a reconnect. Over udp with every keep
+  // alive, an older server ignores it
+  std::array<std::uint8_t, 32> author_key {};
+  bool has_author_key = false;
+  fan::event::task_t send_author_key() {
+    if (!has_author_key || session_id.i == 0) {
+      co_return;
+    }
+    ProtocolUDP::C2S_t::Session_AuthorKey_t rest;
+    std::memcpy(rest.Key, author_key.data(), sizeof(rest.Key));
+    co_await udp_write(0, ProtocolUDP::C2S_t::Session_AuthorKey, rest, nullptr, 0);
+  }
+  // the messages this install wrote, as "channel|id|time", so they show as ours in a later session too. Saved in
+  // the config, the oldest go past own_chat_max
+  static constexpr std::size_t own_chat_max = 2000;
+  mutable std::mutex own_chat_mutex;
+  std::deque<std::string> own_chat;
+  std::unordered_set<std::string> own_chat_set; // the same, to look up
+  std::function<void()> own_chat_changed;
+  std::string own_chat_key(Protocol_ChannelID_t channel_id, std::uint32_t id, std::int64_t time) const {
+    return channel_name_of(channel_id) + "|" + std::to_string(id) + "|" + std::to_string(time);
+  }
+  void remember_own_chat(Protocol_ChannelID_t channel_id, std::uint32_t id, std::int64_t time) {
+    std::string key = own_chat_key(channel_id, id, time);
+    {
+      std::lock_guard<std::mutex> lock(own_chat_mutex);
+      if (!own_chat_set.insert(key).second) {
+        return;
+      }
+      own_chat.push_back(std::move(key));
+      while (own_chat.size() > own_chat_max) {
+        own_chat_set.erase(own_chat.front());
+        own_chat.pop_front();
+      }
+    }
+    if (own_chat_changed) {
+      own_chat_changed();
+    }
+  }
+  bool is_own_chat(Protocol_ChannelID_t channel_id, std::uint32_t from, std::uint32_t id, std::int64_t time) const {
+    if (from == (std::uint32_t)session_id.i) {
+      return true;
+    }
+    std::string key = own_chat_key(channel_id, id, time);
+    std::lock_guard<std::mutex> lock(own_chat_mutex);
+    return own_chat_set.contains(key);
   }
   fan::event::task_t restore() {
     if (auto logged = co_await ecps_expected(login()); !logged) {
@@ -1140,6 +1193,10 @@ inline struct ecps_backend_t {
       if (chat_live.contains((std::uint32_t)channel_id.i) && message.from != (std::uint32_t)session_id.i) {
         notify_sounds.request(notify_sounds_t::message);
       }
+      // one we just wrote (live, not the history: an old message can carry our session number from someone else)
+      if (chat_live.contains((std::uint32_t)channel_id.i) && message.from == (std::uint32_t)session_id.i) {
+        remember_own_chat(channel_id, message.id, message.time);
+      }
       list.push_back(std::move(message));
       std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
       if (list.size() > 500) {
@@ -1553,6 +1610,268 @@ inline struct ecps_backend_t {
   std::vector<channel_list_info_t> available_channels;
   std::unordered_map<Protocol_ChannelID_t::Type, std::vector<session_info_t>> channel_sessions;
   bool did_just_join = false; // need manual reset from gui
+
+  // ---- profiles ----------------------------------------------------------------------------------------------
+  // a picture (WebP) and a short bio per user, kept by the server with the author key. Asked for only after the
+  // server answered the hello (Profile_Query): an older server never answers, and then nothing else is sent. The gui
+  // asks who has which profile each frame (profile_of_*), profile_tick sends what is still unknown
+  struct profile_t {
+    std::uint32_t revision = 0;
+    std::string bio;
+    std::vector<std::uint8_t> picture;
+    bool loaded = false;
+    // the newest revision heard of, fetched when it is above the one loaded
+    std::uint32_t wanted_revision = 0;
+    std::vector<std::uint8_t> partial;
+    std::uint32_t partial_revision = 0;
+    std::uint64_t asked_ns = 0;
+    int tries = 0;
+  };
+  struct profile_link_t {
+    std::uint32_t profile_id = 0;
+    bool known = false;
+    std::uint64_t asked_ns = 0;
+    int tries = 0;
+  };
+  mutable std::mutex profile_mutex;
+  bool profile_server = false;
+  int profile_hello_tries = 0;
+  std::uint64_t profile_hello_ns = 0;
+  std::uint64_t profile_tick_ns = 0;
+  std::uint32_t own_profile_id = 0;
+  std::unordered_map<std::uint32_t, profile_t> profiles;
+  std::unordered_map<std::uint32_t, profile_link_t> profile_sessions;
+  std::unordered_map<std::uint64_t, profile_link_t> profile_messages;
+  // goes up when a profile arrived, the gui loads its picture again
+  std::atomic<std::uint64_t> profile_changes{0};
+  // this user's own, from the config. Sent once per connection after the hello, and again when changed
+  bool own_profile_set = false;
+  bool own_profile_sent = false;
+  std::string own_bio;
+  std::vector<std::uint8_t> own_picture;
+
+  bool profiles_supported() const {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    return profile_server;
+  }
+  void set_own_profile(std::string bio, std::vector<std::uint8_t> picture) {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    if (bio.size() > Protocol::ProfileBioMax) {
+      bio.resize(Protocol::ProfileBioMax);
+    }
+    own_bio = std::move(bio);
+    own_picture = std::move(picture);
+    own_profile_set = true;
+    own_profile_sent = false;
+  }
+  // a new connection (maybe to another server, whose profiles are numbered its own way) starts over
+  void profile_reset() {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    profile_server = false;
+    profile_hello_tries = 0;
+    profile_hello_ns = 0;
+    own_profile_id = 0;
+    own_profile_sent = false;
+    profiles.clear();
+    profile_sessions.clear();
+    profile_messages.clear();
+    profile_changes.fetch_add(1);
+  }
+  // 0 while unknown or for no profile
+  std::uint32_t profile_of_session(std::uint32_t session) {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    if (!profile_server) {
+      return 0;
+    }
+    if (session == (std::uint32_t)session_id.i && own_profile_id) {
+      return own_profile_id;
+    }
+    return profile_sessions[session].profile_id;
+  }
+  std::uint32_t profile_of_message(Protocol_ChannelID_t channel_id, std::uint32_t message_id) {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    if (!profile_server) {
+      return 0;
+    }
+    return profile_messages[((std::uint64_t)channel_id.i << 32) | message_id].profile_id;
+  }
+  // the revision loaded (0 = not yet), and when asked the bio and picture
+  std::uint32_t profile_revision(std::uint32_t profile_id, std::string* bio = nullptr, std::vector<std::uint8_t>* picture = nullptr) const {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    auto found = profiles.find(profile_id);
+    if (found == profiles.end() || !found->second.loaded) {
+      return 0;
+    }
+    if (bio) {
+      *bio = found->second.bio;
+    }
+    if (picture) {
+      *picture = found->second.picture;
+    }
+    return found->second.revision;
+  }
+  // sessions that left (their id is given to someone else later) forget their profile
+  void profile_keep_sessions(const std::unordered_set<std::uint32_t>& present) {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    std::erase_if(profile_sessions, [&](const auto& entry) { return !present.contains(entry.first); });
+  }
+  void on_profile_link(std::uint8_t kind, Protocol_ChannelID_t channel_id, std::uint32_t value, std::uint32_t profile_id, std::uint32_t revision) {
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    profile_link_t* link = nullptr;
+    if (kind == Protocol::ProfileKind_Hello) {
+      profile_server = true;
+      own_profile_id = profile_id;
+    }
+    else if (kind == Protocol::ProfileKind_Session) {
+      link = &profile_sessions[value];
+    }
+    else if (kind == Protocol::ProfileKind_Message) {
+      link = &profile_messages[((std::uint64_t)channel_id.i << 32) | value];
+    }
+    if (link) {
+      link->known = true;
+      link->profile_id = profile_id;
+    }
+    // someone changed theirs: fetched again only when it is one already seen here. One not seen may be someone who
+    // had none before, so those found without a profile are asked again
+    if (kind == Protocol::ProfileKind_Data && profile_id && !profiles.contains(profile_id)) {
+      auto ask_again = [](auto& links) {
+        for (auto& [key, entry] : links) {
+          if (entry.known && !entry.profile_id) {
+            entry = {};
+          }
+        }
+      };
+      ask_again(profile_sessions);
+      ask_again(profile_messages);
+      return;
+    }
+    if (!profile_id) {
+      return;
+    }
+    auto& profile = profiles[profile_id];
+    if (revision > profile.wanted_revision) {
+      profile.wanted_revision = revision;
+      profile.tries = 0;
+      profile.asked_ns = 0;
+    }
+  }
+  void on_profile_data(std::uint32_t profile_id, std::uint32_t revision, std::uint32_t total, std::uint32_t offset,
+    const std::uint8_t* data, std::uint16_t size, std::string bio) {
+    if (total > Protocol::ProfilePictureMax || (std::size_t)offset + size > total) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(profile_mutex);
+    auto& profile = profiles[profile_id];
+    if (offset == 0) {
+      profile.partial.clear();
+      profile.partial_revision = revision;
+    }
+    if (offset != profile.partial.size() || revision != profile.partial_revision) {
+      return;
+    }
+    profile.partial.insert(profile.partial.end(), data, data + size);
+    if (profile.partial.size() < total) {
+      return;
+    }
+    profile.picture = std::move(profile.partial);
+    profile.partial = {};
+    profile.bio = std::move(bio);
+    profile.revision = revision;
+    profile.wanted_revision = std::max(profile.wanted_revision, revision);
+    profile.loaded = true;
+    profile.tries = 0;
+    profile_changes.fetch_add(1);
+  }
+  fan::event::task_t profile_tick() {
+    if (!connected || !tcp_secure_ready || session_id.i == 0 || !has_author_key) {
+      co_return;
+    }
+    std::uint64_t now = fan::event::now();
+    if (now - profile_tick_ns < 250'000'000ull) {
+      co_return;
+    }
+    profile_tick_ns = now;
+    std::vector<ProtocolUDP::C2S_t::Profile_Query_t> queries;
+    bool upload = false;
+    std::string bio;
+    std::vector<std::uint8_t> picture;
+    {
+      std::lock_guard<std::mutex> lock(profile_mutex);
+      auto query = [&](std::uint8_t kind, Protocol_ChannelID_t channel_id, std::uint32_t value) {
+        ProtocolUDP::C2S_t::Profile_Query_t rest;
+        rest.Kind = kind;
+        rest.ChannelID = channel_id;
+        rest.Value = value;
+        queries.push_back(rest);
+      };
+      // asked again after a while when no answer came (udp), given up after a few
+      auto due = [&](auto& entry, std::uint64_t wait_ns) {
+        if (entry.tries >= 3 || queries.size() >= 32 || (entry.asked_ns && now - entry.asked_ns < wait_ns)) {
+          return false;
+        }
+        entry.asked_ns = now;
+        ++entry.tries;
+        return true;
+      };
+      if (!profile_server) {
+        if (profile_hello_tries < 15 && now - profile_hello_ns >= 2'000'000'000ull) {
+          profile_hello_ns = now;
+          ++profile_hello_tries;
+          query(Protocol::ProfileKind_Hello, Protocol_ChannelID_t((std::uint16_t)0), 0);
+        }
+      }
+      else {
+        for (auto& [session, link] : profile_sessions) {
+          if (!link.known && due(link, 3'000'000'000ull)) {
+            query(Protocol::ProfileKind_Session, Protocol_ChannelID_t((std::uint16_t)0), session);
+          }
+        }
+        for (auto& [key, link] : profile_messages) {
+          if (!link.known && due(link, 3'000'000'000ull)) {
+            query(Protocol::ProfileKind_Message, Protocol_ChannelID_t((std::uint16_t)(key >> 32)), (std::uint32_t)key);
+          }
+        }
+        for (auto& [id, profile] : profiles) {
+          if (profile.wanted_revision > profile.revision || (!profile.loaded && profile.wanted_revision)) {
+            if (due(profile, 5'000'000'000ull)) {
+              query(Protocol::ProfileKind_Data, Protocol_ChannelID_t((std::uint16_t)0), id);
+            }
+          }
+        }
+        if (own_profile_set && !own_profile_sent) {
+          own_profile_sent = true;
+          upload = true;
+          bio = own_bio;
+          picture = own_picture;
+        }
+      }
+    }
+    for (const auto& rest : queries) {
+      co_await udp_write(0, ProtocolUDP::C2S_t::Profile_Query, rest, nullptr, 0);
+    }
+    if (!upload) {
+      co_return;
+    }
+    // over tcp, the server said it knows Profile_Set
+    auto set = std::make_unique<Protocol_C2S_t::Profile_Set_t>();
+    std::memset(set.get(), 0, sizeof(*set));
+    set->Total = (std::uint32_t)std::min<std::size_t>(picture.size(), Protocol::ProfilePictureMax);
+    set->BioLength = (std::uint16_t)std::min(bio.size(), sizeof(set->Bio));
+    std::memcpy(set->Bio, bio.data(), set->BioLength);
+    std::uint32_t offset = 0;
+    do {
+      set->Offset = offset;
+      set->Size = (std::uint16_t)std::min<std::size_t>(set->Total - offset, sizeof(set->Data));
+      std::memcpy(set->Data, picture.data() + offset, set->Size);
+      if (auto sent = co_await ecps_expected(tcp_write(Protocol_C2S_t::Profile_Set, set.get(), sizeof(*set))); !sent) {
+        std::lock_guard<std::mutex> lock(profile_mutex);
+        own_profile_sent = false;
+        co_return;
+      }
+      offset += set->Size;
+    } while (offset < set->Total);
+  }
 
 #include "file_transfer.h"
 

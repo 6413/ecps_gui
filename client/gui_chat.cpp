@@ -1242,13 +1242,28 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
           }
           first_group = false;
           gui::spacing();
-          bool mine = message.from == (std::uint32_t)ecps_backend.session_id.i;
+          bool mine = ecps_backend.is_own_chat(channel_id, message.from, message.id, message.time);
           // a short bar marks where a new message begins, so a run of lines from one person reads as one message
           fan::vec2 group_at = gui::get_cursor_screen_pos();
           gui::get_window_draw_list()->AddRectFilled(group_at + fan::vec2(-4.f, 2.f),
             group_at + fan::vec2(-2.f, 2.f + gui::get_font_size()), mine ? accent_u32 : 0xff73ccf2u, 1.f);
+          // their picture before the name: it or the name opens their profile
+          std::uint32_t profile_id = ecps_backend.profile_of_message(channel_id, message.id);
+          f32_t avatar_size = gui::get_text_line_height() * 1.3f;
+          fan::vec2 avatar_at = gui::get_cursor_screen_pos();
+          gui::set_cursor_screen_pos(avatar_at - fan::vec2(0.f, (avatar_size - gui::get_text_line_height()) * 0.5f));
+          bool open_card = render_avatar("##avatar" + std::to_string(message.id), profile_id, message.name, avatar_size);
+          gui::same_line(0, 6.f);
+          gui::set_cursor_screen_pos(fan::vec2(gui::get_cursor_screen_pos().x, avatar_at.y));
           gui::text(mine ? gui::palette_color(gui::widget_palette.accent_text) : fan::color(0.95f, 0.8f, 0.45f, 1.f), message.name);
           fan::vec2 name_min = gui::get_item_rect_min();
+          if (gui::is_item_hovered()) {
+            gui::set_mouse_cursor(gui::mouse_cursor_hand);
+            open_card |= fan::window::is_mouse_clicked(0);
+          }
+          if (open_card) {
+            open_profile(profile_id, message.from, false, message.name);
+          }
           std::string time = chat_time_label(message.time);
           // time sits at the right edge of the same line as the name
           gui::same_line(0, 0.f);
@@ -1968,7 +1983,8 @@ void render_thread_t::ecps_gui_t::render_chat_message_buttons(ecps_backend_t::Pr
     // called after the message's text, so its buttons are the last items there and get the mouse where they overlap
     // the text's own areas
     fan::vec2 resume = gui::get_cursor_screen_pos();
-    bool mine = message.from == (std::uint32_t)ecps_backend.session_id.i;
+    // ours also when written in an earlier session: the server checks the author key
+    bool mine = ecps_backend.is_own_chat(channel_id, message.from, message.id, message.time);
     bool can_edit = mine && (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply);
     bool can_delete = mine || ecps_backend.is_current_user_host_of_channel(channel_id);
     int count = 2 + (can_edit ? 1 : 0) + (can_delete ? 1 : 0);
@@ -2040,7 +2056,8 @@ void render_thread_t::ecps_gui_t::render_chat_message_menu(ecps_backend_t::Proto
     }
     ecps_backend_t::chat_message_t message = *found;
     chat_tag_t tag = chat_parse_tag(message.text);
-    bool mine = message.from == (std::uint32_t)ecps_backend.session_id.i;
+    // ours also when written in an earlier session: the server checks the author key
+    bool mine = ecps_backend.is_own_chat(channel_id, message.from, message.id, message.time);
     bool can_edit = mine && (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply);
     bool can_delete = mine || ecps_backend.is_current_user_host_of_channel(channel_id);
     bool pinned = std::find_if(pins.begin(), pins.end(), [&](const chat_pin_t& p) { return p.id == message.id; }) != pins.end();
@@ -2660,6 +2677,10 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
         render_chat_settings_tab();
         gui::end_tab_item();
       }
+      if (gui::begin_tab_item("Profile", nullptr, 0)) {
+        render_profile_settings_tab();
+        gui::end_tab_item();
+      }
       if (gui::begin_tab_item("Theme", nullptr, 0)) {
         render_theme_tab();
         gui::end_tab_item();
@@ -2886,4 +2907,279 @@ void render_thread_t::ecps_gui_t::render_side_panel_drop() {
     fan::vec2 text_size = gui::calc_text_size(where);
     list->AddText((a + b) * 0.5f - text_size * 0.5f, 0xffffffffu, where.c_str());
     gui::set_mouse_cursor(gui::mouse_cursor_resize_all);
+  }
+
+// ---- profiles ----------------------------------------------------------------------------------------------------
+
+void render_thread_t::ecps_gui_t::load_own_profile() {
+    if (!config.is_object() || !config.contains("profile_set") || !config["profile_set"].is_boolean() ||
+      !config["profile_set"].get<bool>()) {
+      return;
+    }
+    profile_bio_input = config.contains("profile_bio") && config["profile_bio"].is_string() ?
+      config["profile_bio"].get<std::string>() : std::string();
+    std::string data;
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(profile_picture_path, ec)) {
+      fan::io::file::read(std::string(profile_picture_path), &data);
+    }
+    if (data.size() <= ecps_backend_t::Protocol::ProfilePictureMax) {
+      own_profile_picture.assign(data.begin(), data.end());
+    }
+    // the preview is made when the settings first show it, the renderer may not be up yet here
+    own_profile_preview.revision = 1;
+    ecps_backend.set_own_profile(profile_bio_input, own_profile_picture);
+  }
+
+void render_thread_t::ecps_gui_t::profile_picture_load(profile_picture_t& picture, const std::vector<std::uint8_t>& webp) {
+    if (picture.has) {
+      owner->engine.image_unload(picture.image);
+      picture.has = false;
+    }
+    if (webp.empty()) {
+      return;
+    }
+    fan::webp::info_t decoded {};
+    if (!fan::webp::decode(webp.data(), webp.size(), &decoded) || !decoded.data) {
+      return;
+    }
+    fan::image::info_t info;
+    info.data = decoded.data;
+    info.size = decoded.size;
+    info.channels = decoded.channels;
+    picture.image = owner->engine.image_load(info, smooth_image());
+    picture.has = true;
+    fan::webp::free_image(decoded.data);
+  }
+
+render_thread_t::ecps_gui_t::profile_picture_t* render_thread_t::ecps_gui_t::profile_picture(std::uint32_t profile_id) {
+    if (!profile_id) {
+      return nullptr;
+    }
+    auto& picture = profile_pictures[profile_id];
+    std::uint32_t revision = ecps_backend.profile_revision(profile_id);
+    if (revision && revision != picture.revision) {
+      std::vector<std::uint8_t> webp;
+      ecps_backend.profile_revision(profile_id, nullptr, &webp);
+      profile_picture_load(picture, webp);
+      picture.revision = revision;
+    }
+    return &picture;
+  }
+
+bool render_thread_t::ecps_gui_t::render_avatar(const std::string& id, std::uint32_t profile_id, const std::string& name, f32_t size) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    bool clicked = gui::invisible_button(id.c_str(), fan::vec2(size, size));
+    bool hovered = gui::is_item_hovered();
+    auto* list = gui::get_window_draw_list();
+    auto* picture = profile_picture(profile_id);
+    fan::vec2 end = at + fan::vec2(size, size);
+    if (picture && picture->has) {
+      list->AddImageRounded((gui::texture_id_t)fan::graphics::image_get_handle(picture->image), at, end,
+        fan::vec2(0, 0), fan::vec2(1, 1), 0xffffffffu, size * 0.5f);
+    }
+    else {
+      // a colour picked by the name, so the same person keeps theirs
+      static constexpr std::uint32_t colors[] = { 0xffc0705au, 0xff5a9a3cu, 0xff3c7ac0u, 0xffa0509au,
+        0xff2f8fa8u, 0xff6a5ac8u, 0xff8a8a2au, 0xff4a60d0u };
+      std::uint32_t hash = 2166136261u;
+      for (unsigned char c : name) {
+        hash = (hash ^ c) * 16777619u;
+      }
+      list->AddCircleFilled((at + end) * 0.5f, size * 0.5f, colors[hash % 8], 24);
+      // the first letter, a whole UTF-8 character
+      std::string letter;
+      for (std::size_t i = 0; i < name.size(); ++i) {
+        if (i && ((unsigned char)name[i] & 0xc0) != 0x80) {
+          break;
+        }
+        letter += name[i];
+      }
+      if (letter.size() == 1) {
+        letter[0] = (char)std::toupper((unsigned char)letter[0]);
+      }
+      fan::vec2 letter_size = gui::calc_text_size(letter);
+      list->AddText((at + end) * 0.5f - letter_size * 0.5f, 0xffffffffu, letter.c_str());
+    }
+    if (hovered) {
+      list->AddCircle((at + end) * 0.5f, size * 0.5f, 0x80ffffffu, 24, 1.5f);
+      gui::set_mouse_cursor(gui::mouse_cursor_hand);
+    }
+    return clicked;
+  }
+
+void render_thread_t::ecps_gui_t::open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name) {
+    profile_view_request = true;
+    profile_view_id = profile_id;
+    profile_view_session = session;
+    profile_view_by_session = by_session;
+    profile_view_name = name;
+  }
+
+void render_thread_t::ecps_gui_t::render_profile_window() {
+    if (profile_view_request) {
+      profile_view_request = false;
+      gui::set_next_window_pos(gui::get_mouse_pos() + fan::vec2(8.f, 8.f));
+      gui::open_popup("##profile_view");
+    }
+    if (!gui::begin_popup("##profile_view")) {
+      return;
+    }
+    // by the session (the user list) the profile is found once the server answered
+    std::uint32_t profile_id = profile_view_id;
+    if (profile_view_by_session) {
+      profile_id = ecps_backend.profile_of_session(profile_view_session);
+    }
+    f32_t width = gui::get_font_size() * 18.f;
+    f32_t size = gui::get_font_size() * 7.f;
+    gui::dummy(fan::vec2(width, 0.f));
+    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + (width - size) * 0.5f);
+    render_avatar("##profile_view_picture", profile_id, profile_view_name, size);
+    fan::vec2 name_size = gui::calc_text_size(profile_view_name);
+    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(0.f, (width - name_size.x) * 0.5f));
+    gui::text(gui::palette_color(gui::widget_palette.accent_text), profile_view_name);
+    gui::separator();
+    std::string bio;
+    bool loaded = profile_id && ecps_backend.profile_revision(profile_id, &bio) != 0;
+    gui::push_text_wrap_pos(gui::get_cursor_pos_x() + width);
+    if (!ecps_backend.profiles_supported()) {
+      gui::text_wrapped_disabled("This server is too old for profiles, update it first");
+    }
+    else if (profile_id && !loaded) {
+      gui::text_disabled("Loading...");
+    }
+    else if (bio.empty()) {
+      gui::text_disabled("No bio");
+    }
+    else {
+      gui::text_wrapped(bio);
+    }
+    gui::pop_text_wrap_pos();
+    gui::end_popup();
+  }
+
+// the picture made square from its middle, 128 pixels a side, as WebP
+bool render_thread_t::ecps_gui_t::profile_pick_picture(const std::string& path) {
+    auto image = ecps_load_image(path);
+    if (!image || !image->valid() || (image->channels != 3 && image->channels != 4)) {
+      profile_status = "That picture could not be read";
+      return false;
+    }
+    int source_width = image->size.x, source_height = image->size.y, channels = image->channels;
+    int side = std::min(source_width, source_height);
+    if (side <= 0) {
+      return false;
+    }
+    int left = (source_width - side) / 2, top = (source_height - side) / 2;
+    constexpr int out = 128;
+    std::vector<std::uint8_t> rgba((std::size_t)out * out * 4);
+    const std::uint8_t* source = (const std::uint8_t*)image->data.get();
+    // each pixel the average of the ones it covers, so a big photo doesn't come out grainy
+    for (int y = 0; y < out; ++y) {
+      int y0 = top + y * side / out, y1 = std::max(y0 + 1, top + (y + 1) * side / out);
+      for (int x = 0; x < out; ++x) {
+        int x0 = left + x * side / out, x1 = std::max(x0 + 1, left + (x + 1) * side / out);
+        std::uint32_t sum[4] = {};
+        std::uint32_t count = 0;
+        for (int sy = y0; sy < y1; ++sy) {
+          for (int sx = x0; sx < x1; ++sx) {
+            const std::uint8_t* p = source + ((std::size_t)sy * source_width + sx) * channels;
+            sum[0] += p[0];
+            sum[1] += p[1];
+            sum[2] += p[2];
+            sum[3] += channels == 4 ? p[3] : 255;
+            ++count;
+          }
+        }
+        std::uint8_t* o = &rgba[((std::size_t)y * out + x) * 4];
+        for (int c = 0; c < 4; ++c) {
+          o[c] = (std::uint8_t)(sum[c] / count);
+        }
+      }
+    }
+    std::uint8_t* encoded = nullptr;
+    std::size_t size = fan::webp::encode_rgba(rgba.data(), fan::vec2((f32_t)out, (f32_t)out), 85.f, &encoded);
+    if (!encoded || !size || size > ecps_backend_t::Protocol::ProfilePictureMax) {
+      if (encoded) {
+        fan::webp::free_image(encoded);
+      }
+      profile_status = "That picture could not be made into WebP";
+      return false;
+    }
+    own_profile_picture.assign(encoded, encoded + size);
+    fan::webp::free_image(encoded);
+    profile_picture_load(own_profile_preview, own_profile_picture);
+    profile_status.clear();
+    return true;
+  }
+
+void render_thread_t::ecps_gui_t::render_profile_settings_tab() {
+    {
+      std::lock_guard<std::mutex> lock(profile_pick_mutex);
+      if (!profile_picked.empty()) {
+        profile_pick_picture(profile_picked);
+        profile_picked.clear();
+      }
+    }
+    if (own_profile_preview.revision == 1) {
+      own_profile_preview.revision = 0;
+      profile_picture_load(own_profile_preview, own_profile_picture);
+    }
+    settings_section_icon(icon_e::users, "PROFILE");
+    gui::text_wrapped_disabled("Others see your picture next to your messages, and your picture and bio when they click your name");
+    f32_t size = gui::get_font_size() * 5.f;
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    auto* list = gui::get_window_draw_list();
+    gui::dummy(fan::vec2(size, size));
+    if (own_profile_preview.has) {
+      list->AddImageRounded((gui::texture_id_t)fan::graphics::image_get_handle(own_profile_preview.image), at,
+        at + fan::vec2(size, size), fan::vec2(0, 0), fan::vec2(1, 1), 0xffffffffu, size * 0.5f);
+    }
+    else {
+      list->AddCircle(at + fan::vec2(size, size) * 0.5f, size * 0.5f, 0x80ffffffu, 32, 1.5f);
+      fan::vec2 label = gui::calc_text_size("No picture");
+      list->AddText(at + fan::vec2(size, size) * 0.5f - label * 0.5f, 0x80ffffffu, "No picture");
+    }
+    gui::same_line(0, 12.f);
+    gui::begin_group();
+    if (gui::button(own_profile_preview.has ? "Change picture..." : "Choose picture...")) {
+      fan::graphics::open_file("png,jpg,jpeg,webp,bmp,tga", [this](std::string_view path) {
+        std::lock_guard<std::mutex> lock(profile_pick_mutex);
+        profile_picked = std::string(path);
+      });
+    }
+    if (own_profile_preview.has && gui::button("Remove picture")) {
+      own_profile_picture.clear();
+      profile_picture_load(own_profile_preview, own_profile_picture);
+    }
+    gui::end_group();
+    gui::text("Bio");
+    gui::input_text_multiline("##profile_bio", &profile_bio_input, fan::vec2(-1.f, gui::get_text_line_height() * 4.f));
+    if (profile_bio_input.size() > ecps_backend_t::Protocol::ProfileBioMax) {
+      // not in the middle of a character
+      std::size_t cut = ecps_backend_t::Protocol::ProfileBioMax;
+      while (cut && ((unsigned char)profile_bio_input[cut] & 0xc0) == 0x80) {
+        --cut;
+      }
+      profile_bio_input.resize(cut);
+    }
+    gui::text_disabled(std::to_string(profile_bio_input.size()) + " / " + std::to_string(ecps_backend_t::Protocol::ProfileBioMax));
+    if (gui::button("Save profile")) {
+      std::error_code ec;
+      if (own_profile_picture.empty()) {
+        std::filesystem::remove(profile_picture_path, ec);
+      }
+      else {
+        fan::io::file::write(profile_picture_path, std::string(own_profile_picture.begin(), own_profile_picture.end()), std::ios_base::binary);
+      }
+      write_to_config("profile_bio", profile_bio_input);
+      write_to_config("profile_set", true);
+      ecps_backend.set_own_profile(profile_bio_input, own_profile_picture);
+      profile_status = ecps_backend.connected && !ecps_backend.profiles_supported() ?
+        "Saved. This server is too old for profiles, others see it once it is updated" : "Saved";
+    }
+    if (!profile_status.empty()) {
+      gui::same_line(0, 10.f);
+      gui::text_disabled(profile_status);
+    }
   }

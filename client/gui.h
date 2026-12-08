@@ -60,6 +60,9 @@ struct ecps_gui_t {
     config.load(config_path);
 
     ecps_backend.passwords_changed = [this] { passwords_dirty.store(true); };
+    ecps_backend.own_chat_changed = [this] { own_chat_dirty.store(true); };
+    load_author_identity();
+    load_own_profile();
 
     if (config.is_object()) {
       if (config.contains("username") && config["username"].is_string()) {
@@ -510,6 +513,7 @@ struct ecps_gui_t {
     render_file_offers();
     render_file_drop();
     render_username_popup();
+    render_profile_window();
     pop_theme();
 
     gui::set_next_window_pos(0);

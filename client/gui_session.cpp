@@ -339,7 +339,56 @@ void render_thread_t::ecps_gui_t::render_delete_channel_button(ecps_backend_t::P
     }
   }
 
+void render_thread_t::ecps_gui_t::load_author_identity() {
+    std::string hex = config.is_object() && config.contains("author_key") && config["author_key"].is_string() ?
+      config["author_key"].get<std::string>() : std::string();
+    auto nibble = [](char c) -> int {
+      return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    };
+    bool valid = hex.size() == ecps_backend.author_key.size() * 2;
+    for (std::size_t i = 0; valid && i < ecps_backend.author_key.size(); ++i) {
+      int high = nibble(hex[i * 2]), low = nibble(hex[i * 2 + 1]);
+      valid = high >= 0 && low >= 0;
+      ecps_backend.author_key[i] = (std::uint8_t)(high * 16 + low);
+    }
+    if (!valid) {
+      // the system's random source, made once and kept in the config
+      std::random_device device;
+      for (auto& byte : ecps_backend.author_key) {
+        byte = (std::uint8_t)device();
+      }
+      static constexpr char digits[] = "0123456789abcdef";
+      hex.clear();
+      for (auto byte : ecps_backend.author_key) {
+        hex += digits[byte >> 4];
+        hex += digits[byte & 15];
+      }
+      write_to_config("author_key", hex);
+    }
+    ecps_backend.has_author_key = true;
+    if (config.is_object() && config.contains("own_chat") && config["own_chat"].is_array()) {
+      std::lock_guard<std::mutex> lock(ecps_backend.own_chat_mutex);
+      for (const auto& entry : config["own_chat"]) {
+        if (entry.is_string()) {
+          if (ecps_backend.own_chat_set.insert(entry.get<std::string>()).second) {
+            ecps_backend.own_chat.push_back(entry.get<std::string>());
+          }
+        }
+      }
+    }
+  }
+
 void render_thread_t::ecps_gui_t::save_passwords_if_changed() {
+    if (own_chat_dirty.exchange(false)) {
+      fan::json list = fan::json::array();
+      {
+        std::lock_guard<std::mutex> lock(ecps_backend.own_chat_mutex);
+        for (const auto& entry : ecps_backend.own_chat) {
+          list.push_back(entry);
+        }
+      }
+      write_to_config("own_chat", list);
+    }
     if (!passwords_dirty.exchange(false)) {
       return;
     }

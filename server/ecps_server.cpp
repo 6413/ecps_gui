@@ -11,8 +11,12 @@
 #include <array>
 #include <bitset>
 #include <vector>
+#include <map>
+#include <unordered_set>
 #include <filesystem> // web_gateway.h: before the imports, a later include clashes with them
 
+// WITCH EV (the TCP/UDP loop) on libuv everywhere, which fan.event uses anyway: no libev needed on Linux
+#define EV_set_backend 1
 #include <WITCH/WITCH.h>
 #include <WITCH/STR/psh.h>
 
@@ -120,6 +124,7 @@ UDP_send(
 
 #include "ScreenShare.h"
 #include "FileTransfer.h"
+#include "Profile.h"
 
 bool TCP_Seal(NET_TCP_peer_t *peer, const void *Data, uintptr_t Size, std::vector<char> &Out){
   auto PeerData = (TCPMain_PeerData_t *)NET_TCP_GetPeerData(peer, g_pile->extid);
@@ -638,6 +643,30 @@ static bool udp_read_one() {
     Channel_Delete(RestPacket->ChannelID);
     break;
   }
+  case ProtocolUDP::C2S_t::Session_AuthorKey: {
+    auto RestPacket = (ProtocolUDP::C2S_t::Session_AuthorKey_t*)&BasePacket[1];
+    IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
+    if (RestPacketSize < sizeof(*RestPacket)) {
+      break;
+    }
+    // only a keyed hash is kept and saved, the key itself never leaves this message
+    std::array<uint8_t, 32> Hash;
+    if (fan::network::crypto::hkdf(RestPacket->Key, sizeof(RestPacket->Key),
+      g_pile->StaticPrivate.data(), g_pile->StaticPrivate.size(), "ecps chat author", Hash.data(), Hash.size())) {
+      Session->AuthorHash = Hash;
+      Session->HasAuthorKey = true;
+    }
+    break;
+  }
+  case ProtocolUDP::C2S_t::Profile_Query: {
+    auto RestPacket = (ProtocolUDP::C2S_t::Profile_Query_t*)&BasePacket[1];
+    IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
+    if (RestPacketSize < sizeof(*RestPacket)) {
+      break;
+    }
+    Profile_Query(SessionID, RestPacket->Kind, RestPacket->ChannelID, RestPacket->Value);
+    break;
+  }
   case ProtocolUDP::C2S_t::Channel_Chat_Change: {
     auto RestPacket = (ProtocolUDP::C2S_t::Channel_Chat_Change_t*)&BasePacket[1];
     IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
@@ -726,6 +755,7 @@ int main(int argc, char** argv) {
   fan::print("server key:", fan::network::crypto::to_hex(g_pile->StaticPublic.data(), g_pile->StaticPublic.size()));
 
   Channel_Load();
+  Profile_Load();
 
   EV_open(&g_pile->listener);
 

@@ -493,6 +493,39 @@
     const ecps_backend_t::chat_message_t& message, const std::string& text);
   void render_chat_translation_suggest();
   void render_chat_settings_tab();
+
+  // ---- profiles: a picture and a bio per user (ecps_backend profiles), shown by the chat and the user list ----
+  struct profile_picture_t {
+    std::uint32_t revision = 0;
+    bool has = false;
+    fan::graphics::image_t image;
+  };
+  std::unordered_map<std::uint32_t, profile_picture_t> profile_pictures;
+  // this user's own: what the settings show, saved as profile.webp and profile_bio in the config
+  std::vector<std::uint8_t> own_profile_picture;
+  profile_picture_t own_profile_preview;
+  std::string profile_bio_input;
+  std::string profile_status;
+  // a picture picked in the file dialog, whose callback runs on another thread
+  std::mutex profile_pick_mutex;
+  std::string profile_picked;
+  // the card opened by clicking a name or a picture
+  bool profile_view_request = false;
+  std::uint32_t profile_view_id = 0;
+  std::uint32_t profile_view_session = 0;
+  bool profile_view_by_session = false;
+  std::string profile_view_name;
+  static constexpr const char* profile_picture_path = "profile.webp";
+  void load_own_profile();
+  void profile_picture_load(profile_picture_t& picture, const std::vector<std::uint8_t>& webp);
+  profile_picture_t* profile_picture(std::uint32_t profile_id);
+  // a round picture, or the first letter of the name on a colour of its own; true when clicked
+  bool render_avatar(const std::string& id, std::uint32_t profile_id, const std::string& name, f32_t size);
+  void open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name);
+  void render_profile_window();
+  void render_profile_settings_tab();
+  bool profile_pick_picture(const std::string& path);
+
   void chat_translation_offer_always(const std::string& name);
 
   void chat_send_pin(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t id, const std::string& text, bool pin);

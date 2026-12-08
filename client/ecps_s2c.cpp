@@ -124,6 +124,8 @@ ecps_backend_t::ecps_backend_t() {
     s2c_read(Response_Login);
     backend.session_id = msg->SessionID;
     co_await backend.udp_write(0, ProtocolUDP::C2S_t::KeepAlive, {}, 0, 0);
+    // at once, so the first messages of this session already carry it
+    co_await backend.send_author_key();
   };
 
   s2c(CreateChannel_OK) {
@@ -315,6 +317,15 @@ ecps_backend_t::ecps_backend_t() {
       }
     }
     backend.channel_sessions[channel_id.i] = std::move(sessions);
+    {
+      std::unordered_set<std::uint32_t> present;
+      for (const auto& [id, list] : backend.channel_sessions) {
+        for (const auto& s : list) {
+          present.insert((std::uint32_t)s.session_id.i);
+        }
+      }
+      backend.profile_keep_sessions(present);
+    }
     for (auto& channel : backend.available_channels) {
       if (channel.channel_id.i == channel_id.i) {
         channel.user_count = session_count;
@@ -396,6 +407,20 @@ ecps_backend_t::ecps_backend_t() {
     }
     backend.on_draw_piece((std::uint32_t)msg->From.i, (std::uint32_t)msg->Source.i, msg->StrokeID, msg->Color,
       (f32_t)msg->Width, msg->Flags, std::move(points));
+    co_return;
+  };
+
+  s2c(Profile_Link) {
+    s2c_read(Profile_Link);
+    backend.on_profile_link(msg->Kind, msg->ChannelID, msg->Value, msg->ProfileID, msg->Revision);
+    co_return;
+  };
+
+  s2c(Profile_Data) {
+    s2c_read(Profile_Data);
+    std::string bio(msg->Bio, std::min<std::size_t>(msg->BioLength, sizeof(msg->Bio)));
+    backend.on_profile_data(msg->ProfileID, msg->Revision, msg->Total, msg->Offset, msg->Data,
+      (std::uint16_t)std::min<std::size_t>(msg->Size, sizeof(msg->Data)), std::move(bio));
     co_return;
   };
 

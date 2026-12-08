@@ -7,7 +7,6 @@
   pkg-config,
   mold,
   libuv,
-  libev,
   openssl,
   # sources, pinned by the flake
   ecpsSrc,
@@ -31,7 +30,7 @@ clangStdenv.mkDerivation {
   # overloads, which libstdc++'s std module can't export
   hardeningDisable = [ "fortify" "fortify3" ];
 
-  buildInputs = [ libuv libev openssl ];
+  buildInputs = [ libuv openssl ];
 
   # fan's xmake.lua and the ecps sources sit next to each other, like the dev layout
   unpackPhase = ''
@@ -88,8 +87,6 @@ clangStdenv.mkDerivation {
       fi
     done
     export ECPS_EXTRA_CFLAGS="$NIX_CFLAGS_COMPILE $wrapper_flags -resource-dir=$(clang++ -print-resource-dir)"
-    # libev has no pkg-config file
-    export ECPS_EXTRA_LDFLAGS="-L${libev}/lib"
 
     bash ecps_gui/nix/build-ecps-server.sh fan ecps_gui clang
     runHook postBuild

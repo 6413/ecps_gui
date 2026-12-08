@@ -220,6 +220,7 @@ fan::event::task_t voice_chat_t::sync() {
       (void)co_await ecps_expected(ecps_backend.send_voice_join(channel_id_t((uint16_t)active), true, muted.load()));
     }
     (void)co_await ecps_expected(ecps_backend.probe_voice());
+    (void)co_await ecps_expected(ecps_backend.profile_tick());
 
     std::vector<std::vector<std::uint8_t>> packets;
     std::vector<std::uint16_t> resend;

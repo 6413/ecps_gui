@@ -565,8 +565,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     fan::vec2 hit_end = row_at + fan::vec2(std::max(hit_width, 0.f), row_height);
                     if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
                       gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::widget_palette.surface, 6.f);
-                      if (!is_me && !gui::is_any_item_hovered() && gui::is_window_hovered()) {
-                        gui::set_tooltip("Right-click for volume, mute, watch and send a file");
+                      if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
+                        gui::set_tooltip(is_me ? "Click for your profile" : "Click for their profile, right-click for volume, mute, watch and send a file");
+                        if (fan::window::is_mouse_clicked(0)) {
+                          gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username);
+                        }
                       }
                       if (!is_me && fan::window::is_mouse_clicked(1)) {
                         gui_ptr->volume_user_session = (std::uint32_t)session.session_id.i;
@@ -597,6 +600,16 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       else {
                         ecps_backend.came_back_ns.erase(back);
                       }
+                    }
+                    {
+                      // their picture, clicked like the row
+                      f32_t avatar_size = row_height - 4.f;
+                      gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, 2.f));
+                      std::uint32_t profile_id = ecps_backend.profile_of_session((std::uint32_t)session.session_id.i);
+                      if (gui_ptr->render_avatar("##user_avatar", profile_id, session.username, avatar_size)) {
+                        gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username);
+                      }
+                      name_x += avatar_size + 6.f;
                     }
                     gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, (row_height - gui::get_font_size()) * 0.5f));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);

@@ -25,11 +25,10 @@ for dir in WITCH BCOL BLL BVEC BDBT bcontainer; do
 done
 touch third_party/fan/.core.stamp
 
-# fan.event runs on libuv; WITCH EV (the server's TCP/UDP loop) uses libev on unix,
-# which ships no pkg-config file
+# fan.event and WITCH EV (the server's TCP/UDP loop, EV_set_backend 1 in ecps_server.cpp) both run on libuv
 pkgs="libuv openssl"
 cflags="$(pkg-config --cflags $pkgs) ${ECPS_EXTRA_CFLAGS:-}"
-ldflags="$(pkg-config --libs $pkgs) -lev ${ECPS_EXTRA_LDFLAGS:-}"
+ldflags="$(pkg-config --libs $pkgs) ${ECPS_EXTRA_LDFLAGS:-}"
 
 # xmake dedups repeated flag tokens, which turns "-isystem a -isystem b" into
 # "-isystem a b"; join path flags with their argument so nothing gets dropped

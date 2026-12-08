@@ -1,5 +1,7 @@
 /* defined in ScreenShare.h, which comes after this */
 void ScreenShare_SetStreamer(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID, bool Streaming, bool Explicit);
+/* in Profile.h */
+void Profile_SessionClosed(Protocol_SessionID_t SessionID);
 
 namespace Session{
 
@@ -34,6 +36,7 @@ Protocol_SessionID_t OpenFromTCPPeer(NET_TCP_peer_t *peer){
   auto Session = &g_pile->SessionList[SessionID];
 
   Session->AccountID = Protocol_AccountID_t::GetInvalid();
+  Session->HasAuthorKey = false;
 
   Session->ChannelList.Open();
 
@@ -91,6 +94,7 @@ void Close(Protocol_SessionID_t SessionID){
     nr = n->NextNodeReference;
   }
   Session->ChannelList.Close();
+  Profile_SessionClosed(SessionID);
 
   // free the node so ids get reused; recycled ids are rejected by Session::IsInvalid
   g_pile->SessionList.unlrec(SessionID);

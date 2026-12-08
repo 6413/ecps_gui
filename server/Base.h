@@ -132,7 +132,9 @@ void TCP_WriteCommand(NET_TCP_peer_t *peer, uint32_t ID, Protocol_CI_t Command, 
   uint64_t UsernameChangedAt; \
   uint8_t Watching; \
   Protocol_ChannelID_t::Type WatchChannel; \
-  Protocol_SessionID_t::Type WatchSource;
+  Protocol_SessionID_t::Type WatchSource; \
+  bool HasAuthorKey; \
+  std::array<uint8_t, 32> AuthorHash;
 #define BLL_set_IsNodeRecycled 1
 #include <BLL/BLL.h>
 
@@ -193,6 +195,9 @@ struct Channel_ScreenShare_Data_t{
     Protocol_S2C_t::Channel_Chat_Message_t Pin;
   };
   std::vector<ChatPinned_t> ChatPinned;
+  /* who wrote a message, by the keyed hash of its client's author key (Session_AuthorKey). A message with one here
+     is edited or deleted only by that client, whatever session it is in now; one without, by its session */
+  std::unordered_map<uint32_t, std::array<uint8_t, 32>> ChatAuthors;
   std::vector<uint32_t> ChatAware;
   /* the sessions that asked for the drawings (Channel_Draw with a Hello) */
   std::vector<uint32_t> DrawAware;

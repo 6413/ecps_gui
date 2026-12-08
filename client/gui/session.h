@@ -68,6 +68,10 @@
   bool password_prompt_show = false;
   bool channel_password_show = false;
   std::atomic<bool> passwords_dirty { false };
+  // the messages this install wrote (ecps_backend.own_chat) changed: saved to the config with the passwords
+  std::atomic<bool> own_chat_dirty { false };
+  // the author key from the config, made the first time; and the messages written before
+  void load_author_identity();
 
   // ---- joining channels by themselves --------------------------------------------------------------------------
 

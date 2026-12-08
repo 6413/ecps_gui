@@ -161,6 +161,15 @@ struct Protocol {
   static constexpr uint8_t DrawFlag_End = 1;   /* the line ends with this piece */
   static constexpr uint8_t DrawFlag_Clear = 2; /* wipes every drawing on the screen */
   static constexpr uint8_t DrawFlag_Hello = 4; /* asks for the drawings, and the server's answer to that */
+  // a user's profile: a short bio (UTF-8) and a small picture (WebP), the picture in pieces of ProfileChunkMax
+  static constexpr std::size_t ProfileBioMax = 200;
+  static constexpr std::size_t ProfileChunkMax = 4096;
+  static constexpr std::size_t ProfilePictureMax = 65536;
+  // Profile_Query and Profile_Link: what is asked or told
+  static constexpr uint8_t ProfileKind_Hello = 0;   /* has the server profiles; answered once it has the author key */
+  static constexpr uint8_t ProfileKind_Session = 1; /* whose profile a session has */
+  static constexpr uint8_t ProfileKind_Message = 2; /* whose profile wrote a chat message */
+  static constexpr uint8_t ProfileKind_Data = 3;    /* the profile itself (Profile_Data); in a Profile_Link: it changed */
   enum class LoginType_t : uint8_t {
     Anonymous
   };
@@ -252,6 +261,22 @@ struct ProtocolUDP {
       uint8_t Loss;
       uint8_t Count;
       uint16_t Missing[16];
+    );
+    /* who wrote a chat message, over restarts and reconnects: a secret of the client's own, kept in its config. The
+       server keeps only a keyed hash of it with each message the session sends, so the same client can still edit
+       or delete its messages from a later session. Sent with every keep alive; an older server ignores it */
+    __dme(Session_AuthorKey,
+      uint8_t Key[32];
+    );
+    /* profiles, by the author key: Kind ProfileKind_Hello asks whether the server has them, a newer one answers
+       with a Profile_Link over tcp once it has this session's author key, and only then does the client send
+       Profile_Set. Kind Session asks for the profile of session Value, Kind Message for the one that wrote message
+       Value in ChannelID's chat (a Profile_Link each), Kind Data for profile Value itself (Profile_Data). Sent
+       again when no answer comes; an older server ignores all of it */
+    __dme(Profile_Query,
+      uint8_t Kind;
+      Protocol_ChannelID_t ChannelID;
+      uint32_t Value;
     );
   }C2S;
   struct S2C_t : __dme_inherit(S2C_t) {
@@ -517,6 +542,16 @@ struct Protocol_C2S_t : __dme_inherit(Protocol_C2S_t){
     uint16_t Length;
     char Text[Protocol::ChatTextMax];
   );
+  /* this client's own profile, kept with its author key. Sent only after the server answered a Profile_Query
+     Hello. The picture (Total bytes, 0 = none) in order from Offset 0, the bio in every piece; done at the last */
+  __dme(Profile_Set,
+    uint32_t Total;
+    uint32_t Offset;
+    uint16_t Size;
+    uint16_t BioLength;
+    char Bio[Protocol::ProfileBioMax];
+    uint8_t Data[Protocol::ProfileChunkMax];
+  );
 };
 
 #ifndef __ecps_client
@@ -771,6 +806,26 @@ struct Protocol_S2C_t : __dme_inherit(Protocol_S2C_t, S2C_callback_t) {
     uint8_t Flags;
     uint8_t Count;
     uint16_t Points[Protocol::DrawPointsMax * 2];
+  );
+  /* only to sessions that sent a Profile_Query (see there). Kind and ChannelID, Value as asked; ProfileID 0 is no
+     profile. Kind Data is sent to every one of them when profile ProfileID changed to Revision */
+  __dme(Profile_Link,
+    uint8_t Kind;
+    Protocol_ChannelID_t ChannelID;
+    uint32_t Value;
+    uint32_t ProfileID;
+    uint32_t Revision;
+  );
+  /* a profile, its picture in pieces from Offset 0 like Profile_Set, the bio in every piece */
+  __dme(Profile_Data,
+    uint32_t ProfileID;
+    uint32_t Revision;
+    uint32_t Total;
+    uint32_t Offset;
+    uint16_t Size;
+    uint16_t BioLength;
+    char Bio[Protocol::ProfileBioMax];
+    uint8_t Data[Protocol::ProfileChunkMax];
   );
 };
 

@@ -724,6 +724,23 @@ void ScreenShare_ChatProbe(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t 
 }
 
 /* a message into the channel: kept, and sent to everyone in it who asked for the chat, the sender included */
+/* the author of a message that is gone from the history and from the pins is not needed any more */
+void ScreenShare_ChatPruneAuthors(Channel_ScreenShare_Data_t *ChannelData){
+  std::erase_if(ChannelData->ChatAuthors, [&](const auto &Entry){
+    for(const auto &Message : ChannelData->ChatHistory){
+      if(Message.Id == Entry.first){
+        return false;
+      }
+    }
+    for(const auto &Pinned : ChannelData->ChatPinned){
+      if(Pinned.Pin.Id == Entry.first || (Pinned.HasOriginal && Pinned.Original.Id == Entry.first)){
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 void ScreenShare_ChatSend(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID, const char *Text, uint16_t Length){
   auto Channel = &g_pile->ChannelList[ChannelID];
   if(Channel->Type != Protocol::ChannelType_ScreenShare_e){
@@ -754,8 +771,17 @@ void ScreenShare_ChatSend(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t S
 
   ScreenShare_ChatTrackPin(ChannelData, Message);
   ChannelData->ChatHistory.push_back(Message);
+  auto Sender = &g_pile->SessionList[SessionID];
+  if(Sender->HasAuthorKey){
+    ChannelData->ChatAuthors[Message.Id] = Sender->AuthorHash;
+  }
+  bool Dropped = false;
   while(ChannelData->ChatHistory.size() > Protocol::ChatHistoryMax){
     ChannelData->ChatHistory.pop_front();
+    Dropped = true;
+  }
+  if(Dropped){
+    ScreenShare_ChatPruneAuthors(ChannelData);
   }
   /* the chat outlives a restart or an update of the server */
   Channel_Save();
@@ -809,7 +835,12 @@ void ScreenShare_ChatChange(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t
   if(!Have){
     return;
   }
-  bool IsAuthor = Found.From == SessionID;
+  /* a message whose author key is known is its client's, in whatever session it is now (a session number is used
+     again by someone else later). One sent without a key belongs to the session that sent it */
+  auto Changer = &g_pile->SessionList[SessionID];
+  auto Author = ChannelData->ChatAuthors.find(MessageId);
+  bool IsAuthor = Author != ChannelData->ChatAuthors.end() ?
+    Changer->HasAuthorKey && Author->second == Changer->AuthorHash : Found.From == SessionID;
   if(Length == 0 ? !(IsAuthor || IsHost) : !IsAuthor){
     return;
   }
@@ -827,6 +858,7 @@ void ScreenShare_ChatChange(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t
         Pinned.HasOriginal = false;
       }
     }
+    ScreenShare_ChatPruneAuthors(ChannelData);
   }
   else{
     for(auto &Message : ChannelData->ChatHistory){

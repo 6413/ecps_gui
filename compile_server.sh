@@ -26,7 +26,7 @@ xmake f -y -c -m "$mode" --compiler="$compiler" \
   --FAN_WINDOW=n --FAN_2D=n --FAN_GUI=n --FAN_PHYSICS_2D=n --FAN_JSON=y --FAN_NETWORK=y \
   --FAN_VIDEO=n --FAN_FMT=n --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=n --FAN_WAYLAND_SCREEN=n \
   --FAN_REFLECTION=n --FAN_SHADERC=n --FAN_ONLY="$only" \
-  --FAN_DEBUG_INFO=y --main="$main" --ldflags="-lev -lssl -lcrypto"
+  --FAN_DEBUG_INFO=y --main="$main" --ldflags="-luv -lssl -lcrypto"
 xmake -y -j"$(nproc)" a.exe
 
 # cp then mv, so a running ecps_server.exe gets replaced instead of failing with "Text file busy"

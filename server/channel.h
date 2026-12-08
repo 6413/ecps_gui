@@ -217,7 +217,9 @@ void Channel_Delete(Protocol_ChannelID_t ChannelID){
    belong to the run. The hash is keyed with ecps_server.key, which stays next to this file, so the passwords still
    open their channels after an update. A file from before the chat (CH01) still loads, without chat */
 static constexpr const char* ChannelStateFile = "channels.dat";
-static constexpr char ChannelStateMagic[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '2'};
+// 03: who wrote each message (the hash of its author key) after the pins. 02 has the chat without it, 01 no chat
+static constexpr char ChannelStateMagic[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '3'};
+static constexpr char ChannelStateMagicV2[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '2'};
 static constexpr char ChannelStateMagicV1[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '1'};
 
 /* a chat message without its channel and session: those belong to the run */
@@ -290,6 +292,11 @@ void Channel_Save() {
           (!pin.HasOriginal || Channel_WriteChatMessage(file, pin.Original)) &&
           Channel_WriteChatMessage(file, pin.Pin);
       }
+      uint32_t authors = (uint32_t)data->ChatAuthors.size();
+      ok = ok && std::fwrite(&authors, sizeof(authors), 1, file) == 1;
+      for (const auto& [id, hash] : data->ChatAuthors) {
+        ok = ok && std::fwrite(&id, sizeof(id), 1, file) == 1 && std::fwrite(hash.data(), 1, hash.size(), file) == hash.size();
+      }
     }
     nr = node->NextNodeReference;
   }
@@ -316,7 +323,8 @@ void Channel_Load() {
   char magic[sizeof(ChannelStateMagic)] = {};
   uint32_t count = 0;
   bool read_magic = std::fread(magic, 1, sizeof(magic), file) == sizeof(magic);
-  bool has_chat = read_magic && std::memcmp(magic, ChannelStateMagic, sizeof(magic)) == 0;
+  bool has_authors = read_magic && std::memcmp(magic, ChannelStateMagic, sizeof(magic)) == 0;
+  bool has_chat = has_authors || (read_magic && std::memcmp(magic, ChannelStateMagicV2, sizeof(magic)) == 0);
   if (!read_magic || (!has_chat && std::memcmp(magic, ChannelStateMagicV1, sizeof(magic)) != 0) ||
     std::fread(&count, sizeof(count), 1, file) != 1 || count > 4096) {
     std::fclose(file);
@@ -341,6 +349,7 @@ void Channel_Load() {
     uint32_t next_id = 1;
     std::deque<Protocol_S2C_t::Channel_Chat_Message_t> history;
     std::vector<Channel_ScreenShare_Data_t::ChatPinned_t> pins;
+    std::unordered_map<uint32_t, std::array<uint8_t, 32>> authors;
     if (has_chat) {
       Protocol_ChannelID_t no_channel;
       uint32_t history_count = 0;
@@ -360,6 +369,16 @@ void Channel_Load() {
           Channel_ReadChatMessage(file, pin.Pin, no_channel);
         pin.HasOriginal = has_original != 0;
         pins.push_back(pin);
+      }
+      uint32_t author_count = 0;
+      if (has_authors) {
+        chat_ok = chat_ok && std::fread(&author_count, sizeof(author_count), 1, file) == 1 && author_count <= 8192;
+      }
+      for (uint32_t m = 0; chat_ok && m < author_count; ++m) {
+        uint32_t id = 0;
+        std::array<uint8_t, 32> hash{};
+        chat_ok = std::fread(&id, sizeof(id), 1, file) == 1 && std::fread(hash.data(), 1, hash.size(), file) == hash.size();
+        authors[id] = hash;
       }
       if (!chat_ok) {
         break;
@@ -389,6 +408,7 @@ void Channel_Load() {
     }
     data->ChatHistory = std::move(history);
     data->ChatPinned = std::move(pins);
+    data->ChatAuthors = std::move(authors);
     data->ChatNextId = std::max<uint32_t>(next_id, 1);
     ++loaded;
   }
