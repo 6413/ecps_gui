@@ -10,7 +10,11 @@ set -euo pipefail
 fan_src=$1
 ecps_src=$(realpath "$2")
 compiler=${3:-gcc}
-jobs=${NIX_BUILD_CORES:-$(nproc)}
+# a share of the threads (30 % by default, ECPS_BUILD_PERCENT), so the machine stays usable; ECPS_BUILD_JOBS sets it outright
+threads=${NIX_BUILD_CORES:-0}
+if [ "$threads" -le 0 ] 2>/dev/null; then threads=$(nproc); fi
+jobs=${ECPS_BUILD_JOBS:-$(( threads * ${ECPS_BUILD_PERCENT:-30} / 100 ))}
+if [ "$jobs" -lt 1 ] 2>/dev/null; then jobs=1; fi
 
 cd "$fan_src"
 
@@ -61,4 +65,4 @@ xmake f -y -c -m release --compiler="$compiler" --toolchain="$compiler" \
   --main="$ecps_src/client/ecps.cpp" \
   --extra_main="$ecps_src/client/ecps_version.cpp,$ecps_src/client/ecps_core.ixx,$ecps_src/client/ecps_app.ixx,$ecps_src/client/ecps_s2c.cpp,$ecps_src/client/ecps_backend.cpp,$ecps_src/client/ecps_encode.cpp,$ecps_src/client/ecps_threads.cpp,$ecps_src/client/app_state.cpp,$ecps_src/client/audio_share.cpp,$ecps_src/client/clipboard.cpp,$ecps_src/client/gui_audio.cpp,$ecps_src/client/gui_chat.cpp,$ecps_src/client/gui_main_window.cpp,$ecps_src/client/gui_session.cpp,$ecps_src/client/gui_stream_overlay.cpp,$ecps_src/client/gui_theme.cpp,$ecps_src/client/voice_chat.cpp" \
   --cxflags="$cflags" --ldflags="$ldflags"
-xmake -y -j"$jobs" a.exe
+nice -n 10 xmake -y -j"$jobs" a.exe
