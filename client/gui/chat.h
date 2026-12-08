@@ -1224,6 +1224,15 @@
     }
   }
 
+  // the settings panel open on its Profile tab (a right click on your name at the top)
+  bool settings_profile_requested = false;
+  void open_profile_settings() {
+    load_side_panel_layout();
+    settings_search.clear();
+    open_side_panel(side_settings);
+    settings_profile_requested = true;
+  }
+
   // the gear of the stream toolbars
   void render_side_settings_button(const char* id, f32_t size) {
     if (icon_button(id, icon_e::gear, panel_shown(side_settings) ? "Hide settings" : "Settings", size, icon_style_e::overlay)) {

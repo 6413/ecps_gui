@@ -2677,7 +2677,9 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
         render_chat_settings_tab();
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item("Profile", nullptr, 0)) {
+      bool select_profile = settings_profile_requested;
+      settings_profile_requested = false;
+      if (gui::begin_tab_item("Profile", nullptr, select_profile ? gui::tab_item_flags_set_selected : 0)) {
         render_profile_settings_tab();
         gui::end_tab_item();
       }
@@ -2940,7 +2942,8 @@ void render_thread_t::ecps_gui_t::profile_picture_load(profile_picture_t& pictur
       return;
     }
     fan::webp::info_t decoded {};
-    if (!fan::webp::decode(webp.data(), webp.size(), &decoded) || !decoded.data) {
+    // true when it failed
+    if (fan::webp::decode(webp.data(), webp.size(), &decoded) || !decoded.data) {
       return;
     }
     fan::image::info_t info;

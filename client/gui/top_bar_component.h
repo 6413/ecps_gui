@@ -71,7 +71,11 @@ struct top_bar_t {
       gui.username_popup_requested = true;
     }
     if (gui::is_item_hovered()) {
-      gui::set_tooltip("Click to change your name");
+      gui::set_mouse_cursor(gui::mouse_cursor_hand);
+      gui::set_tooltip("Click to change your name, right-click for your profile");
+      if (fan::window::is_mouse_clicked(1)) {
+        gui.open_profile_settings();
+      }
     }
 
     // the connection, before the name: a green dot when connected, amber with "Reconnecting..." when it was lost,
