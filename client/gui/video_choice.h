@@ -163,15 +163,15 @@
     if (!rt) {
       return;
     }
-    settings_section_icon(icon_e::chip, "VIDEO");
+    settings_section_icon(icon_e::chip, fan::tr("VIDEO"));
     gui::indent(settings_space(2.f));
 
     // GPU stays choosable even when none was found: the check can miss a driver, and the encoder falls back to the
     // CPU by itself when no GPU encoder opens. "In use" tells what it got
     const auto& gpus = gpu_encoders();
     bool gpu_encoding_found = !gpus.empty();
-    gui::settings_row("Encode", [&] {
-      if (choice_pair("##encode_on", &encode_on_gpu, "GPU", "CPU", true, "")) {
+    gui::settings_row(fan::tr("Encode"), [&] {
+      if (choice_pair("##encode_on", &encode_on_gpu, fan::tr("GPU"), fan::tr("CPU"), true, "")) {
         apply_encode_choice();
         save_ui_config();
       }
@@ -179,11 +179,11 @@
     // H.264 plays everywhere. HEVC and AV1 look better for the same bitrate, the viewers' cards have to decode them
     static const char* names[] = {"H.264", "HEVC", "AV1"};
     static const char* tips[] = {
-      "Plays on every computer",
-      "Sharper than H.264; viewers need a recent GPU",
-      "Sharpest; viewers need AV1 (RTX 30+), you need RTX 40+ (else H.264)",
+      fan::tr("Plays on every computer"),
+      fan::tr("Sharper than H.264; viewers need a recent GPU"),
+      fan::tr("Sharpest; viewers need AV1 (RTX 30+), you need RTX 40+ (else H.264)"),
     };
-    gui::settings_row("Codec", [&] {
+    gui::settings_row(fan::tr("Codec"), [&] {
       f32_t width = (gui::get_content_region_avail().x - 8.f) / 3.f;
       for (int i = 0; i < 3; ++i) {
         if (i > 0) {
@@ -216,14 +216,14 @@
       }
     });
     if (lossless) {
-      settings_hint("Lossless uses HEVC 4:4:4");
+      settings_hint(fan::tr("Lossless uses HEVC 4:4:4"));
     }
     else {
       settings_hint(tips[video_codec]);
     }
     gui::begin_disabled(lossless);
-    if (video_codec != 2 && gui::settings_switch("Sharp text", &sharp_text,
-      "Keeps text sharp. Uses 25% more bitrate; needs HEVC 4:4:4 (RTX 20+)")) {
+    if (video_codec != 2 && gui::settings_switch(fan::tr("Sharp text"), &sharp_text,
+      fan::tr("Keeps text sharp. Uses 25% more bitrate; needs HEVC 4:4:4 (RTX 20+)"))) {
       apply_codec_choice();
       save_ui_config();
     }
@@ -238,28 +238,28 @@
       if (codec_name != names[video_codec] || used_gpu != encode_on_gpu) {
         const char* where = used.find("nvenc") != std::string::npos ? "NVIDIA GPU"
           : used.find("amf") != std::string::npos ? "AMD GPU"
-          : used.find("qsv") != std::string::npos ? "Intel GPU" : "CPU";
-        settings_hint("Encoding " + codec_name + " on the " + where);
+          : used.find("qsv") != std::string::npos ? "Intel GPU" : fan::tr("CPU");
+        settings_hint(fan::trf("Encoding {} on the {}", codec_name, where));
       }
     }
     else {
-      settings_hint(gpu_encoding_found ? "GPU: " + join_names(gpus) : std::string("No GPU encoder, using CPU"));
+      settings_hint(gpu_encoding_found ? fan::trf("GPU: {}", join_names(gpus)) : std::string(fan::tr("No GPU encoder, using CPU")));
     }
 
     auto& decoder = rt->screen_decoder.decoder_;
     bool gpu_decoding_usable = decoder.has_hardware_support();
-    gui::settings_row("Decode", [&] {
-      if (choice_pair("##decode_on", &decode_on_gpu, "GPU", "CPU", gpu_decoding_usable, "No GPU video decoder opened on this computer")) {
+    gui::settings_row(fan::tr("Decode"), [&] {
+      if (choice_pair("##decode_on", &decode_on_gpu, fan::tr("GPU"), fan::tr("CPU"), gpu_decoding_usable, fan::tr("No GPU video decoder opened on this computer"))) {
         apply_decode_choice();
         save_ui_config();
       }
     });
     if (ecps_backend.is_viewing_any_channel()) {
-      settings_hint("Decoding on " + std::string(decoder.using_hardware_ ? decoder.get_hardware_type_string() : "CPU") +
-        (rt->screen_decoder.zero_copy_active() ? " (zero copy)" : ""));
+      settings_hint(fan::trf("Decoding on {}", std::string(decoder.using_hardware_ ? decoder.get_hardware_type_string() : fan::tr("CPU"))) +
+        (rt->screen_decoder.zero_copy_active() ? fan::tr(" (zero copy)") : ""));
     }
     else if (!gpu_decoding_usable) {
-      settings_hint("No GPU decoder, using CPU");
+      settings_hint(fan::tr("No GPU decoder, using CPU"));
     }
     gui::unindent(settings_space(2.f));
   }

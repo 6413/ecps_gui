@@ -30,7 +30,7 @@ void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
     if (!fan::audio::loopback_capture_t::is_supported()) {
       return;
     }
-    if (gui::settings_switch("Share audio", &stream_settings.share_audio, "Send your computer's sound")) {
+    if (gui::settings_switch(fan::tr("Share audio"), &stream_settings.share_audio, fan::tr("Send your computer's sound"))) {
       save_audio_settings();
     }
     if (!stream_settings.share_audio) {
@@ -39,7 +39,7 @@ void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
 
     auto& devices = refresh_loopback_devices(false);
     static bool combo_was_open = false;
-    std::string preview = stream_settings.audio_device.empty() ? devices.front().name : "(unplugged device)";
+    std::string preview = stream_settings.audio_device.empty() ? devices.front().name : std::string(fan::tr("(unplugged device)"));
     for (const auto& device : devices) {
       if (!stream_settings.audio_device.empty() && device.id == stream_settings.audio_device) {
         preview = device.name;
@@ -47,7 +47,7 @@ void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
     }
 
     bool combo_open = false;
-    gui::settings_row("Device", [&] {
+    gui::settings_row(fan::tr("Device"), [&] {
     combo_open = gui::begin_combo("##audio_device", preview);
     if (combo_open) {
       // re-list on open so newly plugged devices show up
@@ -74,24 +74,24 @@ void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
     bool exclude = can_exclude && settings.exclude_discord;
     if (one_window) {
       settings_hint(audio_share.capture.is_running() && !audio_share.capture.get_included_pid()
-        ? "Could not record only the shared window's app, recording the device"
-        : "Only the shared window's app is heard");
+        ? fan::tr("Could not record only the shared window's app, recording the device")
+        : fan::tr("Only the shared window's app is heard"));
     }
     else if (!default_device) {
-      settings_hint("Records only what plays on this device");
+      settings_hint(fan::tr("Records only what plays on this device"));
     }
     // the notes below are about leaving out Discord, which only the default output does
     exclude = exclude && default_device && !one_window;
     if (exclude && !find_sonar_gaming().empty()) {
-      settings_hint("Sonar: recording Sonar - Gaming (Discord and mic stay on Chat/Mic)");
+      settings_hint(fan::tr("Sonar: recording Sonar - Gaming (Discord and mic stay on Chat/Mic)"));
     }
     else if (exclude && audio_share.capture.is_running()) {
       settings_hint(audio_share.capture.get_excluded_pid()
-        ? "Recording all apps except Discord"
-        : audio_share.exclude_failed ? "Could not exclude Discord, recording the device" : "Discord is not running");
+        ? fan::tr("Recording all apps except Discord")
+        : audio_share.exclude_failed ? fan::tr("Could not exclude Discord, recording the device") : fan::tr("Discord is not running"));
     }
 
-    gui::settings_row("Level", [&] {
+    gui::settings_row(fan::tr("Level"), [&] {
       percent_slider("##audio_gain", &settings.gain);
       if (gui::is_item_deactivated_after_edit()) {
         save_audio_settings();
@@ -109,14 +109,14 @@ std::string render_thread_t::ecps_gui_t::find_sonar_gaming() {
   }
 
 void render_thread_t::ecps_gui_t::render_play_audio_controls() {
-    if (gui::settings_switch("Play audio", &stream_settings.play_audio, "Play the stream's sound")) {
+    if (gui::settings_switch(fan::tr("Play audio"), &stream_settings.play_audio, fan::tr("Play the stream's sound"))) {
       save_audio_settings();
     }
     if (stream_settings.play_audio) {
-      gui::settings_row("Volume", [&] {
+      gui::settings_row(fan::tr("Volume"), [&] {
         if (icon_button("##mute_audio_volume",
           stream_settings.audio_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
-          stream_settings.audio_volume > 0.f ? "Mute" : "Unmute")) {
+          stream_settings.audio_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
           toggle_audio_volume();
         }
         gui::same_line();
@@ -125,8 +125,8 @@ void render_thread_t::ecps_gui_t::render_play_audio_controls() {
           save_audio_settings();
         }
       });
-      if (gui::settings_switch("Even out volume", &stream_settings.audio_level,
-        "Brings quiet game or video sound up to the level of voices, in what you hear and what you share")) {
+      if (gui::settings_switch(fan::tr("Even out volume"), &stream_settings.audio_level,
+        fan::tr("Brings quiet game or video sound up to the level of voices, in what you hear and what you share"))) {
         save_audio_settings();
       }
     }
@@ -137,7 +137,7 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
       return false;
     }
     bool in_voice = voice_chat.is_wanted(channel_id);
-    if (gui::settings_switch("Voice chat", &in_voice, "Talk in this channel; your mic starts muted")) {
+    if (gui::settings_switch(fan::tr("Voice chat"), &in_voice, fan::tr("Talk in this channel; your mic starts muted"))) {
       if (in_voice) {
         voice_chat.join(channel_id);
       }
@@ -149,17 +149,17 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
     if (in_voice) {
       // the microphone is muted by clicking your own voice badge in the list, or with its key
       bool deafened = voice_chat.deafened.load();
-      if (gui::settings_switch("Mute others", &deafened, ("Mute the voice chat. Key: " + voice_key_text(action_toggle_deafen)).c_str())) {
+      if (gui::settings_switch(fan::tr("Mute others"), &deafened, fan::trf("Mute the voice chat. Key: {}", voice_key_text(action_toggle_deafen)).c_str())) {
         voice_chat.deafened.store(deafened);
         save_server_voice(true);
       }
       // both kept per server (and the mic starts muted), so they can still be on from last time with nothing else
       // saying why it's quiet
       if (voice_chat.muted.load()) {
-        settings_warning("Your microphone is muted: no one hears you. Key: " + voice_key_text(action_toggle_mute));
+        settings_warning(fan::trf("Your microphone is muted: no one hears you. Key: {}", voice_key_text(action_toggle_mute)));
       }
       if (voice_chat.deafened.load()) {
-        settings_warning("You hear no one in the voice chat. Key: " + voice_key_text(action_toggle_deafen));
+        settings_warning(fan::trf("You hear no one in the voice chat. Key: {}", voice_key_text(action_toggle_deafen)));
       }
     }
     return in_voice;
@@ -178,7 +178,7 @@ void render_thread_t::ecps_gui_t::render_audio_tab() {
 
 void render_thread_t::ecps_gui_t::render_voice_settings() {
     if (!voice_chat.is_active()) {
-      settings_hint("Join the voice chat of this channel to try these");
+      settings_hint(fan::tr("Join the voice chat of this channel to try these"));
     }
 
     if (voice_inputs.empty()) {
@@ -187,7 +187,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     }
     auto device_row = [&](const char* label, const char* id, int index, std::string& chosen) {
       auto& devices = index == 0 ? voice_inputs : voice_outputs;
-      std::string preview = chosen.empty() ? devices.front().name : "(unplugged device)";
+      std::string preview = chosen.empty() ? devices.front().name : std::string(fan::tr("(unplugged device)"));
       for (const auto& device : devices) {
         if (!chosen.empty() && device.id == chosen) {
           preview = device.name;
@@ -214,12 +214,12 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       voice_combo_open[index] = open;
     };
 
-    settings_section_icon(icon_e::mic, "INPUT");
+    settings_section_icon(icon_e::mic, fan::tr("INPUT"));
     gui::indent(settings_space(2.f));
-    device_row("Microphone", "##voice_device", 0, stream_settings.voice_device);
-    gui::settings_row("Mic level", [&] {
+    device_row(fan::tr("Microphone"), "##voice_device", 0, stream_settings.voice_device);
+    gui::settings_row(fan::tr("Mic level"), [&] {
       bool muted = voice_chat.muted.load();
-      if (icon_button("##mute_mic", muted ? icon_e::mic_muted : icon_e::mic, muted ? "Unmute mic" : "Mute mic")) {
+      if (icon_button("##mute_mic", muted ? icon_e::mic_muted : icon_e::mic, muted ? fan::tr("Unmute mic") : fan::tr("Mute mic"))) {
         toggle_mic_mute();
       }
       gui::same_line();
@@ -228,7 +228,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
         save_voice_settings();
       }
     });
-    gui::settings_row("Send above", [&] {
+    gui::settings_row(fan::tr("Send above"), [&] {
       percent_slider("##voice_threshold", &stream_settings.voice_threshold, voice_meter_range);
       if (gui::is_item_deactivated_after_edit()) {
         save_voice_settings();
@@ -247,50 +247,50 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     gui::dummy(fan::vec2(width, 6.f));
     // muted, the microphone isn't even opened: the meter stays empty, which looks like a broken mic
     if (voice_chat.muted.load()) {
-      settings_warning("Your microphone is muted: no one hears you and the meter stays empty");
+      settings_warning(fan::tr("Your microphone is muted: no one hears you and the meter stays empty"));
     }
     if (voice_chat.capture_failed) {
-      settings_hint("Could not open the microphone");
+      settings_hint(fan::tr("Could not open the microphone"));
     }
 
     bool echo_cancel = stream_settings.voice_echo_cancel;
-    if (gui::settings_switch("Echo cancellation", &echo_cancel,
-      "Stops echo when using speakers. Adds a little delay")) {
+    if (gui::settings_switch(fan::tr("Echo cancellation"), &echo_cancel,
+      fan::tr("Stops echo when using speakers. Adds a little delay"))) {
       stream_settings.voice_echo_cancel = echo_cancel;
       save_voice_settings();
     }
     bool noise_suppress = stream_settings.voice_noise_suppress;
-    if (gui::settings_switch("Noise suppression", &noise_suppress,
-      "Removes background noise like fans and hum")) {
+    if (gui::settings_switch(fan::tr("Noise suppression"), &noise_suppress,
+      fan::tr("Removes background noise like fans and hum"))) {
       stream_settings.voice_noise_suppress = noise_suppress;
       save_voice_settings();
     }
     bool normalize = stream_settings.voice_normalize;
-    if (gui::settings_switch("Voice normalization", &normalize,
-      "Evens out loud and quiet voices")) {
+    if (gui::settings_switch(fan::tr("Voice normalization"), &normalize,
+      fan::tr("Evens out loud and quiet voices"))) {
       stream_settings.voice_normalize = normalize;
       save_voice_settings();
     }
     bool push_to_talk = stream_settings.voice_push_to_talk;
     std::string talk_key = voice_key_text(action_push_to_talk);
-    if (gui::settings_switch("Push to talk", &push_to_talk,
-      ("Sends your voice only while the key is held. Key: " + talk_key).c_str())) {
+    if (gui::settings_switch(fan::tr("Push to talk"), &push_to_talk,
+      fan::trf("Sends your voice only while the key is held. Key: {}", talk_key).c_str())) {
       stream_settings.voice_push_to_talk = push_to_talk;
       save_voice_settings();
     }
 
     gui::unindent(settings_space(2.f));
 
-    settings_section_icon(icon_e::speaker, "OUTPUT");
+    settings_section_icon(icon_e::speaker, fan::tr("OUTPUT"));
     gui::indent(settings_space(2.f));
-    device_row("Speakers", "##voice_output", 1, stream_settings.voice_output);
+    device_row(fan::tr("Speakers"), "##voice_output", 1, stream_settings.voice_output);
     if (voice_chat.mixer_failed) {
-      settings_hint("Could not open the speakers");
+      settings_hint(fan::tr("Could not open the speakers"));
     }
-    gui::settings_row("Volume", [&] {
+    gui::settings_row(fan::tr("Volume"), [&] {
       if (icon_button("##mute_voice_volume",
         stream_settings.voice_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
-        stream_settings.voice_volume > 0.f ? "Mute" : "Unmute")) {
+        stream_settings.voice_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
         toggle_volume(&stream_settings.voice_volume, premute_voice_volume);
         save_voice_settings();
       }
@@ -301,10 +301,10 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       }
     });
     // message, join and leave sounds. Letting go plays one, to hear the new level
-    gui::settings_row("Notification sounds", [&] {
+    gui::settings_row(fan::tr("Notification sounds"), [&] {
       if (icon_button("##mute_notify_volume",
         stream_settings.notify_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
-        stream_settings.notify_volume > 0.f ? "Mute" : "Unmute")) {
+        stream_settings.notify_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
         toggle_volume(&stream_settings.notify_volume, premute_notify_volume);
         save_voice_settings();
       }
@@ -345,7 +345,7 @@ std::string render_thread_t::ecps_gui_t::voice_key_text(const char* action) {
         }
       }
     }
-    return "none, set one in Settings > Keybinds";
+    return fan::tr("none, set one in Settings > Keybinds");
   }
 
 void render_thread_t::ecps_gui_t::toggle_mic_mute() {
@@ -421,9 +421,9 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (!gui::begin_popup("##user_volume")) {
       return;
     }
-    gui::text("Voice volume for " + volume_user_name);
+    gui::text(fan::trf("Voice volume for {}", volume_user_name));
     bool muted = user_volume(volume_user_name) <= 0.f;
-    if (icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? "Unmute" : "Mute")) {
+    if (icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"))) {
       toggle_user_mute(volume_user_session, volume_user_name);
       volume_user_value = user_volume(volume_user_name);
     }
@@ -435,7 +435,7 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (gui::is_item_deactivated_after_edit()) {
       set_user_volume(volume_user_name, volume_user_value);
     }
-    if (gui::button("Reset")) {
+    if (gui::button(fan::tr("Reset"))) {
       volume_user_value = 1.f;
       set_user_volume(volume_user_name, 1.f);
     }
@@ -443,16 +443,16 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (ecps_backend.is_channel_joined(selected_channel_id)) {
       gui::separator();
       auto sharing = ecps_backend.streamers_of(selected_channel_id);
-      if (std::find(sharing.begin(), sharing.end(), volume_user_session) != sharing.end() && gui::menu_item("Watch")) {
+      if (std::find(sharing.begin(), sharing.end(), volume_user_session) != sharing.end() && gui::menu_item(fan::tr("Watch"))) {
         set_watch(selected_channel_id, volume_user_session);
         window_handler.main_tab = 1;
       }
-      if (gui::menu_item("Send a file")) {
+      if (gui::menu_item(fan::tr("Send a file"))) {
         ecps_backend_t::Protocol_SessionID_t peer{};
         peer.i = (decltype(peer.i))volume_user_session;
         send_file_dialog(selected_channel_id, peer);
       }
-      if (gui::menu_item(user_volume(volume_user_name) <= 0.f ? "Unmute" : "Mute")) {
+      if (gui::menu_item(user_volume(volume_user_name) <= 0.f ? fan::tr("Unmute") : fan::tr("Mute"))) {
         toggle_user_mute(volume_user_session, volume_user_name);
         volume_user_value = user_volume(volume_user_name);
       }

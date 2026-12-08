@@ -164,12 +164,12 @@
       at.y += button + gap;
     }
     gui::set_cursor_screen_pos(at);
-    if (icon_button("##pen_clear", icon_e::trash, "Clear the drawings on this screen", button, icon_style_e::overlay)) {
+    if (icon_button("##pen_clear", icon_e::trash, fan::tr("Clear the drawings on this screen"), button, icon_style_e::overlay)) {
       pen_clear(channel_id, source);
     }
     at.y += button + gap;
     gui::set_cursor_screen_pos(at);
-    if (icon_button("##pen_close", icon_e::close, "Stop drawing", button, icon_style_e::overlay)) {
+    if (icon_button("##pen_close", icon_e::close, fan::tr("Stop drawing"), button, icon_style_e::overlay)) {
       pen_on = false;
     }
     gui::set_cursor_screen_pos(restore);
@@ -263,11 +263,11 @@
       icon_button("##btn_pen", icon_e::edit, "", frame_height, icon_style_e::overlay);
       gui::end_disabled();
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
-        gui::set_tooltip("Drawing needs the server updated to v1.1.21 or newer");
+        gui::set_tooltip(fan::tr("Drawing needs the server updated to v1.1.21 or newer"));
       }
       return;
     }
-    if (icon_button("##btn_pen", icon_e::edit, pen_on ? "Stop drawing" : "Draw on the stream: everyone watching it and the one sharing it see the lines",
+    if (icon_button("##btn_pen", icon_e::edit, pen_on ? fan::tr("Stop drawing") : fan::tr("Draw on the stream: everyone watching it and the one sharing it see the lines"),
       frame_height, icon_style_e::overlay)) {
       pen_on = !pen_on;
     }

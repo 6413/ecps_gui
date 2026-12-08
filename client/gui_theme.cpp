@@ -3,6 +3,54 @@
 #include <fan/stb/stb_image.h> // GIF frames, the implementation is in fan.graphics.stb
 #include "ecps_app.h"
 
+// the client's string tables, one per language (fan has its own for its widgets)
+#include "lang/zh_CN.h"
+#include "lang/fi.h"
+
+void render_thread_t::ecps_gui_t::apply_ui_language() {
+    static bool tables_added = [] {
+      fan::i18n::add_table("zh_CN", ecps_strings_zh_CN);
+      fan::i18n::add_table("fi", ecps_strings_fi);
+      return true;
+    }();
+    (void)tables_added;
+    std::string code = ui_language;
+    if (code.empty()) {
+      // not picked yet: the system's language when there is a table for it
+      std::string system = chat_translation_system_language();
+      code = system == "zh" ? "zh_CN" : system == "fi" ? "fi" : "en";
+    }
+    // the fonts follow on the next frame: Chinese needs its characters added to them (fan::graphics::gui::new_frame)
+    fan::i18n::set_language(code);
+  }
+
+void render_thread_t::ecps_gui_t::render_language_row() {
+    // each language in its own words, so it can be found whatever is showing now. The fonts have Chinese characters
+    // only while Chinese is chosen: until then it is named in letters every font has
+    auto name_of = [](const fan::i18n::language_t& language) {
+      return std::string_view(language.code) == "zh_CN" && !gui::has_glyph(0x7B80) ? "Chinese (Simplified)" : language.name;
+    };
+    gui::settings_row(fan::tr("Language"), [&] {
+      std::string_view current = fan::i18n::language();
+      const char* shown = "English";
+      for (const auto& language : fan::i18n::languages) {
+        if (current == language.code) {
+          shown = name_of(language);
+        }
+      }
+      if (gui::begin_combo("##ui_language", shown)) {
+        for (const auto& language : fan::i18n::languages) {
+          if (gui::selectable(name_of(language), current == language.code)) {
+            ui_language = language.code;
+            apply_ui_language();
+            save_ui_config();
+          }
+        }
+        gui::end_combo();
+      }
+    });
+  }
+
 
 void render_thread_t::ecps_gui_t::apply_backdrop_color() {
     if (backdrop_black) {
@@ -155,7 +203,8 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);
     bool changed = false;
 
-    settings_section_icon(icon_e::palette, "THEMES");
+    render_language_row();
+    settings_section_icon(icon_e::palette, fan::tr("THEMES"));
     gui::indent(settings_space(2.f));
     f32_t swatch = std::round(gui::get_frame_height() * 1.15f);
     const auto& presets = theme_presets();
@@ -181,7 +230,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         list->AddCircle(center, swatch * 0.5f - 1.f, 0x90ffffffu, 28, 1.5f);
       }
       if (hovered) {
-        gui::set_tooltip(presets[i].name);
+        gui::set_tooltip(fan::tr(presets[i].name));
       }
       if (clicked) {
         theme = presets[i].value;
@@ -190,14 +239,14 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     }
 
     gui::unindent(settings_space(2.f));
-    settings_section_icon(icon_e::download, "SAVED");
+    settings_section_icon(icon_e::download, fan::tr("SAVED"));
     gui::indent(settings_space(2.f));
-    gui::settings_row("Name", [&] {
+    gui::settings_row(fan::tr("Name"), [&] {
       bool enter = gui::input_text("##save_theme_name", &theme_name_input, gui::input_text_flags_enter_returns_true);
       gui::same_line(0, 6.f);
-      if (gui::button("Save##save_theme") || (enter && !theme_name_input.empty())) {
+      if (gui::button(fan::tr("Save##save_theme")) || (enter && !theme_name_input.empty())) {
         std::string name = theme_name_input.empty()
-          ? "Theme " + std::to_string(saved_themes.size() + 1) : theme_name_input;
+          ? fan::trf("Theme {}", saved_themes.size() + 1) : theme_name_input;
         saved_themes.push_back({name, theme});
         save_saved_themes();
         theme_name_input.clear();
@@ -210,7 +259,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         changed = true;
       }
       gui::same_line();
-      if (gui::button("x##saved_theme_delete")) {
+      if (gui::button(fan::tr("x##saved_theme_delete"))) {
         saved_themes.erase(saved_themes.begin() + i);
         save_saved_themes();
         gui::pop_id();
@@ -220,17 +269,17 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     }
 
     gui::unindent(settings_space(2.f));
-    settings_section_icon(icon_e::edit, "CUSTOM");
+    settings_section_icon(icon_e::edit, fan::tr("CUSTOM"));
     gui::indent(settings_space(2.f));
-    gui::settings_row("Accent", [&] {
+    gui::settings_row(fan::tr("Accent"), [&] {
       changed |= gui::color_edit3("##theme_accent", &theme.accent);
     });
-    gui::settings_row("Background", [&] {
+    gui::settings_row(fan::tr("Background"), [&] {
       changed |= gui::color_edit3("##theme_background", &theme.background);
     });
-    gui::settings_row("Image", [&] {
+    gui::settings_row(fan::tr("Image"), [&] {
       bool has_image = !background_image.empty();
-      if (gui::button(has_image ? "Change...##theme_background_image" : "Choose...##theme_background_image")) {
+      if (gui::button(has_image ? fan::tr("Change...##theme_background_image") : fan::tr("Choose...##theme_background_image"))) {
         fan::graphics::open_file("png,jpg,jpeg,webp,bmp,gif,mp4,mov,webm,mkv,m4v", [this](std::string_view path) {
           std::lock_guard<std::mutex> lock(picked_background_mutex);
           picked_background = std::string(path);
@@ -239,7 +288,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       }
       if (has_image) {
         gui::same_line(0, 6.f);
-        if (gui::button("Remove##theme_background_image")) {
+        if (gui::button(fan::tr("Remove##theme_background_image"))) {
           // background_image_loaded keeps the old path: emptied too, the two matched and the picture stayed up
           background_image.clear();
           refresh_background_image();
@@ -247,12 +296,12 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         }
       }
       if (gui::is_item_hovered()) {
-        gui::set_tooltip(has_image ? background_image : "A picture, GIF or video behind the panels");
+        gui::set_tooltip(has_image ? background_image : fan::tr("A picture, GIF or video behind the panels"));
       }
     });
     if (!background_image.empty()) {
       // how much of the picture shows: 100% is the file as it is, lower darkens it so the text reads better
-      gui::settings_row("Picture strength", [&] {
+      gui::settings_row(fan::tr("Picture strength"), [&] {
         f32_t strength = 1.f - background_image_dim;
         if (gui::slider("##theme_background_strength", &strength, 0.1f, 1.f, gui::slider_flags_always_clamp)) {
           background_image_dim = std::clamp(1.f - strength, 0.f, 0.9f);
@@ -262,22 +311,22 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         }
       });
       if (background_image_failed) {
-        settings_warning("That picture could not be loaded");
+        settings_warning(fan::tr("That picture could not be loaded"));
       }
     }
-    if (gui::settings_switch("Text outline", &text_outline, "A dark outline around text, readable over a bright picture or video")) {
+    if (gui::settings_switch(fan::tr("Text outline"), &text_outline, fan::tr("A dark outline around text, readable over a bright picture or video"))) {
       save_theme();
     }
-    gui::settings_row("Lightness", [&] {
+    gui::settings_row(fan::tr("Lightness"), [&] {
       changed |= gui::slider("##theme_backdrop", &theme.background_brightness, 0.02f, 0.4f, gui::slider_flags_always_clamp);
     });
-    gui::settings_row("Panels", [&] {
+    gui::settings_row(fan::tr("Panels"), [&] {
       changed |= gui::slider("##theme_panels", &theme.panel_opacity, 0.3f, 1.f, gui::slider_flags_always_clamp);
     });
-    gui::settings_row("Glow", [&] {
+    gui::settings_row(fan::tr("Glow"), [&] {
       changed |= gui::slider("##theme_glow", &theme.glow, 0.f, 1.5f, gui::slider_flags_always_clamp);
     });
-    gui::settings_row("Contrast", [&] {
+    gui::settings_row(fan::tr("Contrast"), [&] {
       changed |= gui::slider("##theme_contrast", &theme.contrast, 0.f, 1.f, gui::slider_flags_always_clamp);
     });
 
@@ -958,7 +1007,7 @@ void render_thread_t::ecps_gui_t::draw_resizable_preview(fan::graphics::image_t 
       gui::set_mouse_cursor(gui::mouse_cursor_resize_nwse);
     }
     if (hovered && !active) {
-      gui::set_tooltip("Drag to resize");
+      gui::set_tooltip(fan::tr("Drag to resize"));
     }
     if (active) {
       preview_fraction = std::clamp(preview_fraction + gui::get_io().MouseDelta.x / avail, 0.25f, 1.f);

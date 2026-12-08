@@ -27,7 +27,7 @@ struct top_bar_t {
     // the tabs, as words: the one you are on is white and underlined
     gui::set_cursor_pos(fan::vec2(6.f, row_y));
     // Home is the stream with the channels, chat and settings panels around it
-    gui::nav_tabs(list, {"Home", "Debug"}, gui.window_handler.current_tab - 1,
+    gui::nav_tabs(list, {fan::tr("Home"), fan::tr("Debug")}, gui.window_handler.current_tab - 1,
       frame_height, y_offset, Gui::accent_u32, faded,
       [this](int index) { gui.window_handler.main_tab = index + 1; });
 
@@ -45,8 +45,8 @@ struct top_bar_t {
     bool pin_hovered = gui::is_item_hovered();
     if (pin_hovered) {
       gui::set_tooltip(overlay
-        ? "Pin the bar"
-        : "Unpin: hide the bar in Stream View");
+        ? fan::tr("Pin the bar")
+        : fan::tr("Unpin: hide the bar in Stream View"));
       list->AddCircleFilled(pin_at + fan::vec2(pin_size, pin_size) * 0.5f, pin_size * 0.5f, faded(gui::widget_palette.surface_hover));
     }
     {
@@ -72,7 +72,7 @@ struct top_bar_t {
     }
     if (gui::is_item_hovered()) {
       gui::set_mouse_cursor(gui::mouse_cursor_hand);
-      gui::set_tooltip("Click to change your name, right-click for your profile");
+      gui::set_tooltip(fan::tr("Click to change your name, right-click for your profile"));
       if (fan::window::is_mouse_clicked(1)) {
         gui.open_profile_settings();
       }
@@ -83,7 +83,7 @@ struct top_bar_t {
     {
       bool online = ecps_backend.connected && ecps_backend.session_id.i != 0;
       bool has_server = !ecps_backend.ip.empty();
-      std::string label = online ? std::string() : has_server ? "Reconnecting..." : "Offline";
+      std::string label = online ? std::string() : has_server ? fan::tr("Reconnecting...") : fan::tr("Offline");
       // connected: signal bars, fewer and warmer as the ping grows (green, amber over 80 ms, red over 150 ms)
       f32_t ping = (f32_t)ecps_backend.ping_ms;
       int bars = ping <= 0.f || ping < 80.f ? 3 : ping < 150.f ? 2 : 1;
@@ -99,10 +99,10 @@ struct top_bar_t {
       bool clicked = gui::invisible_button("##connection_status", fan::vec2(box_width, font));
       if (gui::is_item_hovered()) {
         std::string where = ecps_backend.ip + ":" + std::to_string(ecps_backend.port);
-        gui::set_tooltip(online ? (ping > 0.f ? "Ping " + fan::number_text(ping, 0) + " ms" + std::string(1, '\n') : std::string()) +
-            "Connected to " + where
-          : has_server ? "Lost the connection to " + where + ", trying again. Click to pick a server"
-          : "Not connected. Click to connect to a server");
+        gui::set_tooltip(online ? (ping > 0.f ? fan::trf("Ping {} ms", fan::number_text(ping, 0)) + std::string(1, '\n') : std::string()) +
+            fan::trf("Connected to {}", where)
+          : has_server ? fan::trf("Lost the connection to {}, trying again. Click to pick a server", where)
+          : std::string(fan::tr("Not connected. Click to connect to a server")));
       }
       if (clicked && !online) {
         gui.drop_down_server.toggle_render_server_connect = true;
@@ -138,7 +138,7 @@ struct top_bar_t {
       gui::open_popup("##top_bar_menu");
     }
     if (gui::is_item_hovered()) {
-      gui::set_tooltip("About and updates");
+      gui::set_tooltip(fan::tr("About and updates"));
     }
 
     // an update to get: a download icon in the accent colour next to the version, it opens the same dropdown
@@ -155,7 +155,7 @@ struct top_bar_t {
       Gui::draw_icon(list, Gui::icon_e::download, at + fan::vec2(icon_box * 0.5f, icon_box * 0.5f + bob), icon_box * 0.78f,
         faded(hovered ? Gui::accent_hover_u32 : Gui::accent_u32));
       if (hovered) {
-        gui::set_tooltip("Update available: " + updater.latest() + ". Click to update");
+        gui::set_tooltip(fan::trf("Update available: {}. Click to update", updater.latest()));
       }
       if (clicked) {
         gui.about_popup_requested = true;
@@ -166,10 +166,10 @@ struct top_bar_t {
     const char* hint = nullptr;
     fan::color hint_color(1.f, 1.f, 1.f, 1.f);
     switch (updater.state.load()) {
-      case state_e::building: hint = "updating..."; hint_color = gui::palette_color(gui::widget_palette.accent_text); break;
-      case state_e::ready: hint = updater.held.load() ? "restart to update" : "restarting..."; hint_color = fan::color(0.15f, 1.f, 0.3f, 1.f); break;
+      case state_e::building: hint = fan::tr("updating..."); hint_color = gui::palette_color(gui::widget_palette.accent_text); break;
+      case state_e::ready: hint = updater.held.load() ? fan::tr("restart to update") : fan::tr("restarting..."); hint_color = fan::color(0.15f, 1.f, 0.3f, 1.f); break;
       case state_e::failed:
-      case state_e::build_failed: hint = "update failed"; hint_color = fan::color(1.f, 0.25f, 0.2f, 1.f); break;
+      case state_e::build_failed: hint = fan::tr("update failed"); hint_color = fan::color(1.f, 0.25f, 0.2f, 1.f); break;
       default: break;
     }
     // while it updates, how far it is: "updating: Downloading 12.3 / 45.6 MB (27%)"
@@ -177,7 +177,7 @@ struct top_bar_t {
     if (updater.state.load() == state_e::building) {
       update_progress = updater.progress();
       if (!update_progress.empty()) {
-        update_progress = "updating: " + update_progress;
+        update_progress = fan::trf("updating: {}", update_progress);
         hint = update_progress.c_str();
       }
     }
@@ -212,11 +212,11 @@ struct top_bar_t {
     }
 
     if (gui::begin_popup("##top_bar_menu")) {
-      if (gui::selectable(gui.top_bar_compact ? "Show what goes out and comes in" : "Leave out what goes out and comes in")) {
+      if (gui::selectable(gui.top_bar_compact ? fan::tr("Show what goes out and comes in") : fan::tr("Leave out what goes out and comes in"))) {
         gui.top_bar_compact = !gui.top_bar_compact;
         gui.save_ui_config();
       }
-      if (gui::selectable(gui.top_bar_stats_mode ? "Stats: show only Mb/s" : "Stats: show picture size, fps and Mb/s")) {
+      if (gui::selectable(gui.top_bar_stats_mode ? fan::tr("Stats: show only Mb/s") : fan::tr("Stats: show picture size, fps and Mb/s"))) {
         gui.top_bar_stats_mode = gui.top_bar_stats_mode ? 0 : 1;
         gui.save_ui_config();
       }
@@ -313,7 +313,7 @@ struct top_bar_t {
   void render_about_popup() {
     if (gui.about_popup_requested) {
       gui.about_popup_requested = false;
-      gui::open_popup("About ECPS");
+      gui::open_popup(fan::tr("About ECPS###about_ecps"));
     }
     // a dropdown under the version, inside the app window: placed every frame and not movable, so it can't be
     // dragged out of the window into an OS window of its own that falls behind the app
@@ -322,7 +322,7 @@ struct top_bar_t {
     }
     // nearly solid: the theme's see-through popups let the stream behind show through the text
     gui::set_next_window_bg_alpha(0.97f);
-    if (!gui::begin_popup("About ECPS",gui::window_flags_no_move | gui::window_flags_no_docking | gui::window_flags_no_saved_settings)) {
+    if (!gui::begin_popup(fan::tr("About ECPS###about_ecps"),gui::window_flags_no_move | gui::window_flags_no_docking | gui::window_flags_no_saved_settings)) {
       return;
     }
     using state_e = updater_t::state_e;
@@ -336,36 +336,36 @@ struct top_bar_t {
       auto changes = updater.brought(from);
       if (!changes.empty()) {
         gui::spacing();
-        gui::text(from.empty() ? std::string("Recent changes") : "Changes from v" + from + " to v" + ecps_version);
+        gui::text(from.empty() ? std::string(fan::tr("Recent changes")) : fan::trf("Changes from v{} to v{}", from, std::string(ecps_version)));
         gui::push_id("current_changes");
         render_release_notes(changes, gui::get_font_size() * 18.f);
         gui::pop_id();
       }
       else if (!updater.changes_loaded.load()) {
-        gui::text_disabled("Loading changes...");
+        gui::text_disabled(fan::tr("Loading changes..."));
       }
     }
     gui::separator();
 
     switch (updater.state.load()) {
       case state_e::idle:
-        if (gui::button("Check for updates")) {
+        if (gui::button(fan::tr("Check for updates"))) {
           updater.check();
         }
         break;
       case state_e::checking:
-        gui::text("Checking for updates...");
+        gui::text(fan::tr("Checking for updates..."));
         break;
       case state_e::up_to_date:
-        gui::text("Up to date");
+        gui::text(fan::tr("Up to date"));
         gui::text_wrapped_disabled(updater.build_label());
-        if (gui::button("Check again")) {
+        if (gui::button(fan::tr("Check again"))) {
           updater.check();
         }
         break;
       case state_e::failed:
         gui::text_wrapped(updater.error());
-        if (gui::button("Retry")) {
+        if (gui::button(fan::tr("Retry"))) {
           updater.check();
         }
         render_copy_update_error();
@@ -373,25 +373,25 @@ struct top_bar_t {
       case state_e::available:
         {
           std::string size = updater.download_size();
-          gui::text_wrapped("Update available: " + updater.latest() + (size.empty() ? std::string() : " (" + size + ")"));
+          gui::text_wrapped(fan::trf("Update available: {}", updater.latest()) + (size.empty() ? std::string() : " (" + size + ")"));
           auto changes = updater.upcoming();
           if (!changes.empty()) {
             render_release_notes(changes, gui::get_font_size() * 14.f);
           }
         }
         if (updater_t::self_updates()) {
-          if (gui::button("Update now")) {
+          if (gui::button(fan::tr("Update now"))) {
             updater.start_update();
           }
           if (updater_t::windows) {
-            gui::text_wrapped_disabled("Downloads it from GitHub, replaces the files next to this exe and restarts. Your settings are kept");
+            gui::text_wrapped_disabled(fan::tr("Downloads it from GitHub, replaces the files next to this exe and restarts. Your settings are kept"));
           }
         }
         else if (updater_t::installer() == "pacman") {
-          gui::text_wrapped_disabled("Update it the way it was installed: in the ecps_gui/arch folder run makepkg -si");
+          gui::text_wrapped_disabled(fan::tr("Update it the way it was installed: in the ecps_gui/arch folder run makepkg -si"));
         }
         else {
-          gui::text_wrapped_disabled("Download it from github.com/6413/ecps_gui");
+          gui::text_wrapped_disabled(fan::tr("Download it from github.com/6413/ecps_gui"));
         }
         break;
       case state_e::building:
@@ -400,19 +400,19 @@ struct top_bar_t {
         }
         else {
           std::string progress = updater.progress();
-          gui::text(progress.empty() ? std::string("Building the update...") : progress);
-          gui::text_wrapped_disabled("This can take a while. What it does is in ecps_update.log");
+          gui::text(progress.empty() ? std::string(fan::tr("Building the update...")) : progress);
+          gui::text_wrapped_disabled(fan::tr("This can take a while. What it does is in ecps_update.log"));
         }
         break;
       case state_e::ready:
-        gui::text("Update " + updater.latest() + (updater.held.load() ? " is ready" : " is ready, restarting..."));
-        if (gui::button("Restart now")) {
+        gui::text(updater.held.load() ? fan::trf("Update {} is ready", updater.latest()) : fan::trf("Update {} is ready, restarting...", updater.latest()));
+        if (gui::button(fan::tr("Restart now"))) {
           updater.restart();
         }
         break;
       case state_e::build_failed:
         gui::text_wrapped(updater.error());
-        if (gui::button("Check again")) {
+        if (gui::button(fan::tr("Check again"))) {
           updater.check();
         }
         render_copy_update_error();
@@ -422,11 +422,11 @@ struct top_bar_t {
       gui::separator();
       // the switch takes the width it is given: in a child of a set width, not the popup's, which is 0 on the frame
       // the popup opens (a button 0 wide is an ImGui assert, the crash on opening this)
-      f32_t switch_width = std::max(gui::calc_text_size("Update automatically").x + gui::get_frame_height() * 2.f + 24.f,
+      f32_t switch_width = std::max(gui::calc_text_size(fan::tr("Update automatically")).x + gui::get_frame_height() * 2.f + 24.f,
         gui::get_content_region_avail().x);
       if (gui::begin_child("##auto_update_row", fan::vec2(switch_width, gui::get_frame_height()), false)) {
-        if (gui::settings_switch("Update automatically", &gui.auto_update,
-          "Installs updates automatically and restarts, even while sharing")) {
+        if (gui::settings_switch(fan::tr("Update automatically"), &gui.auto_update,
+          fan::tr("Installs updates automatically and restarts, even while sharing"))) {
           gui.save_ui_config();
         }
       }
@@ -441,7 +441,7 @@ struct top_bar_t {
   void render_copy_update_error() {
     gui::same_line();
     bool copied = std::chrono::steady_clock::now() - update_error_copied_at < std::chrono::milliseconds(1500);
-    if (gui::button(copied ? "Copied##copy_update_error" : "Copy error##copy_update_error")) {
+    if (gui::button(copied ? fan::tr("Copied##copy_update_error") : fan::tr("Copy error##copy_update_error"))) {
       std::string text = std::string("ECPS v") + ecps_version + "\n" + updater.build_label() + "\n" + updater.error() + "\n";
       std::ifstream log(updater_t::log_file, std::ios::binary);
       if (log) {
@@ -459,7 +459,7 @@ struct top_bar_t {
       update_error_copied_at = std::chrono::steady_clock::now();
     }
     if (gui::is_item_hovered()) {
-      gui::set_tooltip("Copy the error and update log");
+      gui::set_tooltip(fan::tr("Copy the error and update log"));
     }
   }
 
@@ -503,8 +503,8 @@ struct top_bar_t {
         gui.save_ui_config();
       }
       if (hovered) {
-        gui::set_tooltip((up ? std::string("Sending ") : std::string("Receiving ")) + details +
-          (gui.top_bar_stats_mode ? "\nClick to show only Mb/s" : "\nClick to show the picture size and frame rate"));
+        gui::set_tooltip((up ? fan::trf("Sending {}", details) : fan::trf("Receiving {}", details)) + "\n" +
+          (gui.top_bar_stats_mode ? fan::tr("Click to show only Mb/s") : fan::tr("Click to show the picture size and frame rate")));
       }
       room -= width + (first ? 0.f : 14.f);
       first = false;
@@ -535,23 +535,23 @@ struct top_bar_t {
     fan::color header(1.f, 1.f, 1.f, 1.f);
     fan::color normal(0.82f, 0.82f, 0.82f, 1.f);
     if (ecps_backend.is_streaming_to_any_channel()) {
-      lines.push_back({"SENDING", fan::color(0.55f, 0.8f, 1.f, 1.f)});
-      lines.push_back({"Encoded as  " + fan::size_text(rt->screen_encoder.config_.width, rt->screen_encoder.config_.height) +
-        " @ " + fan::number_text(gui.debug_sample.share_fps, 0) + " fps", normal});
-      lines.push_back({"Bitrate  " + fan::bitrate_text(gui.debug_sample.share_kbps), normal});
-      lines.push_back({"Capture " + fan::number_text(stage_times.capture.ms.load(), 1) + " ms, encode " +
-        fan::number_text(stage_times.encode.ms.load(), 1) + " ms", normal});
+      lines.push_back({fan::tr("SENDING"), fan::color(0.55f, 0.8f, 1.f, 1.f)});
+      lines.push_back({fan::trf("Encoded as  {} @ {} fps", fan::size_text(rt->screen_encoder.config_.width, rt->screen_encoder.config_.height),
+        fan::number_text(gui.debug_sample.share_fps, 0)), normal});
+      lines.push_back({fan::trf("Bitrate  {}", fan::bitrate_text(gui.debug_sample.share_kbps)), normal});
+      lines.push_back({fan::trf("Capture {} ms, encode {} ms", fan::number_text(stage_times.capture.ms.load(), 1),
+        fan::number_text(stage_times.encode.ms.load(), 1)), normal});
     }
     if (gui.debug_sample.view_pps > 0.5f) {
-      lines.push_back({"RECEIVING", fan::color(0.55f, 1.f, 0.7f, 1.f)});
-      lines.push_back({"Picture  " + fan::size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y) +
-        " @ " + fan::number_text(gui.debug_sample.decoded_fps, 0) + " fps", normal});
-      lines.push_back({"Bitrate  " + fan::bitrate_text(gui.debug_sample.view_kbps), normal});
-      lines.push_back({"Decode " + fan::number_text(stage_times.decode.ms.load(), 1) + " ms, lost packets " +
-        std::to_string((unsigned long long)(ecps_backend.view.m_stats.Packet_HeadDrop + ecps_backend.view.m_stats.Packet_BodyDrop)), normal});
+      lines.push_back({fan::tr("RECEIVING"), fan::color(0.55f, 1.f, 0.7f, 1.f)});
+      lines.push_back({fan::trf("Picture  {} @ {} fps", fan::size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y),
+        fan::number_text(gui.debug_sample.decoded_fps, 0)), normal});
+      lines.push_back({fan::trf("Bitrate  {}", fan::bitrate_text(gui.debug_sample.view_kbps)), normal});
+      lines.push_back({fan::trf("Decode {} ms, lost packets {}", fan::number_text(stage_times.decode.ms.load(), 1),
+        (unsigned long long)(ecps_backend.view.m_stats.Packet_HeadDrop + ecps_backend.view.m_stats.Packet_BodyDrop)), normal});
     }
     if (lines.empty()) {
-      lines.push_back({"Not sending, not receiving", normal});
+      lines.push_back({fan::tr("Not sending, not receiving"), normal});
     }
 
     f32_t width = 0;
@@ -577,7 +577,7 @@ struct top_bar_t {
       gui.stats_pos = pos;
     }
     if (gui::is_item_hovered()) {
-      gui::set_tooltip("Drag to move");
+      gui::set_tooltip(fan::tr("Drag to move"));
     }
     gui::set_cursor_pos(pos);
     fan::vec2 at = gui::get_cursor_screen_pos();

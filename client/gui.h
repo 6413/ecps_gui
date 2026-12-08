@@ -104,6 +104,7 @@ struct ecps_gui_t {
         ui_autohide = ui.value("autohide", false);
         keep_stream_toolbar = ui.value("keep_toolbar", false);
         auto_update = ui.value("auto_update", false);
+        ui_language = ui.value("language", std::string());
         mini_player_size = fan::vec2i(std::clamp((int)ui.value("mini_width", 480.0), 160, 8192),
           std::clamp((int)ui.value("mini_height", 270.0), 90, 8192));
         preview_fraction = std::clamp((f32_t)ui.value("preview_size", 1.0), 0.25f, 1.f);
@@ -130,6 +131,7 @@ struct ecps_gui_t {
   // phone upload is out of the window: a saved "on" no longer starts its page
   phone_upload_enabled = false;
       }
+      apply_ui_language();
       if (config.contains("stream") && config["stream"].is_object()) {
         fan::json stream = config["stream"];
         saved_stream.width = stream.value("width", 0);
@@ -306,13 +308,13 @@ struct ecps_gui_t {
       gui::window_flags_no_docking | gui::window_flags_no_focus_on_appearing | gui::window_flags_no_collapse |
       // above the panels and the stream, it ended up behind them and the restart came unannounced
       gui::window_flags_topmost)) {
-      gui::text("Update " + updater.latest() + " is ready");
-      gui::text_disabled("Restarting in " + std::to_string(updater.seconds_to_restart()) + " s");
-      if (gui::button("Restart now##update_toast")) {
+      gui::text(fan::trf("Update {} is ready", updater.latest()));
+      gui::text_disabled(fan::trf("Restarting in {} s", updater.seconds_to_restart()));
+      if (gui::button(fan::tr("Restart now##update_toast"))) {
         updater.restart();
       }
       gui::same_line();
-      if (gui::button("Later##update_toast")) {
+      if (gui::button(fan::tr("Later##update_toast"))) {
         updater.held.store(true);
         fan::print("update: ready, restart later from About");
       }
@@ -330,7 +332,7 @@ struct ecps_gui_t {
     for (const auto& [name, data] : actions.input_actions) {
       for (const auto& chord : data.keybinds) {
         if (!chord.empty() && !chord[0].empty()) {
-          rows.emplace_back(std::string(std::string_view(name)), actions.combo_to_string(chord[0]));
+          rows.emplace_back(fan::tr(std::string(std::string_view(name))), actions.combo_to_string(chord[0]));
           break;
         }
       }
@@ -338,7 +340,7 @@ struct ecps_gui_t {
     std::sort(rows.begin(), rows.end());
     fan::vec2 display = gui::get_io().DisplaySize;
     gui::set_next_window_pos(fan::vec2(display.x * 0.5f, display.y * 0.5f), gui::cond_appearing, fan::vec2(0.5f, 0.5f));
-    if (gui::begin("Shortcuts##ecps_shortcuts", &show_shortcuts, gui::window_flags_no_collapse |
+    if (gui::begin(fan::tr("Shortcuts###ecps_shortcuts"), &show_shortcuts, gui::window_flags_no_collapse |
       gui::window_flags_no_saved_settings | gui::window_flags_always_auto_resize | gui::window_flags_no_docking)) {
       f32_t name_width = 0.f;
       for (const auto& row : rows) {
@@ -350,7 +352,7 @@ struct ecps_gui_t {
         gui::text_disabled(row.second);
       }
       gui::spacing();
-      gui::text_disabled("Change them in Settings > Keybinds");
+      gui::text_disabled(fan::tr("Change them in Settings > Keybinds"));
     }
     gui::end();
   }

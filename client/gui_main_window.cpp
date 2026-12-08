@@ -16,7 +16,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
       gui::set_next_window_size(window_size);
       gui::set_next_window_bg_alpha(0.99);
       gui.push_theme();
-      if (gui::begin("Channel Browser", &p_open,
+      if (gui::begin(fan::tr("Channel Browser###channel_browser"), &p_open,
         gui::window_flags_no_docking |
         gui::window_flags_no_saved_settings |
         gui::window_flags_no_move |
@@ -105,7 +105,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         join_channel(channel.channel_id);
       }
       if (hovered && !gui::is_popup_open("##channel_menu")) {
-        gui::set_tooltip(joined ? "Click to open, right-click for more" : "Double click to join, right-click for more");
+        gui::set_tooltip(joined ? fan::tr("Click to open, right-click for more") : fan::tr("Double click to join, right-click for more"));
       }
       if (right_clicked) {
         gui::open_popup("##channel_menu");
@@ -139,7 +139,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
       // at the right: how many watch, and for how long it has been live
       // a password channel shows nobody's count until its password is entered (joined) or it is your own
       bool locked = channel.is_password_protected && !joined && !mine;
-      std::string right = locked ? std::string() : std::to_string(std::max(viewers, 0)) + (viewers == 1 ? " viewer" : " viewers");
+      std::string right = locked ? std::string() : viewers == 1 ? fan::trf("{} viewer", 1) : fan::trf("{} viewers", std::max(viewers, 0));
       if (live_ns) {
         right = channel_live_time(live_ns) + (right.empty() ? "" : "   ") + right;
       }
@@ -162,10 +162,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         after_name += size.x + 18.f;
       };
       if (mine) {
-        tag("yours", accent_alpha(accent_u32, 0x50), accent_hover_u32);
+        tag(fan::tr("yours"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
       }
       else if (joined) {
-        tag("joined", 0x5040a040u, 0xff90ff90u);
+        tag(fan::tr("joined"), 0x5040a040u, 0xff90ff90u);
       }
       if (channel.is_password_protected) {
         // a lock says it without a word, and takes less room than a tag
@@ -197,14 +197,14 @@ bool render_thread_t::ecps_gui_t::channel_list_window_t::render_back_button(f32_
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
-      const char* text = "Channels";
+      const char* text = fan::tr("Channels");
       f32_t chevron = height * 0.22f;
       fan::vec2 size(gui::calc_text_size(text).x + chevron * 2.f + 26.f, height);
       fan::vec2 at = gui::get_cursor_screen_pos();
       bool clicked = gui::invisible_button("##channels_back", size);
       bool hovered = gui::is_item_hovered();
       if (hovered) {
-        gui::set_tooltip("Back to all the channels of the server");
+        gui::set_tooltip(fan::tr("Back to all the channels of the server"));
       }
       auto* list = gui::get_window_draw_list();
       list->AddRectFilled(at, at + size, hovered ? gui::widget_palette.surface_hover : gui::widget_palette.surface, height * 0.3f);
@@ -281,24 +281,24 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_menu(con
   gui::text_disabled(channel.name);
   gui::separator();
   if (joined) {
-    if (gui::menu_item("Open")) {
+    if (gui::menu_item(fan::tr("Open"))) {
       gui_ptr->selected_channel_id = channel.channel_id;
       channels_browsing = false;
     }
-    if (gui::menu_item("Leave")) {
+    if (gui::menu_item(fan::tr("Leave"))) {
       leave_channel(channel.channel_id);
     }
   }
-  else if (gui::menu_item("Join")) {
+  else if (gui::menu_item(fan::tr("Join"))) {
     join_channel(channel.channel_id);
   }
   if (!mine) {
     bool auto_join_on = gui_ptr->auto_join_host == channel.name;
-    if (gui::menu_item("Join automatically", {}, auto_join_on)) {
+    if (gui::menu_item(fan::tr("Join automatically"), {}, auto_join_on)) {
       gui_ptr->set_auto_join(auto_join_on ? std::string() : channel.name);
     }
   }
-  else if (gui::menu_item("Open automatically", {}, gui_ptr->auto_host)) {
+  else if (gui::menu_item(fan::tr("Open automatically"), {}, gui_ptr->auto_host)) {
     gui_ptr->auto_host = !gui_ptr->auto_host;
     gui_ptr->write_to_config("auto_host", gui_ptr->auto_host);
   }
@@ -319,7 +319,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_joined_channel_v
         gui::same_line();
         gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(gui::get_content_region_avail().x - button, 0.f));
         if (icon_button("##leave_joined_channel", icon_e::leave,
-          own ? "Leave your channel. It stays for the others, join it again to host" : "Leave this channel", button, icon_style_e::danger)) {
+          own ? fan::tr("Leave your channel. It stays for the others, join it again to host") : fan::tr("Leave this channel"), button, icon_style_e::danger)) {
           leave_channel(gui_ptr->selected_channel_id);
           channels_browsing = true;
         }
@@ -360,25 +360,25 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
       bool search_active = gui::is_item_active();
       gui::pop_item_width();
       if (search_filter.empty() && !search_active) {
-        gui::get_window_draw_list()->AddText(search_at + fan::vec2(gui::get_style().FramePadding.x, gui::get_style().FramePadding.y), 0xff808080u, "Search channels");
+        gui::get_window_draw_list()->AddText(search_at + fan::vec2(gui::get_style().FramePadding.x, gui::get_style().FramePadding.y), 0xff808080u, fan::tr("Search channels"));
       }
       if (has_selection) {
         gui::same_line();
         if (already_in_selected) {
-          if (icon_button("##leave_channel", icon_e::leave, "Leave the selected channel", button, icon_style_e::danger)) {
+          if (icon_button("##leave_channel", icon_e::leave, fan::tr("Leave the selected channel"), button, icon_style_e::danger)) {
             leave_channel(gui_ptr->selected_channel_id);
           }
         }
-        else if (icon_button("##join_channel", icon_e::join, "Join the selected channel", button, icon_style_e::accent)) {
+        else if (icon_button("##join_channel", icon_e::join, fan::tr("Join the selected channel"), button, icon_style_e::accent)) {
           join_channel(gui_ptr->selected_channel_id);
         }
       }
       gui::same_line();
-      if (icon_button("##add_channel", icon_e::plus, "New channel", button)) {
+      if (icon_button("##add_channel", icon_e::plus, fan::tr("New channel"), button)) {
         gui_ptr->new_channel_popup_requested = true;
       }
       gui::same_line();
-      if (icon_button("##connect_server", icon_e::server, "Connect to a server", button)) {
+      if (icon_button("##connect_server", icon_e::server, fan::tr("Connect to a server"), button)) {
         gui_ptr->drop_down_server.toggle_render_server_connect = true;
       }
       gui::spacing();
@@ -413,23 +413,23 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         }
         if (ecps_backend.available_channels.empty()) {
           if (!ecps_backend.connected) {
-            gui::text_wrapped_disabled("Not connected to a server");
-            if (gui::button("Connect to a server")) {
+            gui::text_wrapped_disabled(fan::tr("Not connected to a server"));
+            if (gui::button(fan::tr("Connect to a server"))) {
               gui_ptr->drop_down_server.toggle_render_server_connect = true;
             }
           }
           else if (ecps_backend.channel_list_received) {
-            gui::text_wrapped_disabled("No channels yet");
-            if (gui::button("Create a channel")) {
+            gui::text_wrapped_disabled(fan::tr("No channels yet"));
+            if (gui::button(fan::tr("Create a channel"))) {
               gui_ptr->new_channel_popup_requested = true;
             }
           }
           else {
-            gui::text_wrapped_disabled("Loading the channels...");
+            gui::text_wrapped_disabled(fan::tr("Loading the channels..."));
           }
         }
         else if (shown.empty()) {
-          gui::text_disabled("No channel matches the search");
+          gui::text_disabled(fan::tr("No channel matches the search"));
         }
       }
       gui::end_child();
@@ -442,7 +442,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         bool hot = gui::is_item_hovered() || gui::is_item_active();
         if (hot) {
           gui::set_mouse_cursor(gui::mouse_cursor_resize_ns);
-          gui::set_tooltip("Drag to resize, double-click to fit");
+          gui::set_tooltip(fan::tr("Drag to resize, double-click to fit"));
         }
         if (gui::is_item_active()) {
           channels_list_height = list_height + gui::get_io().MouseDelta.y;
@@ -491,20 +491,20 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
             gui::same_line(0, 10.f);
-            gui::badge("yours", accent_alpha(accent_u32, 0x50), accent_hover_u32);
+            gui::badge(fan::tr("yours"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
           }
           if (!ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id) && !channel_name.empty()) {
             bool auto_join_on = gui_ptr->auto_join_host == channel_name;
-            if (gui::settings_switch("Join automatically", &auto_join_on,
-              "Joins this channel by itself whenever its host is online, also after a restart")) {
+            if (gui::settings_switch(fan::tr("Join automatically"), &auto_join_on,
+              fan::tr("Joins this channel by itself whenever its host is online, also after a restart"))) {
               gui_ptr->set_auto_join(auto_join_on ? channel_name : std::string());
             }
           }
           else if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
             // your own channel: opened by itself whenever you connect
-            if (gui::settings_switch("Open automatically", &gui_ptr->auto_host,
-              "Opens your channel by itself whenever you connect, also after a restart: joined back if the server "
-              "still has it, made again if not")) {
+            if (gui::settings_switch(fan::tr("Open automatically"), &gui_ptr->auto_host,
+              fan::tr("Opens your channel by itself whenever you connect, also after a restart: joined back if the server "
+              "still has it, made again if not"))) {
               gui_ptr->write_to_config("auto_host", gui_ptr->auto_host);
             }
           }
@@ -515,7 +515,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           gui::spacing();
 
           if (gui::begin_tab_bar("ChannelDetailTabs")) {
-            if (gui::begin_tab_item("Users", nullptr, detail_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
+            if (gui::begin_tab_item(fan::tr("Users"), nullptr, detail_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
               if (detail_tab == 0) detail_tab = -1;
 
               gui::spacing();
@@ -526,12 +526,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 f32_t row = gui::get_content_region_avail().x;
                 gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(row - button * 2.f - 8.f, 0.f));
                 if (icon_button("##toggle_stream_users", icon_e::users,
-                  gui_ptr->show_stream_users ? "Hide the users over the stream" : "Show the users over the stream", button,
+                  gui_ptr->show_stream_users ? fan::tr("Hide the users over the stream") : fan::tr("Show the users over the stream"), button,
                   gui_ptr->show_stream_users ? icon_style_e::accent : icon_style_e::plain)) {
                   gui_ptr->show_stream_users = !gui_ptr->show_stream_users;
                 }
                 gui::same_line(0, 6.f);
-                if (icon_button("##refresh_users", icon_e::refresh, "Refresh the users", button)) {
+                if (icon_button("##refresh_users", icon_e::refresh, fan::tr("Refresh the users"), button)) {
                   gui_ptr->backend_queue([channel_id = gui_ptr->selected_channel_id]() -> fan::event::task_t {
                     if (auto sessions = co_await ecps_expected(ecps_backend.request_channel_session_list(channel_id)); !sessions) {
                       fan::print("Failed to refresh session list: " + sessions.error());
@@ -566,9 +566,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
                       gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::widget_palette.surface, 6.f);
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
-                        gui::set_tooltip(is_me ? "Click for your profile" : "Click for their profile, right-click for volume, mute, watch and send a file");
+                        gui::set_tooltip(is_me ? fan::tr("Click for your profile") : fan::tr("Click for their profile, right-click for volume, mute, watch and send a file"));
                         if (fan::window::is_mouse_clicked(0)) {
-                          gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username);
+                          gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username, is_me);
                         }
                       }
                       if (!is_me && fan::window::is_mouse_clicked(1)) {
@@ -594,7 +594,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         gui::get_window_draw_list()->AddCircleFilled(center, radius, ((std::uint32_t)(alpha * 255.f) << 24) | 0x00ffa050u, 16);
                         name_x += radius * 2.f + 6.f;
                         if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
-                          gui::set_tooltip("Came back just now: an update or a lost connection");
+                          gui::set_tooltip(fan::tr("Came back just now: an update or a lost connection"));
                         }
                       }
                       else {
@@ -606,8 +606,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t avatar_size = row_height - 4.f;
                       gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, 2.f));
                       std::uint32_t profile_id = ecps_backend.profile_of_session((std::uint32_t)session.session_id.i);
-                      if (gui_ptr->render_avatar("##user_avatar", profile_id, session.username, avatar_size)) {
-                        gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username);
+                      if (gui_ptr->render_avatar("##user_avatar", profile_id, session.username, avatar_size, is_me)) {
+                        gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username, is_me);
                       }
                       name_x += avatar_size + 6.f;
                     }
@@ -615,15 +615,15 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
                     if (is_me) {
                       gui::same_line(0, 6.f);
-                      gui::text(fan::color(0.4f, 0.4f, 0.45f, 1.f), "(you)");
+                      gui::text(fan::color(0.4f, 0.4f, 0.45f, 1.f), fan::tr("(you)"));
                     }
                     if (session.is_host) {
                       gui::same_line(0, 10.f);
-                      gui::badge("host", accent_alpha(accent_u32, 0x50), accent_hover_u32);
+                      gui::badge(fan::tr("host"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
                     }
                     if (is_sharing) {
                       gui::same_line(0, 8.f);
-                      gui::badge("live", 0x600a0affu, 0xff6a6affu);
+                      gui::badge(fan::tr("live"), 0x600a0affu, 0xff6a6affu);
                     }
                     if (std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
                       std::uint32_t speaker = (std::uint32_t)session.session_id.i;
@@ -641,19 +641,19 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       bool all_muted = !is_me && voice_chat.deafened.load();
                       bool badge_muted = self_muted || locally_muted || all_muted;
                       if (badge_muted) {
-                        gui::badge(all_muted || locally_muted ? "muted" : "mic off", 0x600a0affu, 0xff8080ffu);
+                        gui::badge(all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off"), 0x600a0affu, 0xff8080ffu);
                       }
                       else {
-                        gui::level_badge("voice", shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u);
+                        gui::level_badge(fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u);
                       }
                       if (gui::is_item_hovered()) {
                         gui::set_mouse_cursor(gui::mouse_cursor_hand);
                         gui::set_tooltip(is_me
-                          ? (badge_muted ? "Your microphone is muted. Click to unmute it" : "Click to mute your microphone")
-                          : all_muted ? "Mute others is on: you hear no one. Click to hear everyone again"
-                          : (locally_muted ? "Click to hear " + session.username + " again"
-                            : self_muted ? session.username + " muted their microphone. Click to mute them for you too"
-                            : "Click to mute " + session.username + " for you"));
+                          ? std::string(badge_muted ? fan::tr("Your microphone is muted. Click to unmute it") : fan::tr("Click to mute your microphone"))
+                          : all_muted ? std::string(fan::tr("Mute others is on: you hear no one. Click to hear everyone again"))
+                          : (locally_muted ? fan::trf("Click to hear {} again", session.username)
+                            : self_muted ? fan::trf("{} muted their microphone. Click to mute them for you too", session.username)
+                            : fan::trf("Click to mute {} for you", session.username)));
                       }
                       if (gui::is_item_clicked()) {
                         if (is_me) {
@@ -675,12 +675,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t x = row_at.x + row_width - 8.f - button_size;
                       f32_t button_y = row_at.y + (row_height - button_size) * 0.5f;
                       gui::set_cursor_screen_pos(fan::vec2(x, button_y));
-                      if (icon_button("##send_file", icon_e::send_file, "Send a file", button_size)) {
+                      if (icon_button("##send_file", icon_e::send_file, fan::tr("Send a file"), button_size)) {
                         gui_ptr->send_file_dialog(gui_ptr->selected_channel_id, session.session_id);
                       }
                       if (is_sharing) {
                         gui::set_cursor_screen_pos(fan::vec2(x - button_size - 4.f, button_y));
-                        if (icon_button("##watch", icon_e::eye, "Watch in Stream View", button_size)) {
+                        if (icon_button("##watch", icon_e::eye, fan::tr("Watch in Stream View"), button_size)) {
                           gui_ptr->set_watch(gui_ptr->selected_channel_id, (std::uint32_t)session.session_id.i);
                           // to the picture, watching from here would otherwise change nothing you can see
                           main_tab = 1;
@@ -693,7 +693,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                   }
                 }
                 else {
-                  gui::text_disabled("Loading the users...");
+                  gui::text_disabled(fan::tr("Loading the users..."));
                 }
                 if (open_user_volume) {
                   gui::open_popup("##user_volume");
@@ -705,11 +705,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::end_tab_item();
             }
 
-            if (is_host_of_selected && gui::begin_tab_item("Manage", nullptr, 0)) {
+            if (is_host_of_selected && gui::begin_tab_item(fan::tr("Manage"), nullptr, 0)) {
               gui::spacing();
               if (gui::begin_child("HostControls", fan::vec2(0, 0), gui::child_flags_always_use_window_padding)) {
                 gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 10.f));
-                if (gui::settings_switch("Preview own stream", &gui_ptr->show_own_stream, "Shows your own shared screen here")) {
+                if (gui::settings_switch(fan::tr("Preview own stream"), &gui_ptr->show_own_stream, fan::tr("Shows your own shared screen here"))) {
                   gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
                   gui_ptr->save_ui_config();
                 }
@@ -723,12 +723,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::end_tab_item();
             }
 
-            if (gui::begin_tab_item("MIDI", nullptr, 0)) {
+            if (gui::begin_tab_item(fan::tr("MIDI"), nullptr, 0)) {
               gui_ptr->render_midi_tab();
               gui::end_tab_item();
             }
 
-            if (gui::begin_tab_item("Logs", nullptr, 0)) {
+            if (gui::begin_tab_item(fan::tr("Logs"), nullptr, 0)) {
               gui_ptr->render_logs_tab();
               gui::end_tab_item();
             }
@@ -738,7 +738,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
         }
         else {
           gui::spacing();
-          gui::text_wrapped_disabled("Pick a channel above to see who is in it. Double click one to join it.");
+          gui::text_wrapped_disabled(fan::tr("Pick a channel above to see who is in it. Double click one to join it."));
         }
 
       gui::end_group();
@@ -759,7 +759,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
       auto* rt = get_render_thread();
 
       // ---- what you share
-      settings_section_icon(icon_e::monitor, "SHARING");
+      settings_section_icon(icon_e::monitor, fan::tr("SHARING"));
       gui::indent(settings_space(2.f));
       gui_ptr->render_capture_source();
       if (rt) {
@@ -768,7 +768,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
       if (streaming && rt) {
         gui_ptr->resolution_controls.render_resolution_controls(false);
 
-        gui::settings_row("Framerate", [&] {
+        gui::settings_row(fan::tr("Framerate"), [&] {
           gui::slider("##framerate_compact", &gui_ptr->stream_settings.framerate, 3.f, 244.f);
           if (gui::is_item_deactivated_after_edit()) {
             rt->screen_encoder.config_.frame_rate = gui_ptr->stream_settings.framerate;
@@ -788,7 +788,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
 
       // ---- what you watch
       if (viewing) {
-        settings_section_icon(icon_e::speaker, "WATCHING");
+        settings_section_icon(icon_e::speaker, fan::tr("WATCHING"));
         gui::indent(settings_space(2.f));
         gui_ptr->render_play_audio_controls();
         gui::unindent(settings_space(2.f));
@@ -798,26 +798,26 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
       gui_ptr->render_video_choice();
 
       // ---- how it shows
-      settings_section_icon(icon_e::eye, "DISPLAY");
+      settings_section_icon(icon_e::eye, fan::tr("DISPLAY"));
       gui::indent(settings_space(2.f));
-      if (gui::settings_switch("Stats over the picture", &gui_ptr->show_stream_stats,
-        "Drag the box to move it")) {
+      if (gui::settings_switch(fan::tr("Stats over the picture"), &gui_ptr->show_stream_stats,
+        fan::tr("Drag the box to move it"))) {
         gui_ptr->save_ui_config();
       }
       if (gui_ptr->show_stream_stats) {
-        settings_hint("FPS and bitrate are drawn over the picture");
+        settings_hint(fan::tr("FPS and bitrate are drawn over the picture"));
       }
-      if (gui::settings_switch("Always show the bottom bar", &gui_ptr->keep_stream_toolbar,
-        "Off: it hides unless the mouse is near the bottom")) {
+      if (gui::settings_switch(fan::tr("Always show the bottom bar"), &gui_ptr->keep_stream_toolbar,
+        fan::tr("Off: it hides unless the mouse is near the bottom"))) {
         gui_ptr->save_ui_config();
       }
-      if (gui::settings_switch("Own preview in the corner", &gui_ptr->own_preview_corner,
-        "While you share and watch someone, your own screen shows small in the corner of theirs. Right click it to hide it")) {
+      if (gui::settings_switch(fan::tr("Own preview in the corner"), &gui_ptr->own_preview_corner,
+        fan::tr("While you share and watch someone, your own screen shows small in the corner of theirs. Right click it to hide it"))) {
         gui_ptr->save_ui_config();
       }
       bool remote_control = gui_ptr->stream_settings.input_control != 0;
-      if (gui::settings_switch("Remote control", &remote_control,
-        "Viewers can use your mouse and keyboard")) {
+      if (gui::settings_switch(fan::tr("Remote control"), &remote_control,
+        fan::tr("Viewers can use your mouse and keyboard"))) {
         if (remote_control) {
           // turning it on hands the PC to others, so it waits for a yes
           gui::open_popup("##remote_control_confirm");
@@ -828,47 +828,47 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         }
       }
       if (gui::begin_popup("##remote_control_confirm")) {
-        gui::text("Let other people control your PC?");
-        gui::text_wrapped_disabled("Viewers can move your mouse and type on your keyboard until you turn it off.");
-        if (gui::button("Allow##remote_control_yes")) {
+        gui::text(fan::tr("Let other people control your PC?"));
+        gui::text_wrapped_disabled(fan::tr("Viewers can move your mouse and type on your keyboard until you turn it off."));
+        if (gui::button(fan::tr("Allow##remote_control_yes"))) {
           gui_ptr->stream_settings.input_control = 1;
           gui_ptr->send_input_control_flag();
           gui::close_current_popup();
         }
         gui::same_line();
-        if (gui::button("Cancel##remote_control_no")) {
+        if (gui::button(fan::tr("Cancel##remote_control_no"))) {
           gui::close_current_popup();
         }
         gui::end_popup();
       }
       if (remote_control) {
-        settings_warning("Viewers can use your mouse and keyboard");
+        settings_warning(fan::tr("Viewers can use your mouse and keyboard"));
       }
       gui::unindent(settings_space(2.f));
 
       // ---- the details, folded away
       gui::dummy(fan::vec2(0, 6.f));
-      if (settings_fold("Advanced", &advanced_open)) {
+      if (settings_fold(fan::tr("Advanced"), &advanced_open)) {
         if (streaming && rt) {
           gui_ptr->resolution_controls.render_aspect_control();
           gui_ptr->render_hdr_light();
-          if (gui::settings_switch("Lossless", &gui_ptr->lossless,
-            "HEVC 4:4:4 at QP 0. Very fast link, 1440p or lower, HEVC 4:4:4 viewers")) {
+          if (gui::settings_switch(fan::tr("Lossless"), &gui_ptr->lossless,
+            fan::tr("HEVC 4:4:4 at QP 0. Very fast link, 1440p or lower, HEVC 4:4:4 viewers"))) {
             gui_ptr->apply_lossless();
             gui_ptr->save_ui_config();
           }
           if (gui_ptr->lossless) {
-            settings_warning("Very high bitrate; 1440p or lower and a very fast link");
+            settings_warning(fan::tr("Very high bitrate; 1440p or lower and a very fast link"));
           }
           else {
-            gui::settings_row("Bitrate", [&] {
-              const char* bitrate_modes[] = { "Automatic", "Manual" };
+            gui::settings_row(fan::tr("Bitrate"), [&] {
+              const char* bitrate_modes[] = { fan::tr("Automatic"), fan::tr("Manual") };
               if (gui::combo("##bitrate_mode", &gui_ptr->stream_settings.bitrate_mode, bitrate_modes, 2)) {
                 gui_ptr->stream_settings.use_adaptive_bitrate = gui_ptr->stream_settings.bitrate_mode == 0;
               }
             });
             if (gui_ptr->stream_settings.bitrate_mode == 1) {
-              gui::settings_row("Mbit/s", [&] {
+              gui::settings_row(fan::tr("Mbit/s"), [&] {
                 if (gui::slider("##bitrate_compact", &gui_ptr->stream_settings.bitrate_mbps, 0.5f, 50.0f, gui::slider_flags_always_clamp)) {
                   rt->screen_encoder.config_.bitrate = gui_ptr->stream_settings.bitrate_mbps * 1000000;
                   std::lock_guard<std::mutex> lock(rt->screen_encoder.mutex);
@@ -884,7 +884,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
           render_decoder_row();
         }
         if (streaming) {
-          if (gui::button("Reset quality settings")) {
+          if (gui::button(fan::tr("Reset quality settings"))) {
             gui_ptr->stream_settings.preset = 0;
             gui_ptr->stream_settings.selected_resolution = 0;
             gui_ptr->stream_settings.framerate = 30;
@@ -898,11 +898,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
             }
           }
           if (gui::is_item_hovered()) {
-            gui::set_tooltip("30 fps, 5 Mbit/s, remote control off");
+            gui::set_tooltip(fan::tr("30 fps, 5 Mbit/s, remote control off"));
           }
         }
       }
-      if (settings_fold("Network", &network_open)) {
+      if (settings_fold(fan::tr("Network"), &network_open)) {
         render_network_details();
       }
       gui::pop_style_var(3);
@@ -938,7 +938,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_encoder_row(rend
           }
         }
       }
-      gui::settings_row("Encoder", [&] {
+      gui::settings_row(fan::tr("Encoder"), [&] {
         if (!gui::combo("##encoder_compact", &gui_ptr->stream_settings.selected_encoder, encoder_options.data(), encoder_options.size())) {
           return;
         }
@@ -972,7 +972,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_scaling_row(rend
         }
         return options;
       }();
-      gui::settings_row("Scaling", [&] {
+      gui::settings_row(fan::tr("Scaling"), [&] {
         if (gui::combo("##scaling_quality", &gui_ptr->stream_settings.selected_scaling_quality, quality_options.data(), quality_options.size())) {
           rt->screen_encoder.update_scaling_quality(static_cast<codec_config_t::scaling_quality_e>(gui_ptr->stream_settings.selected_scaling_quality));
         }
@@ -1019,7 +1019,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_decoder_row() {
         return names;
       }();
 
-      gui::settings_row("Decoder", [&] {
+      gui::settings_row(fan::tr("Decoder"), [&] {
         if (!gui::combo("##decoder_compact", &gui_ptr->stream_settings.selected_decoder, decoder_options.data(), decoder_options.size())) {
           return;
         }
@@ -1051,44 +1051,44 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_network_details(
       fan::color good(0.5f, 1.f, 0.6f, 1.f);
       fan::color bad(1.f, 0.5f, 0.5f, 1.f);
 
-      stat_row("Ping", fan::to_string(ecps_backend.ping_ms, 1) + " ms");
+      stat_row(fan::tr("Ping"), fan::to_string(ecps_backend.ping_ms, 1) + " ms");
       if (auto* rt = get_render_thread(); rt && ecps_backend.is_streaming_to_any_channel()) {
-        stat_row("Encode path", rt->screen_encoder.encoder_.uses_gpu_frames() ? "GPU" : "CPU");
+        stat_row(fan::tr("Encode path"), rt->screen_encoder.encoder_.uses_gpu_frames() ? fan::tr("GPU") : fan::tr("CPU"));
       }
-      stat_row("Capture", fan::to_string(stage_times.capture.ms.load(), 2) + " ms");
-      stat_row("Encode", fan::to_string(stage_times.encode.ms.load(), 2) + " ms");
-      stat_row("Decode", fan::to_string(stage_times.decode.ms.load(), 2) + " ms");
-      stat_row("Upload", fan::to_string(stage_times.upload.ms.load(), 2) + " ms");
+      stat_row(fan::tr("Capture"), fan::to_string(stage_times.capture.ms.load(), 2) + " ms");
+      stat_row(fan::tr("Encode"), fan::to_string(stage_times.encode.ms.load(), 2) + " ms");
+      stat_row(fan::tr("Decode"), fan::to_string(stage_times.decode.ms.load(), 2) + " ms");
+      stat_row(fan::tr("Upload"), fan::to_string(stage_times.upload.ms.load(), 2) + " ms");
 
       gui::separator();
-      stat_row("Frames", std::to_string(stats.Frame_Total));
-      stat_row("Frames dropped", std::to_string(stats.Frame_Drop));
+      stat_row(fan::tr("Frames"), std::to_string(stats.Frame_Total));
+      stat_row(fan::tr("Frames dropped"), std::to_string(stats.Frame_Drop));
       if (stats.Frame_Total > 0) {
         double rate = (double)stats.Frame_Drop * 100.0 / stats.Frame_Total;
-        stat_row("Frame drop rate", fan::to_string(rate, 2) + " %", rate > 5.0 ? bad : good);
+        stat_row(fan::tr("Frame drop rate"), fan::to_string(rate, 2) + " %", rate > 5.0 ? bad : good);
       }
       std::uint64_t packet_drops = stats.Packet_HeadDrop + stats.Packet_BodyDrop;
-      stat_row("Packets", std::to_string(stats.Packet_Total));
-      stat_row("Packets lost", std::to_string(packet_drops));
+      stat_row(fan::tr("Packets"), std::to_string(stats.Packet_Total));
+      stat_row(fan::tr("Packets lost"), std::to_string(packet_drops));
       if (gui::is_item_hovered()) {
-        gui::set_tooltip(std::to_string(stats.Packet_HeadDrop) + " first parts, " + std::to_string(stats.Packet_BodyDrop) + " other parts");
+        gui::set_tooltip(fan::trf("{} first parts, {} other parts", stats.Packet_HeadDrop, stats.Packet_BodyDrop));
       }
       if (stats.Packet_Total > 0) {
         double rate = (double)packet_drops * 100.0 / stats.Packet_Total;
-        stat_row("Packet loss", fan::to_string(rate, 2) + " %", rate > 2.0 ? bad : good);
+        stat_row(fan::tr("Packet loss"), fan::to_string(rate, 2) + " %", rate > 2.0 ? bad : good);
       }
 
       if (ecps_backend.is_streaming_to_any_channel()) {
         gui::separator();
         auto& flow = ecps_backend.share.m_NetworkFlow;
         double fill = flow.BucketSize ? (double)flow.Bucket * 100.0 / flow.BucketSize : 0.0;
-        stat_row("Send budget", fan::to_string(fill, 0) + " %", fill < 20.0 ? bad : good);
+        stat_row(fan::tr("Send budget"), fan::to_string(fill, 0) + " %", fill < 20.0 ? bad : good);
         if (gui::is_item_hovered()) {
-          gui::set_tooltip("Low: the stream is held back");
+          gui::set_tooltip(fan::tr("Low: the stream is held back"));
         }
       }
 
-      if (gui::button("Reset counters")) {
+      if (gui::button(fan::tr("Reset counters"))) {
         stats.Frame_Drop = 0;
         stats.Frame_Total = 0;
         stats.Packet_Total = 0;
@@ -1283,7 +1283,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
           gui_ptr->picture_shown = true;
           // frames stopped coming for a moment: the picture stays, a note at its top says it is waiting
           if (gui_ptr->picture_stalled) {
-            const char* note = "Connection is slow, waiting for the stream...";
+            const char* note = fan::tr("Connection is slow, waiting for the stream...");
             fan::vec2 text = gui::calc_text_size(note);
             fan::vec2 at(std::max(center.x - half.x, gui::get_window_pos().x) + 0.f, std::max(center.y - half.y, gui::get_window_pos().y) + 12.f);
             at.x = center.x - text.x * 0.5f;

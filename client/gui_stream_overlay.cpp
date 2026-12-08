@@ -16,15 +16,15 @@ void render_thread_t::ecps_gui_t::render_stream_users_overlay() {
       for (const auto& session : it->second) {
         std::string name = session.username;
         if (session.session_id.i == ecps_backend.session_id.i) {
-          name += " (you)";
+          name += fan::tr(" (you)");
         }
         if (session.is_host) {
-          name += " (host)";
+          name += fan::tr(" (host)");
         }
         lines.push_back(name);
       }
     }
-    lines.insert(lines.begin(), "In channel  " + std::to_string(lines.size()));
+    lines.insert(lines.begin(), fan::trf("In channel  {}", lines.size()));
     // sized to the text with the child's own padding and border, so nothing is cut or scrolled
     fan::vec2 padding = gui::get_style().WindowPadding;
     f32_t width = 0.f;
@@ -108,7 +108,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     f32_t y = area_size.y - frame_height - 14.f + gui::get_scroll_y();
     // the channel list beside the stream at the left, closed and opened again from here
     gui::set_cursor_pos(fan::vec2(14.f, y));
-    if (icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? "Hide the channels" : "Show the channels",
+    if (icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? fan::tr("Hide the channels") : fan::tr("Show the channels"),
       frame_height, icon_style_e::overlay)) {
       toggle_side_panel(side_channels);
     }
@@ -117,7 +117,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     fan::vec2 volume_at = gui::get_cursor_screen_pos();
     bool volume_muted = stream_settings.audio_volume <= 0.f;
     if (icon_button("##btn_stream_volume", volume_muted ? icon_e::speaker_muted : icon_e::speaker,
-      volume_muted ? "Unmute" : "Mute", frame_height, icon_style_e::overlay)) {
+      volume_muted ? fan::tr("Unmute") : fan::tr("Mute"), frame_height, icon_style_e::overlay)) {
       toggle_audio_volume();
     }
     if (gui::is_item_hovered()) {
@@ -152,10 +152,9 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       gui::get_window_draw_list()->AddCircleFilled(dot_at + fan::vec2(frame_height * 0.3f, frame_height * 0.5f),
         hot ? 6.f : 5.f, colors[perf_log.quality]);
       if (hot) {
-        gui::set_tooltip(std::string("Connection ") + words[perf_log.quality] + ": " +
-          std::to_string((int)ecps_backend.ping_ms) + " ms ping, " + fan::number_text(perf_log.quality_packet_loss, 1) +
-          "% packets and " + fan::number_text(perf_log.quality_frame_loss, 1) + "% frames lost in the last second, " +
-          fan::number_text(debug_sample.decoded_fps, 0) + " fps. Click for the stats");
+        gui::set_tooltip(fan::trf("Connection {}: {} ms ping, {}% packets and {}% frames lost in the last second, {} fps. Click for the stats",
+          fan::tr(words[perf_log.quality]), (int)ecps_backend.ping_ms, fan::number_text(perf_log.quality_packet_loss, 1),
+          fan::number_text(perf_log.quality_frame_loss, 1), fan::number_text(debug_sample.decoded_fps, 0)));
       }
     }
     render_pen_button(frame_height);
@@ -184,7 +183,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
         stream_button_renderer_t::set_sharing(!sharing);
       }
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
-        gui::set_tooltip(!can_share ? "Join a channel first" : sharing ? "Stop sharing" : "Share screen");
+        gui::set_tooltip(!can_share ? fan::tr("Join a channel first") : sharing ? fan::tr("Stop sharing") : fan::tr("Share screen"));
       }
     }
     else {
@@ -198,11 +197,11 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     render_side_settings_button("##btn_settings", frame_height);
 
     gui::same_line(area_size.x - frame_height * 2 - 10.f);
-    if (icon_button("##btn_mini_player", icon_e::pin, "Mini player: the stream alone, on top of other windows", frame_height, icon_style_e::overlay)) {
+    if (icon_button("##btn_mini_player", icon_e::pin, fan::tr("Mini player: the stream alone, on top of other windows"), frame_height, icon_style_e::overlay)) {
       set_mini_player(true);
     }
     gui::same_line(area_size.x - frame_height - 4.f);
-    if (icon_button("##btn_fullscreen", icon_e::fullscreen, "Full screen", frame_height, icon_style_e::overlay)) {
+    if (icon_button("##btn_fullscreen", icon_e::fullscreen, fan::tr("Full screen"), frame_height, icon_style_e::overlay)) {
       set_fullscreen_stream(true);
     }
     gui::pop_style_var();
@@ -220,9 +219,9 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
       std::uint32_t session = 0;
     };
     std::vector<column_t> columns;
-    columns.push_back({"Stream", "Stream sound", stream_settings.audio_volume, 0});
-    columns.push_back({"Voice", "Voice chat", stream_settings.voice_volume, 1});
-    columns.push_back({"Alerts", "Message, join, leave, stream, disconnect and file offer sounds", stream_settings.notify_volume, 2});
+    columns.push_back({fan::tr("Stream"), fan::tr("Stream sound"), stream_settings.audio_volume, 0});
+    columns.push_back({fan::tr("Voice"), fan::tr("Voice chat"), stream_settings.voice_volume, 1});
+    columns.push_back({fan::tr("Alerts"), fan::tr("Message, join, leave, stream, disconnect and file offer sounds"), stream_settings.notify_volume, 2});
     int voice_channel = voice_chat.wanted_channel.load();
     if (voice_chat.is_active() && voice_channel >= 0) {
       ecps_backend_t::Protocol_ChannelID_t channel_id;
@@ -346,7 +345,7 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
         gui::set_tooltip(column.tip + ": " + std::to_string((int)std::lround(column.value * 100.f)) + "%");
       }
       else if (label_hovered) {
-        gui::set_tooltip((column.value <= 0.f ? "Unmute " : "Mute ") + column.tip);
+        gui::set_tooltip(column.value <= 0.f ? fan::trf("Unmute {}", column.tip) : fan::trf("Mute {}", column.tip));
       }
       any_hovered = any_hovered || hovered || label_hovered;
       any_active = any_active || active;
@@ -403,26 +402,26 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       }
     }
     if (others_sharing) {
-      title = "Loading the stream...";
-      detail = "The first picture takes a moment";
+      title = fan::tr("Loading the stream...");
+      detail = fan::tr("The first picture takes a moment");
     }
     else if (ecps_backend.is_streaming_to_any_channel()) {
-      title = "You are sharing";
-      detail = "Turn on Preview in the settings to see it here";
+      title = fan::tr("You are sharing");
+      detail = fan::tr("Turn on Preview in the settings to see it here");
     }
     else if (!ecps_backend.channel_info.empty()) {
-      title = "Nobody is sharing yet";
+      title = fan::tr("Nobody is sharing yet");
       // the toolbar at the bottom has the Share button; it shows when the mouse moves over this area
-      detail = "Press Share below, or wait for someone else";
+      detail = fan::tr("Press Share below, or wait for someone else");
     }
     else if (!ecps_backend.connected) {
-      title = "Not connected";
-      detail = "Connect to a server to see its channels";
+      title = fan::tr("Not connected");
+      detail = fan::tr("Connect to a server to see its channels");
       action = 3;
     }
     else {
-      title = "Not in a channel";
-      detail = "Join or create one in the channels panel";
+      title = fan::tr("Not in a channel");
+      detail = fan::tr("Join or create one in the channels panel");
       action = panel_shown(side_channels) ? 0 : 2;
     }
     fan::vec2 title_size = gui::calc_text_size(title);
@@ -435,7 +434,7 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       return;
     }
     gui::dummy(fan::vec2(0, 6.f));
-    const char* label = action == 2 ? "Show the channels" : "Connect to a server";
+    const char* label = action == 2 ? fan::tr("Show the channels") : fan::tr("Connect to a server");
     f32_t width = gui::calc_text_size(label).x + gui::get_style().FramePadding.x * 2.f;
     gui::set_cursor_pos_x((area.x - width) / 2);
     if (gui::button(label)) {
@@ -750,7 +749,7 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
 
 
     auto number = [](double value, int decimals) { return fan::number_text(value, decimals); };
-    f32_t value_column = gui::get_cursor_pos_x() + gui::calc_text_size("Viewers may play here").x + 28.f;
+    f32_t value_column = gui::get_cursor_pos_x() + gui::calc_text_size(fan::tr("Viewers may play here")).x + 28.f;
     auto row = [value_column](const char* label, const std::string& value) {
       f32_t start = gui::get_cursor_pos_x();
       gui::text_disabled(label);
@@ -763,7 +762,7 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       long long width = (long long)x;
       long long height = (long long)y;
       if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
-        return std::string("none yet");
+        return std::string(fan::tr("none yet"));
       }
       return std::to_string(width) + " x " + std::to_string(height);
     };
@@ -784,8 +783,8 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
         list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / peak));
       }
       list->PathStroke(fan::color(0.45f, 0.85f, 0.55f, 1.f).get_gui_color(), 0, 1.5f);
-      std::string text = std::string(label) + "  now " + number(history.values[(history.head + count - 1) % count], 0) +
-        ", peak " + number(peak, 0) + " " + unit;
+      std::string text = fan::trf("{}  now {}, peak {} {}", fan::tr(label), number(history.values[(history.head + count - 1) % count], 0),
+        number(peak, 0), unit);
       list->AddText(min + fan::vec2(6.f, 3.f), fan::color(1, 1, 1, 0.6f).get_gui_color(), text.c_str());
       gui::dummy(size);
     };
@@ -797,86 +796,86 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
     auto* rt = get_render_thread();
     auto& io = gui::get_io();
 
-    gui::simple_section("Program");
-    row("Version", std::string(ecps_version) + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string()));
-    row("Build", updater.build_short().empty() ? std::string("unknown commit") : updater.build_short());
-    row("Server", ecps_backend.ip + ":" + std::to_string(ecps_backend.port));
-    row("Ping to server", number(ecps_backend.ping_ms, 1) + " ms");
-    row("Session id", std::to_string((long long)ecps_backend.session_id.i));
-    row("Window", size_text(owner->engine.window.get_size().x, owner->engine.window.get_size().y));
-    row("UI frame rate", number(io.Framerate, 0) + " fps");
+    gui::simple_section(fan::tr("Program"));
+    row(fan::tr("Version"), std::string(ecps_version) + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string()));
+    row(fan::tr("Build"), updater.build_short().empty() ? std::string(fan::tr("unknown commit")) : updater.build_short());
+    row(fan::tr("Server"), ecps_backend.ip + ":" + std::to_string(ecps_backend.port));
+    row(fan::tr("Ping to server"), number(ecps_backend.ping_ms, 1) + " ms");
+    row(fan::tr("Session id"), std::to_string((long long)ecps_backend.session_id.i));
+    row(fan::tr("Window"), size_text(owner->engine.window.get_size().x, owner->engine.window.get_size().y));
+    row(fan::tr("UI frame rate"), number(io.Framerate, 0) + " fps");
     graph("Ping", debug_sample.ping_history, "ms");
 
     if (rt) {
-      gui::simple_section("Capture and encoder (this computer shares)");
+      gui::simple_section(fan::tr("Capture and encoder (this computer shares)"));
       auto& geometry = rt->screen_encoder.mdscr.Geometry;
-      row("Screen captured at", size_text(geometry.Resolution.x, geometry.Resolution.y) +
+      row(fan::tr("Screen captured at"), size_text(geometry.Resolution.x, geometry.Resolution.y) +
         (geometry.Resolution.x == 0 || geometry.Resolution.y == 0 ? "" :
-          geometry.Resolution.y > geometry.Resolution.x ? "  (portrait)" : "  (landscape)"));
-      row("Encoded as", size_text(rt->screen_encoder.config_.width, rt->screen_encoder.config_.height) + " @ " +
+          geometry.Resolution.y > geometry.Resolution.x ? fan::tr("  (portrait)") : fan::tr("  (landscape)")));
+      row(fan::tr("Encoded as"), size_text(rt->screen_encoder.config_.width, rt->screen_encoder.config_.height) + " @ " +
         std::to_string((long long)rt->screen_encoder.config_.frame_rate) + " fps");
-      row("Bitrate", fan::bitrate_text(rt->screen_encoder.config_.bitrate / 1000.0));
+      row(fan::tr("Bitrate"), fan::bitrate_text(rt->screen_encoder.config_.bitrate / 1000.0));
       std::string used_encoder = rt->screen_encoder.encoder_.get_codec_name();
-      row("Encoder", (used_encoder.empty() ? rt->screen_encoder.name : used_encoder) + " (" +
-        (rt->screen_encoder.encoder_.uses_gpu_frames() ? "GPU frames" : "CPU frames") + ")");
-      row("Scaling", fan::graphics::get_scaling_quality_name(rt->screen_encoder.config_.scaling_quality));
+      row(fan::tr("Encoder"), (used_encoder.empty() ? rt->screen_encoder.name : used_encoder) + " (" +
+        (rt->screen_encoder.encoder_.uses_gpu_frames() ? fan::tr("GPU frames") : fan::tr("CPU frames")) + ")");
+      row(fan::tr("Scaling"), fan::graphics::get_scaling_quality_name(rt->screen_encoder.config_.scaling_quality));
 #if defined(_WIN32)
-      row("Capture source", rt->screen_encoder.mdscr.target_window.load() ? "window" : "screen");
-      row("HDR tone map", rt->screen_encoder.mdscr.hdr_active.load() ? "on" : "off");
+      row(fan::tr("Capture source"), rt->screen_encoder.mdscr.target_window.load() ? fan::tr("window") : fan::tr("screen"));
+      row(fan::tr("HDR tone map"), rt->screen_encoder.mdscr.hdr_active.load() ? fan::tr("on") : fan::tr("off"));
 #endif
-      row("Capture time", number(stage_times.capture.ms.load(), 2) + " ms");
-      row("Encode time", number(stage_times.encode.ms.load(), 2) + " ms");
-      row("Sending", number(debug_sample.share_kbps, 0) + " kbit/s, " + number(debug_sample.share_pps, 0) + " packets/s (" +
-        std::to_string((unsigned long long)debug_sample.share_packets) + " total)");
+      row(fan::tr("Capture time"), number(stage_times.capture.ms.load(), 2) + " ms");
+      row(fan::tr("Encode time"), number(stage_times.encode.ms.load(), 2) + " ms");
+      row(fan::tr("Sending"), fan::trf("{} kbit/s, {} packets/s ({} total)", number(debug_sample.share_kbps, 0), number(debug_sample.share_pps, 0),
+        (unsigned long long)debug_sample.share_packets));
       graph("Sending", debug_sample.share_kbps_history, "kbit/s");
       graph("Frames encoded", debug_sample.share_fps_history, "fps");
 
-      gui::simple_section("Decoder (this computer watches)");
-      row("Picture", size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y));
-      row("Decode time", number(stage_times.decode.ms.load(), 2) + " ms");
-      row("Receiving", number(debug_sample.view_kbps, 0) + " kbit/s, " + number(debug_sample.view_pps, 0) + " packets/s (" +
-        std::to_string((unsigned long long)debug_sample.view_packets) + " total)");
-      row("Frames put together", number(debug_sample.assembled_fps, 1) + " /s (" + std::to_string((unsigned long long)debug_sample.assembled) + " total)");
-      row("Frames decoded", number(debug_sample.decoded_fps, 1) + " /s (" + std::to_string((unsigned long long)debug_sample.decoded) + " total)");
+      gui::simple_section(fan::tr("Decoder (this computer watches)"));
+      row(fan::tr("Picture"), size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y));
+      row(fan::tr("Decode time"), number(stage_times.decode.ms.load(), 2) + " ms");
+      row(fan::tr("Receiving"), fan::trf("{} kbit/s, {} packets/s ({} total)", number(debug_sample.view_kbps, 0), number(debug_sample.view_pps, 0),
+        (unsigned long long)debug_sample.view_packets));
+      row(fan::tr("Frames put together"), fan::trf("{} /s ({} total)", number(debug_sample.assembled_fps, 1), (unsigned long long)debug_sample.assembled));
+      row(fan::tr("Frames decoded"), fan::trf("{} /s ({} total)", number(debug_sample.decoded_fps, 1), (unsigned long long)debug_sample.decoded));
       graph("Receiving", debug_sample.view_kbps_history, "kbit/s");
       graph("Frames decoded", debug_sample.decoded_fps_history, "fps");
-      row("Decode failures", std::to_string((unsigned long long)ecps_backend.view_decode_failed.load()));
+      row(fan::tr("Decode failures"), std::to_string((unsigned long long)ecps_backend.view_decode_failed.load()));
       auto& stats = ecps_backend.view.m_stats;
-      row("Frames dropped", std::to_string((unsigned long long)stats.Frame_Drop) + " of " + std::to_string((unsigned long long)stats.Frame_Total));
-      row("Packets lost", std::to_string((unsigned long long)(stats.Packet_HeadDrop + stats.Packet_BodyDrop)) + " of " +
-        std::to_string((unsigned long long)stats.Packet_Total) + ", repaired frames " + std::to_string((unsigned long long)stats.Frame_Corrected));
+      row(fan::tr("Frames dropped"), fan::trf("{} of {}", (unsigned long long)stats.Frame_Drop, (unsigned long long)stats.Frame_Total));
+      row(fan::tr("Packets lost"), fan::trf("{} of {}, repaired frames {}", (unsigned long long)(stats.Packet_HeadDrop + stats.Packet_BodyDrop),
+        (unsigned long long)stats.Packet_Total, (unsigned long long)stats.Frame_Corrected));
     }
 
-    gui::simple_section("Channels");
+    gui::simple_section(fan::tr("Channels"));
     if (ecps_backend.channel_info.empty()) {
-      gui::text_wrapped_disabled("Not in any channel");
+      gui::text_wrapped_disabled(fan::tr("Not in any channel"));
     }
     for (const auto& channel : ecps_backend.channel_info) {
-      std::string line = "Channel " + std::to_string((long long)channel.channel_id.i) +
-        (ecps_backend.is_hosting_channel(channel.channel_id) ? "  hosting" : "  member") +
-        (channel.is_streaming ? ", streaming" : "") + (channel.is_viewing ? ", watching" : "") +
-        std::string(", host allows:") +
-        ((channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::InputControl) ? " mouse+keyboard" : "") +
+      std::string line = fan::trf("Channel {}", (long long)channel.channel_id.i) +
+        (ecps_backend.is_hosting_channel(channel.channel_id) ? fan::tr("  hosting") : fan::tr("  member")) +
+        (channel.is_streaming ? fan::tr(", streaming") : "") + (channel.is_viewing ? fan::tr(", watching") : "") +
+        std::string(fan::tr(", host allows:")) +
+        ((channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::InputControl) ? fan::tr(" mouse+keyboard") : "") +
         ((channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::MidiControl) ? " MIDI" : "") +
         ((channel.flag & (ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::InputControl |
-          ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::MidiControl)) ? "" : " nothing");
+          ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::MidiControl)) ? "" : fan::tr(" nothing"));
       gui::text_wrapped(line);
       auto sharing_now = ecps_backend.streamers_of(channel.channel_id);
       std::string names;
       for (std::uint32_t session : sharing_now) {
         names += (names.empty() ? "" : ", ") + session_label(channel.channel_id, session);
       }
-      gui::text_wrapped(std::string("    sharing: ") + (names.empty() ? "nobody" : names));
+      gui::text_wrapped(fan::trf("    sharing: {}", names.empty() ? std::string(fan::tr("nobody")) : names));
     }
-    row("Watching", watch_active ? session_label(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)watch_channel }, watch_source) : std::string("nobody"));
+    row(fan::tr("Watching"), watch_active ? session_label(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)watch_channel }, watch_source) : std::string(fan::tr("nobody")));
 
-    gui::simple_section("MIDI");
-    row("Keyboard", midi_io.is_open() ? "connected" : "not connected");
-    row("Keyboards found", std::to_string((unsigned long long)midi_io.devices().size()));
-    row("Playing notes here", std::to_string((unsigned long long)debug_sample.voices));
-    row("Sending to host", midi_to_host.load() ? "yes" : "no");
-    row("Sending to viewers", midi_to_viewers.load() ? "yes" : "no");
-    row("Viewers may play here", allow_midi ? "yes" : "no");
+    gui::simple_section(fan::tr("MIDI"));
+    row(fan::tr("Keyboard"), midi_io.is_open() ? fan::tr("connected") : fan::tr("not connected"));
+    row(fan::tr("Keyboards found"), std::to_string((unsigned long long)midi_io.devices().size()));
+    row(fan::tr("Playing notes here"), std::to_string((unsigned long long)debug_sample.voices));
+    row(fan::tr("Sending to host"), midi_to_host.load() ? fan::tr("yes") : fan::tr("no"));
+    row(fan::tr("Sending to viewers"), midi_to_viewers.load() ? fan::tr("yes") : fan::tr("no"));
+    row(fan::tr("Viewers may play here"), allow_midi ? fan::tr("yes") : fan::tr("no"));
 
     gui::end_child();
   }

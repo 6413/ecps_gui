@@ -150,9 +150,9 @@
       info.cbSize = sizeof(info);
       GetMonitorInfoW((HMONITOR)monitor.handle, &info);
       auto found = names.find(info.szDevice);
-      monitor.title = found != names.end() ? found->second : "Screen " + std::to_string(number);
+      monitor.title = found != names.end() ? found->second : fan::trf("Screen {}", number);
       if (monitor.primary) {
-        monitor.title += " (main)";
+        monitor.title += fan::tr(" (main)");
       }
       ++number;
     }
@@ -415,11 +415,11 @@
       fan::vec2 display = gui::get_io().DisplaySize;
       capture_picker_size = fan::vec2(std::min(820.f, display.x - 60.f), std::min(600.f, display.y - 60.f));
       gui::set_next_window_pos((display - capture_picker_size) * 0.5f);
-      gui::open_popup("Choose what to share");
+      gui::open_popup(fan::tr("Choose what to share###choose_share"));
     }
     gui::push_style_color(gui::col_popup_bg, fan::color(0.006f, 0.006f, 0.009f, 0.99f));
     gui::push_style_var(gui::style_var_window_padding, fan::vec2(14.f, 12.f));
-    bool open = gui::begin_popup("Choose what to share");
+    bool open = gui::begin_popup(fan::tr("Choose what to share###choose_share"));
     gui::pop_style_var();
     gui::pop_style_color();
     if (!open) {
@@ -432,9 +432,9 @@
       capture_picker_opened_at = now;
     }
 
-    gui::text(gui::palette_color(gui::widget_palette.accent_text), "CHOOSE WHAT TO SHARE");
+    gui::text(gui::palette_color(gui::widget_palette.accent_text), fan::tr("CHOOSE WHAT TO SHARE"));
     gui::same_line();
-    gui::text(fan::color(0.5f, 0.5f, 0.55f, 1.f), "  click one, Esc closes");
+    gui::text(fan::color(0.5f, 0.5f, 0.55f, 1.f), fan::tr("  click one, Esc closes"));
 
     // the recent ones still there, one click each
     bool recent_changed = false;
@@ -469,7 +469,7 @@
         if (!any) {
           any = true;
           gui::align_text_to_frame_padding();
-          gui::text_disabled("Recent");
+          gui::text_disabled(fan::tr("Recent"));
         }
         gui::same_line();
         std::string shown = gui::fit_title(r.title, 180.f) + "##recent_source_" + std::to_string(i);
@@ -498,11 +498,11 @@
     int open_tab = capture_picker_open_tab;
     capture_picker_open_tab = -1;
     if (gui::begin_tab_bar("##share_kinds")) {
-      if (gui::begin_tab_item("Screens", nullptr, open_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
+      if (gui::begin_tab_item(fan::tr("Screens"), nullptr, open_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
         capture_picker_tab = 0;
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item("Applications", nullptr, open_tab == 1 ? gui::tab_item_flags_set_selected : 0)) {
+      if (gui::begin_tab_item(fan::tr("Applications"), nullptr, open_tab == 1 ? gui::tab_item_flags_set_selected : 0)) {
         capture_picker_tab = 1;
         gui::end_tab_item();
       }
@@ -589,7 +589,7 @@
         }
       }
       if (capture_windows.empty()) {
-        gui::text_disabled("No windows to share");
+        gui::text_disabled(fan::tr("No windows to share"));
       }
     }
     gui::end_child();
@@ -620,32 +620,32 @@
       refresh_capture_monitors();
       capture_monitors_listed = now;
     }
-    std::string screen_label = "Whole screen";
+    std::string screen_label = fan::tr("Whole screen");
     if (capture_monitors.size() > 1) {
       if (const auto* monitor = shared_monitor(capture.target_monitor.load())) {
         screen_label = monitor->title;
       }
     }
     std::string label = current == 0 ? screen_label : capture_window_title;
-    gui::settings_row("Source", [&] {
+    gui::settings_row(fan::tr("Source"), [&] {
       std::string shown = gui::fit_title(label, gui::get_content_region_avail().x - gui::get_style().FramePadding.x * 2.f);
       if (gui::button(shown + "##capture_source", fan::vec2(-1.f, 0.f))) {
         capture_picker_requested = true;
       }
       if (gui::is_item_hovered()) {
-        gui::set_tooltip("Choose what to share");
+        gui::set_tooltip(fan::tr("Choose what to share"));
       }
     });
     render_capture_picker(capture, rt);
     // an HDR screen is tone mapped for sharing, how bright that comes out is up to taste and differs per game
     capture.hdr_exposure = hdr_exposure;
-    if (gui::settings_switch("Preview", &preview_own_share, "See what you share")) {
+    if (gui::settings_switch(fan::tr("Preview"), &preview_own_share, fan::tr("See what you share"))) {
       save_ui_config();
     }
 #if defined(_WIN32)
-    if (gui::settings_switch("Drawings on my screen", &draw_overlay,
-      "Lines the viewers draw show on your screen too, over everything, and fade after a few seconds. "
-      "They are not in what you share")) {
+    if (gui::settings_switch(fan::tr("Drawings on my screen"), &draw_overlay,
+      fan::tr("Lines the viewers draw show on your screen too, over everything, and fade after a few seconds. "
+      "They are not in what you share"))) {
       save_ui_config();
     }
 #endif
@@ -653,7 +653,7 @@
     if (!ecps_backend.draw_strokes_of((std::uint32_t)ecps_backend.session_id.i).empty()) {
       for (const auto& channel : ecps_backend.channel_info) {
         if (channel.is_streaming && ecps_backend.draw_known(channel.channel_id)) {
-          if (gui::button("Clear drawings##own_drawings")) {
+          if (gui::button(fan::tr("Clear drawings##own_drawings"))) {
             pen_clear(channel.channel_id, (std::uint32_t)ecps_backend.session_id.i);
           }
           break;
@@ -678,10 +678,10 @@
     if (!capture.hdr_active.load()) {
       return;
     }
-    gui::settings_row("HDR light", [&] {
+    gui::settings_row(fan::tr("HDR light"), [&] {
       gui::slider("##hdr_brightness", &hdr_exposure, 0.2f, 2.f, gui::slider_flags_always_clamp);
       if (gui::is_item_hovered()) {
-        gui::set_tooltip("How bright the HDR picture looks");
+        gui::set_tooltip(fan::tr("How bright the HDR picture looks"));
       }
       if (gui::is_item_deactivated_after_edit()) {
         save_ui_config();

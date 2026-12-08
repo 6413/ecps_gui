@@ -33,6 +33,7 @@
     ui["auto_update"] = auto_update;
     ui["mini_width"] = mini_player_size.x;
     ui["mini_height"] = mini_player_size.y;
+    ui["language"] = ui_language;
     write_to_config("ui", ui);
   }
 

@@ -61,7 +61,7 @@
 
     static const char* share_button_text(bool compact) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
-      return sharing ? (compact ? "Stop" : "Stop sharing") : (compact ? "Share" : "Share screen");
+      return sharing ? (compact ? fan::tr("Stop") : fan::tr("Stop sharing")) : (compact ? fan::tr("Share") : fan::tr("Share screen"));
     }
 
     // the channel argument is only kept for the callers, the button acts on your own channel
@@ -76,16 +76,16 @@
         sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_size.x, button_size.y);
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
         if (!can_share) {
-          gui::set_tooltip("Join a channel first");
+          gui::set_tooltip(fan::tr("Join a channel first"));
         }
         else if (!sharing) {
-          std::string where = "your channel";
+          std::string where = fan::tr("your channel");
           for (const auto& channel : ecps_backend.available_channels) {
             if (channel.channel_id.i == target.i && !ecps_backend.is_hosting_channel(target)) {
               where = channel.name;
             }
           }
-          gui::set_tooltip("Share into " + where);
+          gui::set_tooltip(fan::trf("Share into {}", where));
         }
       }
 
@@ -539,16 +539,16 @@
           gui::open_popup("##own_preview_menu");
         }
         if (gui::begin_popup("##own_preview_menu")) {
-          if (gui::menu_item("Hide own preview")) {
+          if (gui::menu_item(fan::tr("Hide own preview"))) {
             This->own_preview_corner = false;
             This->save_ui_config();
           }
-          if (gui::menu_item("Reset place and size")) {
+          if (gui::menu_item(fan::tr("Reset place and size"))) {
             This->own_preview_at = fan::vec2(-1.f);
             This->own_preview_size = 0.25f;
             This->save_ui_config();
           }
-          gui::text_disabled("Turn it back on in Stream settings");
+          gui::text_disabled(fan::tr("Turn it back on in Stream settings"));
           gui::end_popup();
         }
         rt->own_frame.set_position(fan::vec2(std::round(own_center.x), std::round(own_center.y)));

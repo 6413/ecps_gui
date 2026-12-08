@@ -321,7 +321,7 @@
       }
       out = out.substr(0, cut) + "...";
     }
-    return out.empty() ? std::string("a message") : out;
+    return out.empty() ? std::string(fan::tr("a message")) : out;
   }
   // the pinned messages of a channel, oldest pin first, with the words the pin carried for one no longer here
   struct chat_pin_t {
@@ -410,7 +410,7 @@
     }
     for (const auto& language : chat_translation_languages()) {
       if (base == language.code) {
-        return language.name;
+        return fan::tr(language.name);
       }
     }
     return code;
@@ -514,17 +514,35 @@
   std::uint32_t profile_view_id = 0;
   std::uint32_t profile_view_session = 0;
   bool profile_view_by_session = false;
+  // our own profile: shown from the settings, the server may not have it yet
+  bool profile_view_own = false;
   std::string profile_view_name;
   static constexpr const char* profile_picture_path = "profile.webp";
   void load_own_profile();
   void profile_picture_load(profile_picture_t& picture, const std::vector<std::uint8_t>& webp);
   profile_picture_t* profile_picture(std::uint32_t profile_id);
   // a round picture, or the first letter of the name on a colour of its own; true when clicked
-  bool render_avatar(const std::string& id, std::uint32_t profile_id, const std::string& name, f32_t size);
-  void open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name);
+  // own: our own picture, the one picked in the settings, shown at once without waiting for the server
+  bool render_avatar(const std::string& id, std::uint32_t profile_id, const std::string& name, f32_t size, bool own = false);
+  void open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name, bool own = false);
   void render_profile_window();
   void render_profile_settings_tab();
   bool profile_pick_picture(const std::string& path);
+  // a picture just picked, before it is used: dragged to move it and the wheel to zoom, the circle is what is kept
+  struct profile_crop_t {
+    bool active = false;
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    profile_picture_t texture;
+    f32_t zoom = 1.f;
+    fan::vec2 center = fan::vec2(0.5f, 0.5f);
+  };
+  profile_crop_t profile_crop;
+  // the part of the picture kept: its side and top left corner, in pixels
+  void profile_crop_square(f32_t& side, fan::vec2& corner) const;
+  void render_profile_crop();
+  bool profile_crop_apply();
 
   void chat_translation_offer_always(const std::string& name);
 
@@ -963,25 +981,25 @@
 
   // the menu a chat picture has on right-click, in the chat and in the viewer
   void chat_picture_menu_items(const std::string& path, std::uint32_t message_id, bool in_viewer) {
-    if (gui::menu_item("Reply")) {
+    if (gui::menu_item(fan::tr("Reply"))) {
       chat_reply_request = message_id;
       if (in_viewer) {
         chat_viewer_path.clear();
       }
     }
-    if (!in_viewer && gui::menu_item("View")) {
+    if (!in_viewer && gui::menu_item(fan::tr("View"))) {
       chat_viewer_path = path;
       chat_viewer_message = message_id;
       chat_viewer_zoom = 1.f;
       chat_viewer_offset = 0;
     }
-    if (gui::menu_item("Copy")) {
+    if (gui::menu_item(fan::tr("Copy"))) {
       chat_copy_picture(path);
     }
-    if (gui::menu_item("Save a copy")) {
+    if (gui::menu_item(fan::tr("Save a copy"))) {
       chat_save_copy(path);
     }
-    if (gui::menu_item("Open in another program")) {
+    if (gui::menu_item(fan::tr("Open in another program"))) {
       chat_open_path(path);
     }
   }
@@ -1044,7 +1062,7 @@
   f32_t side_grip_alpha[3] = {};
 
   static const char* side_panel_name(int panel) {
-    return panel == side_chat ? "Chat" : panel == side_channels ? "Channels" : "Settings";
+    return panel == side_chat ? fan::tr("Chat") : panel == side_channels ? fan::tr("Channels") : fan::tr("Settings");
   }
   // the panels open on a side, hidden or not
   std::vector<int> panels_docked(int side) {
@@ -1216,7 +1234,7 @@
   // the chat icon of the stream toolbars, with a dot while there is something unread
   void render_side_chat_button(const char* id, f32_t size) {
     fan::vec2 at = gui::get_cursor_screen_pos();
-    if (icon_button(id, icon_e::chat, panel_shown(side_chat) ? "Hide chat" : "Chat", size, icon_style_e::overlay)) {
+    if (icon_button(id, icon_e::chat, panel_shown(side_chat) ? fan::tr("Hide chat") : fan::tr("Chat"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_chat);
     }
     if (chat_unread()) {
@@ -1235,7 +1253,7 @@
 
   // the gear of the stream toolbars
   void render_side_settings_button(const char* id, f32_t size) {
-    if (icon_button(id, icon_e::gear, panel_shown(side_settings) ? "Hide settings" : "Settings", size, icon_style_e::overlay)) {
+    if (icon_button(id, icon_e::gear, panel_shown(side_settings) ? fan::tr("Hide settings") : fan::tr("Settings"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_settings);
     }
   }
@@ -1287,7 +1305,7 @@
       gui::same_line(0, 4.f);
     }
     if (icon_button("##side_panel_close", icon_e::close,
-      std::string("Close ") + side_panel_name(shown) + ". The toolbar under the stream opens it again", close_width)) {
+      fan::trf("Close {}. The toolbar under the stream opens it again", side_panel_name(shown)), close_width)) {
       close_side_panel(shown);
     }
     gui::spacing();

@@ -55,7 +55,7 @@
     This->network_frame_helper.setup_network_frame(area, false);
     bool has_picture = rt->network_frame.get_image() != engine.default_texture;
     if (!has_picture) {
-      const char* note = "No stream";
+      const char* note = fan::tr("No stream");
       gui::set_cursor_pos((area - gui::calc_text_size(note)) * 0.5f);
       gui::text_disabled(note);
     }
@@ -67,7 +67,7 @@
     bool over_button = false;
     if (hovered || mini_dragging) {
       gui::set_cursor_pos(button_at);
-      if (icon_button("##mini_player_back", icon_e::exit_fullscreen, "Back to the full window (Esc)", button_size, icon_style_e::overlay)) {
+      if (icon_button("##mini_player_back", icon_e::exit_fullscreen, fan::tr("Back to the full window (Esc)"), button_size, icon_style_e::overlay)) {
         gui::end();
         This->set_mini_player(false);
         return;
@@ -230,7 +230,7 @@
             fan::vec2 b = a + fan::vec2(This->stream_settings.settings_panel_width, window_content_size.y);
             auto* front = gui::get_foreground_draw_list();
             front->AddRectFilled(a, b, 0x90000000u);
-            const char* note = "Release to hide";
+            const char* note = fan::tr("Release to hide");
             fan::vec2 size = gui::calc_text_size(note);
             front->AddText((a + b) * 0.5f - size * 0.5f, 0xffffffffu, note);
           }
@@ -313,7 +313,7 @@
 
         gui::same_line(0, button_spacing);
 
-        if (icon_button("##btn_exit_fullscreen", icon_e::exit_fullscreen, "Leave full screen", icon_size + 12.f, icon_style_e::overlay)) {
+        if (icon_button("##btn_exit_fullscreen", icon_e::exit_fullscreen, fan::tr("Leave full screen"), icon_size + 12.f, icon_style_e::overlay)) {
           is_fullscreen_stream = false;
           engine.window.set_windowed();
         }
@@ -342,7 +342,7 @@
     if (hot) {
       gui::set_mouse_cursor(gui::mouse_cursor_resize_ew);
       if (!active) {
-        gui::set_tooltip("Show the panel (click or drag to size)");
+        gui::set_tooltip(fan::tr("Show the panel (click or drag to size)"));
       }
     }
     if (active && gui::is_mouse_dragging(0, 4.f)) {

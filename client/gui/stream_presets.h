@@ -158,20 +158,20 @@
     }
     bool has_444 = can_encode_444();
     int shown = std::clamp(stream_settings.preset, 0, stream_preset_count - 1);
-    gui::settings_row("Preset", [&] {
-      if (gui::begin_combo("##stream_preset", stream_presets[shown].name)) {
+    gui::settings_row(fan::tr("Preset"), [&] {
+      if (gui::begin_combo("##stream_preset", fan::tr(stream_presets[shown].name))) {
         for (int i = 0; i < stream_preset_count; ++i) {
           const auto& preset = stream_presets[i];
           bool usable = !preset.sharp_text || has_444;
           gui::push_id(i);
           gui::begin_disabled(!usable);
-          if (gui::selectable(preset.name, i == shown)) {
+          if (gui::selectable(fan::tr(preset.name), i == shown)) {
             apply_stream_preset(i);
           }
           gui::end_disabled();
           gui::pop_id();
           if (!usable && gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
-            gui::set_tooltip("Needs an NVIDIA graphics card with GPU encoding on");
+            gui::set_tooltip(fan::tr("Needs an NVIDIA graphics card with GPU encoding on"));
           }
           if (i == shown) {
             gui::set_item_default_focus();
@@ -182,12 +182,12 @@
     });
     shown = std::clamp(stream_settings.preset, 0, stream_preset_count - 1);
     if (shown == 0) {
-      settings_hint("Custom: the rows below are used as they are");
+      settings_hint(fan::tr("Custom: the rows below are used as they are"));
     }
     else if (stream_presets[shown].sharp_text && !has_444) {
-      settings_warning("4:4:4 needs an NVIDIA card with GPU encoding: sent in normal colour");
+      settings_warning(fan::tr("4:4:4 needs an NVIDIA card with GPU encoding: sent in normal colour"));
     }
     else {
-      settings_hint(stream_presets[shown].tip);
+      settings_hint(fan::tr(stream_presets[shown].tip));
     }
   }

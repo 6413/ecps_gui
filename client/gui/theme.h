@@ -363,6 +363,12 @@
   // the Theme tab of the settings panel: a few ready-made themes, and the accent and four sliders to make one
   void render_theme_tab();
 
+  // the language of the interface, a code from fan::i18n::languages. Empty: the system's, when there is a table for it
+  std::string ui_language;
+  // adds the client's string tables (once) and switches fan's text and the client's to ui_language
+  void apply_ui_language();
+  void render_language_row();
+
 
   void setup_backdrop();
 
@@ -423,6 +429,7 @@
     if (gui::settings_filtering()) {
       return;
     }
+    title = fan::tr(title);
     gui::dummy(fan::vec2(0, settings_space(3.f)));
     f32_t box = gui::get_frame_height() * 0.9f;
     fan::vec2 at = gui::get_cursor_screen_pos();
@@ -442,10 +449,11 @@
   }
 
   // a dim line of help under a control: smaller, indented, closer to its row than to the next
-  static void settings_hint(const std::string& text) {
+  static void settings_hint(const std::string& text_key) {
     if (gui::settings_filtering()) {
       return;
     }
+    std::string text = fan::tr(text_key);
     // get_font_size is already the scaled size, get_font applies the scale again: undo it here or a text scale
     // above 1 makes every hint bigger than the row it belongs to
     gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
@@ -461,10 +469,11 @@
   }
 
   // an amber line for a choice with a catch, quieter than an error
-  static void settings_warning(const std::string& text) {
+  static void settings_warning(const std::string& text_key) {
     if (gui::settings_filtering()) {
       return;
     }
+    std::string text = fan::tr(text_key);
     gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + 10.f);
     // the colour goes to text() itself: text(std::string) takes fan's overload that sets white, over a pushed colour

@@ -33,7 +33,7 @@
       bool found_current = false;
       for (int i = 0; i < available_resolutions.size(); i++) {
         const auto& res = available_resolutions[i];
-        res_strings.push_back(res.name + " (" + res.category + ")");
+        res_strings.push_back(res.name + " (" + fan::tr(res.category) + ")");
 
         if (res.width == current_width && res.height == current_height) {
           selected_resolution = i;
@@ -49,7 +49,7 @@
         current_res.category = "Current";
 
         available_resolutions.insert(available_resolutions.begin(), current_res);
-        res_strings.insert(res_strings.begin(), current_res.name + " (" + current_res.category + ")");
+        res_strings.insert(res_strings.begin(), current_res.name + " (" + fan::tr(current_res.category) + ")");
         selected_resolution = 0;
       }
 
@@ -57,7 +57,7 @@
         res_cstrings.push_back(str.c_str());
       }
 
-      gui::settings_row("Resolution", [&] {
+      gui::settings_row(fan::tr("Resolution"), [&] {
         if (gui::combo("##resolution", &selected_resolution, res_cstrings.data(), res_cstrings.size())) {
           if (selected_resolution >= 0 && selected_resolution < available_resolutions.size()) {
             apply_resolution(available_resolutions[selected_resolution]);
@@ -97,7 +97,7 @@
       for (const auto& str : aspect_strings) {
         aspect_cstrings.push_back(str.c_str());
       }
-      gui::settings_row("Aspect", [&] {
+      gui::settings_row(fan::tr("Aspect"), [&] {
         if (gui::combo("##aspect_ratio", &selected_aspect_ratio, aspect_cstrings.data(), aspect_cstrings.size())) {
           apply_closest_resolution(current_height);
         }

@@ -28,7 +28,7 @@
         bool enter_pressed = gui::input_text("ip", &ip, gui::input_text_flags_enter_returns_true);
         enter_pressed |= gui::input_text("port", &port, gui::input_text_flags_enter_returns_true);
 
-        if (gui::button("Connect") || enter_pressed) {
+        if (gui::button(fan::tr("Connect")) || enter_pressed) {
           {
             if (ip.size()) {
               server_json["ip"] = ip;
@@ -57,7 +57,7 @@
           toggle_render_server_connect = false;
         }
         gui::same_line();
-        if (gui::button("Cancel")) {
+        if (gui::button(fan::tr("Cancel"))) {
           gui::close_current_popup();
           toggle_render_server_connect = false;
         }

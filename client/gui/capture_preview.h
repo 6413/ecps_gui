@@ -106,10 +106,10 @@
 
   // the preview's frame rate, under the preview switch
   void render_preview_fps() {
-    gui::settings_row("Preview fps", [&] {
+    gui::settings_row(fan::tr("Preview fps"), [&] {
       gui::slider("##preview_fps", &preview_fps, 1, 60, gui::slider_flags_always_clamp);
       if (gui::is_item_hovered()) {
-        gui::set_tooltip("How often the preview updates (costs more)");
+        gui::set_tooltip(fan::tr("How often the preview updates (costs more)"));
       }
       if (gui::is_item_deactivated_after_edit()) {
         save_ui_config();

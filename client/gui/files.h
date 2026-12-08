@@ -10,7 +10,7 @@
         }
       }
     }
-    return "User " + std::to_string(peer.i);
+    return fan::trf("User {}", peer.i);
   }
 
   void send_file_dialog(ecps_backend_t::Protocol_ChannelID_t channel_id, ecps_backend_t::Protocol_SessionID_t peer) {
@@ -94,14 +94,14 @@
           });
         }
         gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
-        gui::open_popup("Send dropped files");
+        gui::open_popup(fan::tr("Send dropped files###send_dropped_files"));
         popup_shown = true;
       }
     }
     if (!popup_shown) {
       return;
     }
-    if (!gui::begin_popup_modal("Send dropped files")) {
+    if (!gui::begin_popup_modal(fan::tr("Send dropped files###send_dropped_files"))) {
       popup_shown = false;
       dropped_files.clear();
       return;
@@ -110,7 +110,7 @@
 
     std::string what = ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(dropped_files.empty() ? std::string() : dropped_files[0]).filename());
     if (dropped_files.size() > 1) {
-      what += " and " + std::to_string(dropped_files.size() - 1) + " more";
+      what = fan::trf("{} and {} more", what, dropped_files.size() - 1);
     }
     gui::text(what);
     gui::spacing();
@@ -118,10 +118,10 @@
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     auto peers = drop_channel(channel_id) ? drop_peers(channel_id) : std::vector<ecps_backend_t::session_info_t>{};
     if (peers.empty()) {
-      gui::text("There is nobody to send to. Join a channel with another user first.");
+      gui::text(fan::tr("There is nobody to send to. Join a channel with another user first."));
     }
     else {
-      gui::text("Send to:");
+      gui::text(fan::tr("Send to:"));
       for (const auto& peer : peers) {
         gui::push_id((int)peer.session_id.i);
         if (gui::button(peer.username)) {
@@ -133,7 +133,7 @@
       }
     }
     gui::spacing();
-    if (popup_shown && gui::button("Cancel")) {
+    if (popup_shown && gui::button(fan::tr("Cancel"))) {
       dropped_files.clear();
       gui::close_current_popup();
       popup_shown = false;
@@ -172,14 +172,14 @@
     }
     if (offer && !popup_shown) {
       gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
-      gui::open_popup("Incoming file");
+      gui::open_popup(fan::tr("Incoming file###incoming_file"));
       notify_sounds.request(notify_sounds_t::notification);
       popup_shown = true;
     }
     if (!popup_shown) {
       return;
     }
-    if (!gui::begin_popup_modal("Incoming file")) {
+    if (!gui::begin_popup_modal(fan::tr("Incoming file###incoming_file"))) {
       popup_shown = false;
       return;
     }
@@ -189,18 +189,18 @@
     }
     else {
       popup_size = gui::get_window_size();
-      gui::text(file_peer_name(offer->peer) + " wants to send you a file");
+      gui::text(fan::trf("{} wants to send you a file", file_peer_name(offer->peer)));
       gui::spacing();
       gui::text(offer->name);
       gui::text(ecps_backend_t::file_format_bytes(offer->size));
       gui::spacing();
-      gui::text_wrapped_disabled("End-to-end encrypted. It is saved to the ecps_downloads folder.");
+      gui::text_wrapped_disabled(fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."));
       gui::spacing();
-      if (gui::button("Accept")) {
+      if (gui::button(fan::tr("Accept"))) {
         queue_file_action(offer->id, offer->peer, false, 0);
       }
       gui::same_line();
-      if (gui::button("Decline")) {
+      if (gui::button(fan::tr("Decline"))) {
         queue_file_action(offer->id, offer->peer, false, 1);
       }
     }
@@ -212,18 +212,18 @@
     auto views = ecps_backend.file_transfer_views();
 
     gui::spacing();
-    gui::text_wrapped_disabled("Use 'Send file' next to a user in the Users tab.");
+    gui::text_wrapped_disabled(fan::tr("Use 'Send file' next to a user in the Users tab."));
     gui::spacing();
 
     if (gui::begin_child("##file_transfers", fan::vec2(0, -80), true)) {
       if (views.empty()) {
-        gui::text("No file transfers yet.");
+        gui::text(fan::tr("No file transfers yet."));
       }
       for (size_t i = views.size(); i-- > 0;) {
         const auto& v = views[i];
         gui::push_id((int)i);
 
-        gui::text(std::string(v.outgoing ? "Sending to " : "Receiving from ") + file_peer_name(v.peer));
+        gui::text(v.outgoing ? fan::trf("Sending to {}", file_peer_name(v.peer)) : fan::trf("Receiving from {}", file_peer_name(v.peer)));
         gui::text(v.name + "  (" + ecps_backend_t::file_format_bytes(v.size) + ")");
         if (v.state == state_e::transferring) {
           gui::text(file_progress_text(v));
@@ -232,23 +232,23 @@
           gui::text(v.status);
         }
         if (v.state == state_e::done && !v.outgoing) {
-          gui::text_wrapped_disabled("Saved to " + v.path);
+          gui::text_wrapped_disabled(fan::trf("Saved to {}", v.path));
         }
         if (!v.verification.empty()) {
-          gui::text("Verification code: " + v.verification);
+          gui::text(fan::trf("Verification code: {}", v.verification));
         }
 
         if (!v.outgoing && v.state == state_e::offered) {
-          if (gui::button("Accept")) {
+          if (gui::button(fan::tr("Accept"))) {
             queue_file_action(v.id, v.peer, false, 0);
           }
           gui::same_line();
-          if (gui::button("Decline")) {
+          if (gui::button(fan::tr("Decline"))) {
             queue_file_action(v.id, v.peer, false, 1);
           }
         }
         else if (!ecps_backend_t::file_state_finished(v.state)) {
-          if (gui::button("Cancel")) {
+          if (gui::button(fan::tr("Cancel"))) {
             queue_file_action(v.id, v.peer, v.outgoing, 2);
           }
         }
@@ -258,9 +258,9 @@
     }
     gui::end_child();
 
-    if (gui::button("Clear finished")) {
+    if (gui::button(fan::tr("Clear finished"))) {
       ecps_backend.clear_finished_file_transfers();
     }
-    gui::text_wrapped_disabled("If the verification code is the same for both of you, nobody in between,");
-    gui::text_wrapped_disabled("the server included, could have read or changed the file.");
+    gui::text_wrapped_disabled(fan::tr("If the verification code is the same for both of you, nobody in between, "
+      "the server included, could have read or changed the file."));
   }

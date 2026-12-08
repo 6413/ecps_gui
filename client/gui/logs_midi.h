@@ -33,21 +33,21 @@
   void render_logs_tab() {
     gui::spacing();
     bool allow = remote_logs.allow.load();
-    if (gui::checkbox("Let others in this channel read my logs", &allow)) {
+    if (gui::checkbox(fan::tr("Let others in this channel read my logs"), &allow)) {
       remote_logs.allow = allow;
       save_server_logs(allow);
     }
-    gui::text_wrapped_disabled("They see everything this program prints. It passes through the server.");
+    gui::text_wrapped_disabled(fan::tr("They see everything this program prints. It passes through the server."));
     gui::separator();
 
-    gui::text("This computer");
+    gui::text(fan::tr("This computer"));
     gui::same_line();
     if (remote_logs.local.load()) {
-      if (gui::button("Stop##local_logs")) {
+      if (gui::button(fan::tr("Stop##local_logs"))) {
         remote_logs.stop_local();
       }
     }
-    else if (gui::button("Read logs##local_logs")) {
+    else if (gui::button(fan::tr("Read logs##local_logs"))) {
       remote_logs.start_local([this](const std::function<fan::event::task_t()>& task) { backend_queue(task); });
     }
 
@@ -63,30 +63,30 @@
         bool is_watched = remote_logs.watching.load() &&
           remote_logs.watch_peer.i == session.session_id.i && remote_logs.watch_channel.i == selected_channel_id.i;
         gui::push_id((int)session.session_id.i);
-        gui::text(session.username + (session.is_host ? " (Host)" : "") + "  ID: " + std::to_string(session.session_id.i));
+        gui::text(session.username + (session.is_host ? fan::tr(" (Host)") : "") + fan::trf("  ID: {}", session.session_id.i));
         gui::same_line();
         auto queue = [this](const std::function<fan::event::task_t()>& task) { backend_queue(task); };
         if (is_watched) {
-          if (gui::button("Stop")) {
+          if (gui::button(fan::tr("Stop"))) {
             remote_logs.stop_watch(queue);
           }
         }
-        else if (gui::button("Read logs")) {
+        else if (gui::button(fan::tr("Read logs"))) {
           remote_logs.start_watch(queue, selected_channel_id, session.session_id);
         }
         gui::pop_id();
       }
     }
     if (!any_peer) {
-      gui::text_wrapped_disabled("Nobody else in this channel");
+      gui::text_wrapped_disabled(fan::tr("Nobody else in this channel"));
     }
 
     const char* status = "";
     switch (remote_logs.state.load()) {
-      case remote_logs_t::state_e::asking: status = "Asking for access..."; break;
-      case remote_logs_t::state_e::live: status = "Live"; break;
-      case remote_logs_t::state_e::denied: status = "Denied: that user has not allowed log sharing"; break;
-      case remote_logs_t::state_e::stopped: status = "Stopped by the other side"; break;
+      case remote_logs_t::state_e::asking: status = fan::tr("Asking for access..."); break;
+      case remote_logs_t::state_e::live: status = fan::tr("Live"); break;
+      case remote_logs_t::state_e::denied: status = fan::tr("Denied: that user has not allowed log sharing"); break;
+      case remote_logs_t::state_e::stopped: status = fan::tr("Stopped by the other side"); break;
       default: break;
     }
     if (*status) {
@@ -94,19 +94,19 @@
     }
 
     gui::separator();
-    gui::checkbox("stdout", &logs_show_out);
+    gui::checkbox(fan::tr("stdout"), &logs_show_out);
     gui::same_line();
-    gui::checkbox("stderr", &logs_show_err);
+    gui::checkbox(fan::tr("stderr"), &logs_show_err);
     gui::same_line();
-    gui::checkbox("Follow", &logs_follow);
-    if (gui::button("Copy all")) {
+    gui::checkbox(fan::tr("Follow"), &logs_follow);
+    if (gui::button(fan::tr("Copy all"))) {
       engine.window.set_clipboard(remote_logs.all_text(logs_show_out, logs_show_err));
     }
     gui::same_line();
-    if (gui::button("Clear")) {
+    if (gui::button(fan::tr("Clear"))) {
       remote_logs.clear_lines();
     }
-    gui::text_wrapped_disabled("Click a line to copy it");
+    gui::text_wrapped_disabled(fan::tr("Click a line to copy it"));
 
     // the whole history stays in memory, only the rows on screen are drawn. It takes the rest of the panel, but at
     // least about 16 lines: in a small panel it was two lines high, the panel scrolls down to it instead
@@ -176,56 +176,56 @@
       midi_io.request_scan();
     }
 
-    gui::simple_section("This computer");
+    gui::simple_section(fan::tr("This computer"));
     auto devices = midi_io.devices();
     if (!midi_io.has_scanned()) {
-      gui::text_wrapped_disabled("Looking for MIDI keyboards...");
+      gui::text_wrapped_disabled(fan::tr("Looking for MIDI keyboards..."));
     }
     else if (devices.empty()) {
-      gui::text_wrapped_disabled("No MIDI keyboard found on this computer");
+      gui::text_wrapped_disabled(fan::tr("No MIDI keyboard found on this computer"));
     }
     for (const auto& name : devices) {
       gui::text_wrapped(name);
     }
     if (midi_to_host.load() || midi_to_viewers.load()) {
-      gui::text_wrapped_disabled(midi_io.is_open() ? "Keyboard connected" : midi_io.is_busy() ? "Connecting to the keyboard..." : "Keyboard not connected");
+      gui::text_wrapped_disabled(midi_io.is_open() ? fan::tr("Keyboard connected") : midi_io.is_busy() ? fan::tr("Connecting to the keyboard...") : fan::tr("Keyboard not connected"));
     }
     else {
-      gui::text_wrapped_disabled("The keyboard is opened when you send");
+      gui::text_wrapped_disabled(fan::tr("The keyboard is opened when you send"));
     }
 
-    gui::simple_section("Hear MIDI on this computer");
-    gui::checkbox("Play MIDI from the host", &play_host_midi);
-    if (gui::checkbox("Let viewers play MIDI here", &allow_midi)) {
+    gui::simple_section(fan::tr("Hear MIDI on this computer"));
+    gui::checkbox(fan::tr("Play MIDI from the host"), &play_host_midi);
+    if (gui::checkbox(fan::tr("Let viewers play MIDI here"), &allow_midi)) {
       sent_channel_flags.clear();
     }
-    gui::text_wrapped_disabled("Other users' keyboards play through this computer's speakers. No stream needed.");
-    if (gui::slider("Volume", &midi_volume, 0.f, 2.f, gui::slider_flags_always_clamp)) {
+    gui::text_wrapped_disabled(fan::tr("Other users' keyboards play through this computer's speakers. No stream needed."));
+    if (gui::slider(fan::tr("Volume"), &midi_volume, 0.f, 2.f, gui::slider_flags_always_clamp)) {
       midi_host.player.set_volume(midi_volume);
     }
 
-    gui::simple_section("Send my keyboard");
-    gui::checkbox("To the host", &send_midi);
+    gui::simple_section(fan::tr("Send my keyboard"));
+    gui::checkbox(fan::tr("To the host"), &send_midi);
     if (send_midi) {
       if (!is_in_other_channel()) {
-        gui::text_wrapped_disabled("Join another user's channel first");
+        gui::text_wrapped_disabled(fan::tr("Join another user's channel first"));
       }
       else if (!can_midi_host()) {
-        gui::text_wrapped_disabled("Waiting for the host to tick \"Let viewers play MIDI here\"");
+        gui::text_wrapped_disabled(fan::tr("Waiting for the host to tick \"Let viewers play MIDI here\""));
       }
       else {
-        gui::text_wrapped_disabled("Sending to the host");
+        gui::text_wrapped_disabled(fan::tr("Sending to the host"));
       }
     }
-    gui::checkbox("To everyone in my channel", &send_midi_viewers);
+    gui::checkbox(fan::tr("To everyone in my channel"), &send_midi_viewers);
     if (send_midi_viewers) {
       gui::text_wrapped_disabled(ecps_backend.is_hosting_any_channel()
-        ? "Sending to the viewers in your channel"
-        : "You don't have a channel of your own yet");
+        ? fan::tr("Sending to the viewers in your channel")
+        : fan::tr("You don't have a channel of your own yet"));
     }
 
-    gui::simple_section("Piano");
-    gui::checkbox("Show piano", &show_midi_piano);
+    gui::simple_section(fan::tr("Piano"));
+    gui::checkbox(fan::tr("Show piano"), &show_midi_piano);
     if (show_midi_piano) {
       render_midi_piano();
     }

@@ -15,9 +15,9 @@
   void render_capture_source() {
     bool sharing = ecps_backend.is_streaming_to_any_channel();
     bool chosen = capture_armed.load() || sharing;
-    gui::settings_row("Source", [&] {
+    gui::settings_row(fan::tr("Source"), [&] {
       f32_t release_width = chosen && !sharing ? gui::get_frame_height() + gui::get_style().ItemSpacing.x : 0.f;
-      if (gui::button(std::string(chosen ? "Change..." : "Choose...") + "##capture_source",
+      if (gui::button(std::string(chosen ? fan::tr("Change...") : fan::tr("Choose...")) + "##capture_source",
         fan::vec2(gui::get_content_region_avail().x - release_width, 0.f))) {
         if (chosen) {
           capture_reselect = true;
@@ -25,27 +25,27 @@
         capture_armed = true;
       }
       if (gui::is_item_hovered()) {
-        gui::set_tooltip("Choose a screen or window");
+        gui::set_tooltip(fan::tr("Choose a screen or window"));
       }
       if (chosen && !sharing) {
         gui::same_line();
-        if (icon_button("##release_capture", icon_e::stop, "Stop capturing", 0.f, icon_style_e::danger)) {
+        if (icon_button("##release_capture", icon_e::stop, fan::tr("Stop capturing"), 0.f, icon_style_e::danger)) {
           capture_armed = false;
           capture_reselect = true;
         }
       }
     });
-    if (gui::settings_switch("Preview", &preview_own_share, "See what you share")) {
+    if (gui::settings_switch(fan::tr("Preview"), &preview_own_share, fan::tr("See what you share"))) {
       save_ui_config();
     }
     capture_preview_wanted = preview_own_share;
     if (preview_own_share) {
       render_preview_fps();
       if (!chosen) {
-        gui::text_wrapped_disabled("Choose a screen or window to see it here.");
+        gui::text_wrapped_disabled(fan::tr("Choose a screen or window to see it here."));
       }
       else if (!draw_captured_preview()) {
-        gui::text_wrapped_disabled("Waiting for the first picture...");
+        gui::text_wrapped_disabled(fan::tr("Waiting for the first picture..."));
       }
     }
   }
