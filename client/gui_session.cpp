@@ -407,6 +407,19 @@ void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
     write_to_config("auto_join", host_name);
   }
 
+bool render_thread_t::ecps_gui_t::own_channel_waits() const {
+    // our own channel opened by itself does not take the view from the channel we are in or are going back to
+    if (!resume_select.empty() || !resume_join.empty()) {
+      return true;
+    }
+    for (const auto& channel : ecps_backend.channel_info) {
+      if (!ecps_backend.is_hosting_channel(channel.channel_id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
 void render_thread_t::ecps_gui_t::remember_last_channel(const std::string& name) {
     last_channel = name;
     write_to_config("last_channel", name);
@@ -524,7 +537,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
             }
             (void)co_await ecps_expected(ecps_backend.request_channel_list());
             (void)co_await ecps_expected(ecps_backend.request_channel_session_list(id));
-            selected_channel_id = id;
+            if (!own_channel_waits()) {
+              selected_channel_id = id;
+            }
           });
         }
         else {
@@ -539,7 +554,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
             }
             (void)co_await ecps_expected(ecps_backend.request_channel_list());
             (void)co_await ecps_expected(ecps_backend.request_channel_session_list(*created));
-            selected_channel_id = *created;
+            if (!own_channel_waits()) {
+              selected_channel_id = *created;
+            }
           });
         }
       }

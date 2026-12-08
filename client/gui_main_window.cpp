@@ -338,7 +338,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         return;
       }
       // a channel joined since the last frame (here, by itself or from elsewhere): its view
-      if (ecps_backend.channel_info.size() > joined_seen) {
+      // Our own channel opened by itself while we are in another one: that one keeps the view
+      if (ecps_backend.channel_info.size() > joined_seen &&
+        !(ecps_backend.is_hosting_channel(ecps_backend.channel_info.back().channel_id) && gui_ptr->own_channel_waits())) {
         gui_ptr->selected_channel_id = ecps_backend.channel_info.back().channel_id;
         channels_browsing = false;
       }

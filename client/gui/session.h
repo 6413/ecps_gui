@@ -136,6 +136,7 @@
   std::string last_channel;
   bool last_channel_queued = false;
   void remember_last_channel(const std::string& name);
+  bool own_channel_waits() const;
   // our own channel opened by itself on connecting: joined back when the server still has it, made again when not
   bool auto_host = false;
   std::chrono::steady_clock::time_point auto_host_next_try;
