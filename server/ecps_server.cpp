@@ -13,6 +13,10 @@
 #include <vector>
 #include <map>
 #include <unordered_set>
+#if !defined(_WIN32)
+  #include <sys/stat.h>
+  #include <unistd.h>
+#endif
 #include <filesystem> // web_gateway.h: before the imports, a later include clashes with them
 
 // WITCH EV (the TCP/UDP loop) on libuv everywhere, which fan.event uses anyway: no libev needed on Linux
@@ -763,7 +767,19 @@ int main(int argc, char** argv) {
   IO_fd_t fd_stdin;
   IO_fd_set(&fd_stdin, FD_IN);
   EV_event_init_fd(&evio_stdin, &fd_stdin, evio_stdin_cb, EV_READ);
-  EV_event_start(&g_pile->listener, &evio_stdin);
+  /* commands come from a terminal or a pipe. Under systemd stdin is /dev/null, which libuv (WITCH EV) can't poll:
+     watching it aborted the server at start */
+  bool stdin_pollable = true;
+#if !defined(_WIN32)
+  {
+    struct stat stdin_stat;
+    stdin_pollable = isatty(0) || (fstat(0, &stdin_stat) == 0 &&
+      (S_ISFIFO(stdin_stat.st_mode) || S_ISSOCK(stdin_stat.st_mode)));
+  }
+#endif
+  if (stdin_pollable) {
+    EV_event_start(&g_pile->listener, &evio_stdin);
+  }
 
   if (NET_socket2(NET_AF_INET, NET_SOCK_DGRAM | NET_SOCK_NONBLOCK, NET_IPPROTO_UDP, &g_pile->udp) < 0) {
     WriteInformation("failed to create udp socket %lx\r\n", g_pile->udp);
