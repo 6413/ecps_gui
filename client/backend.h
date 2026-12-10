@@ -353,6 +353,8 @@ inline struct ecps_backend_t {
     channel_sessions.clear();
     channel_list_received = false;
     session_id = {};
+    // the new server says again whether it is a newer one; until then the saved name is not asked for
+    server_new = false;
     profile_reset();
     {
       // the new connection has to ask for the drawings again
@@ -1839,7 +1841,9 @@ inline struct ecps_backend_t {
             }
           }
         }
-        if (own_profile_set && !own_profile_sent) {
+        // only once this server answered the hello: right after switching servers this runs before the new login,
+        // and a picture sent then is dropped by the server while it counts as sent
+        if (profile_server && own_profile_set && !own_profile_sent) {
           own_profile_sent = true;
           upload = true;
           bio = own_bio;

@@ -549,6 +549,17 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 if (it != ecps_backend.channel_sessions.end()) {
                   auto sharing_now = ecps_backend.streamers_of(gui_ptr->selected_channel_id);
                   auto in_voice = ecps_backend.voice_members_of(gui_ptr->selected_channel_id);
+                  // the room the widest buttons of any row take: the live and voice columns end there on every row,
+                  // also on rows without buttons (your own), so they line up
+                  f32_t list_button_size = gui::get_frame_height() * 0.8f;
+                  f32_t list_buttons_width = 0.f;
+                  for (const auto& s : it->second) {
+                    if (!already_in_selected || s.session_id.i == ecps_backend.session_id.i) {
+                      continue;
+                    }
+                    bool s_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)s.session_id.i) != sharing_now.end();
+                    list_buttons_width = std::max(list_buttons_width, list_button_size + 12.f + (s_sharing ? list_button_size + 4.f : 0.f));
+                  }
                   for (const auto& session : it->second) {
                     bool is_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)session.session_id.i) != sharing_now.end();
                     bool is_me = session.session_id.i == ecps_backend.session_id.i;
@@ -620,7 +631,17 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     f32_t column_gap = 6.f;
                     f32_t voice_width = std::max({ gui::badge_width(fan::tr("voice")), gui::badge_width(fan::tr("mic off")), gui::badge_width(fan::tr("muted")) });
                     f32_t live_width = gui::badge_width(fan::tr("live"));
-                    f32_t voice_x = row_at.x + std::max(hit_width, 0.f) - 8.f - (in_voice.empty() ? 0.f : voice_width);
+                    f32_t columns_end = row_at.x + std::max(row_width - list_buttons_width, 0.f) - 8.f;
+                    // a narrow list keeps room for the name: the columns turn into a small dot and a small meter
+                    // without words, and their tooltips say what they are
+                    f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
+                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap);
+                    bool compact = columns_end - text_columns - (row_at.x + name_x) < gui::get_font_size() * 7.f;
+                    if (compact) {
+                      live_width = gui::get_font_size() + 2.f; // as wide as tall: a dot
+                      voice_width = gui::get_font_size() * 1.6f;
+                    }
+                    f32_t voice_x = columns_end - (in_voice.empty() ? 0.f : voice_width);
                     f32_t live_x = voice_x - (sharing_now.empty() ? 0.f : live_width + (in_voice.empty() ? 0.f : column_gap));
                     // the name, you and host stop before the columns
                     gui::push_clip_rect(row_at, fan::vec2(std::max(live_x - column_gap, row_at.x), row_at.y + row_height), true);
@@ -637,7 +658,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     gui::pop_clip_rect();
                     if (is_sharing) {
                       gui::set_cursor_screen_pos(fan::vec2(live_x, text_y));
-                      gui::badge(fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);
+                      gui::badge(compact ? "" : fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);
+                      if (compact && gui::is_item_hovered()) {
+                        gui::set_tooltip(fan::tr("live"));
+                      }
                     }
                     if (std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
                       std::uint32_t speaker = (std::uint32_t)session.session_id.i;
@@ -655,10 +679,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       bool all_muted = !is_me && voice_chat.deafened.load();
                       bool badge_muted = self_muted || locally_muted || all_muted;
                       if (badge_muted) {
-                        gui::badge(all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off"), 0x600a0affu, 0xff8080ffu, voice_width);
+                        gui::badge(compact ? "" : (all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off")), 0x600a0affu, 0xff8080ffu, voice_width);
                       }
                       else {
-                        gui::level_badge(fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
+                        gui::level_badge(compact ? "" : fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
                       }
                       if (gui::is_item_hovered()) {
                         gui::set_mouse_cursor(gui::mouse_cursor_hand);
