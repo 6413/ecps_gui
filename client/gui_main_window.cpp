@@ -568,7 +568,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
                       gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::widget_palette.surface, 6.f);
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
-                        gui::set_tooltip(is_me ? fan::tr("Click for your profile") : fan::tr("Click for their profile, right-click for volume, mute, watch and send a file"));
+                        gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click for their profile, right-click for volume, mute, watch and send a file"))
+                          + "\n#" + std::to_string(session.session_id.i));
                         if (fan::window::is_mouse_clicked(0)) {
                           gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username, is_me);
                         }
@@ -613,19 +614,30 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       }
                       name_x += avatar_size + 6.f;
                     }
-                    gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, (row_height - gui::get_font_size()) * 0.5f));
+                    // live and voice sit in columns at the right, voice last, each as wide as its widest text, so
+                    // they line up on every row. A column is there only when someone in the list needs it
+                    f32_t text_y = row_at.y + (row_height - gui::get_font_size()) * 0.5f;
+                    f32_t column_gap = 6.f;
+                    f32_t voice_width = std::max({ gui::badge_width(fan::tr("voice")), gui::badge_width(fan::tr("mic off")), gui::badge_width(fan::tr("muted")) });
+                    f32_t live_width = gui::badge_width(fan::tr("live"));
+                    f32_t voice_x = row_at.x + std::max(hit_width, 0.f) - 8.f - (in_voice.empty() ? 0.f : voice_width);
+                    f32_t live_x = voice_x - (sharing_now.empty() ? 0.f : live_width + (in_voice.empty() ? 0.f : column_gap));
+                    // the name, you and host stop before the columns
+                    gui::push_clip_rect(row_at, fan::vec2(std::max(live_x - column_gap, row_at.x), row_at.y + row_height), true);
+                    gui::set_cursor_screen_pos(fan::vec2(row_at.x + name_x, text_y));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
                     if (is_me) {
                       gui::same_line(0, 6.f);
                       gui::text(fan::color(0.4f, 0.4f, 0.45f, 1.f), fan::tr("(you)"));
                     }
                     if (session.is_host) {
-                      gui::same_line(0, 10.f);
+                      gui::same_line(0, 8.f);
                       gui::badge(fan::tr("host"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
                     }
+                    gui::pop_clip_rect();
                     if (is_sharing) {
-                      gui::same_line(0, 8.f);
-                      gui::badge(fan::tr("live"), 0x600a0affu, 0xff6a6affu);
+                      gui::set_cursor_screen_pos(fan::vec2(live_x, text_y));
+                      gui::badge(fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);
                     }
                     if (std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
                       std::uint32_t speaker = (std::uint32_t)session.session_id.i;
@@ -634,7 +646,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t& shown = gui_ptr->voice_meter_levels[speaker];
                       f32_t dt = std::min(gui::get_io().DeltaTime, 0.1f);
                       shown = target > shown ? shown + (target - shown) * std::min(dt * 30.f, 1.f) : std::max(target, shown - dt * 2.5f);
-                      gui::same_line(0, 8.f);
+                      gui::set_cursor_screen_pos(fan::vec2(voice_x, text_y));
                       // a click mutes: yourself for the others, someone else just for you
                       // "mic off": they muted their own microphone, the server says so. "muted": you muted them
                       bool self_muted = is_me ? voice_chat.muted.load() : ecps_backend.voice_muted_by_self(gui_ptr->selected_channel_id, speaker);
@@ -643,10 +655,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       bool all_muted = !is_me && voice_chat.deafened.load();
                       bool badge_muted = self_muted || locally_muted || all_muted;
                       if (badge_muted) {
-                        gui::badge(all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off"), 0x600a0affu, 0xff8080ffu);
+                        gui::badge(all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off"), 0x600a0affu, 0xff8080ffu, voice_width);
                       }
                       else {
-                        gui::level_badge(fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u);
+                        gui::level_badge(fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
                       }
                       if (gui::is_item_hovered()) {
                         gui::set_mouse_cursor(gui::mouse_cursor_hand);
@@ -669,8 +681,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         }
                       }
                     }
-                    gui::same_line(0, 10.f);
-                    gui::text(fan::color(0.3f, 0.3f, 0.34f, 1.f), "#" + std::to_string(session.session_id.i));
                     gui::pop_clip_rect();
 
                     if (has_buttons) {
