@@ -560,6 +560,18 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     bool s_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)s.session_id.i) != sharing_now.end();
                     list_buttons_width = std::max(list_buttons_width, list_button_size + 12.f + (s_sharing ? list_button_size + 4.f : 0.f));
                   }
+                  // the widest name with its (you) and host: the columns lose their words only when that would not fit
+                  f32_t list_name_width = 0.f;
+                  for (const auto& s : it->second) {
+                    f32_t w = gui::calc_text_size(s.username).x;
+                    if (s.session_id.i == ecps_backend.session_id.i) {
+                      w += 6.f + gui::calc_text_size(fan::tr("(you)")).x;
+                    }
+                    if (s.is_host) {
+                      w += 8.f + gui::badge_width(fan::tr("host"));
+                    }
+                    list_name_width = std::max(list_name_width, w);
+                  }
                   for (const auto& session : it->second) {
                     bool is_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)session.session_id.i) != sharing_now.end();
                     bool is_me = session.session_id.i == ecps_backend.session_id.i;
@@ -636,7 +648,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     // without words, and their tooltips say what they are
                     f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
                       + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap);
-                    bool compact = columns_end - text_columns - (row_at.x + name_x) < gui::get_font_size() * 7.f;
+                    bool compact = columns_end - text_columns - (row_at.x + name_x) < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
                     if (compact) {
                       live_width = gui::get_font_size() + 2.f; // as wide as tall: a dot
                       voice_width = gui::get_font_size() * 1.6f;

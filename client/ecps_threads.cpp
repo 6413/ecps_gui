@@ -251,6 +251,29 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       // In front it follows the settings (Target Framerate, vsync). The window's draws keep the normal GPU priority,
       // only the capture's device is raised (wgc::raise_gpu_priority), so they never go ahead of a game's frames
       bool background = !render_thread_instance.engine.window.is_focused();
+    #if defined(__linux__)
+      // With vsync the driver waits for the compositor before each new frame, and a compositor sends nothing to a
+      // window it doesn't show (behind a game, on another workspace): the draw then waited until something rebuilt
+      // the swap chain (Alt+Enter), the other person's picture stood still. In the background the draws are paced
+      // below anyway, so vsync is off there and back to the setting in front
+      {
+        static bool vsync_dropped = false;
+        static bool vsync_setting = true;
+        if (background && !vsync_dropped) {
+          vsync_setting = render_thread_instance.engine.get_vsync();
+          if (vsync_setting) {
+            render_thread_instance.engine.set_vsync(false);
+          }
+          vsync_dropped = true;
+        }
+        else if (!background && vsync_dropped) {
+          if (vsync_setting) {
+            render_thread_instance.engine.set_vsync(true);
+          }
+          vsync_dropped = false;
+        }
+      }
+    #endif
       if (background) {
         // a video background plays at its own rate also behind other windows (not while minimized)
         f64_t least_fps = 20.0;
