@@ -6,6 +6,7 @@
 void audio_share_t::update(bool share, bool play, f32_t volume, const capture_options_t& options) {
     bool want_capture = share && ecps_backend.is_streaming_to_any_channel();
     bool source_changed = options.device_id != capture_options.device_id || options.exclude_discord != capture_options.exclude_discord ||
+      options.exclude_self != capture_options.exclude_self ||
       options.only_pid != capture_options.only_pid;
     if (capture.is_running() && (source_changed || discord_changed(options))) {
       capture.stop();
@@ -57,12 +58,8 @@ bool audio_share_t::discord_changed(const capture_options_t& options) {
 void audio_share_t::encode(const f32_t* pcm) {
     std::vector<std::uint8_t> packet(sizeof(header_t) + fan::audio::stream_max_packet);
     ((header_t*)packet.data())->Sequence = send_sequence++;
-    std::array<f32_t, fan::audio::stream_frame_size * fan::audio::stream_channels> leveled;
-    if (leveling.load(std::memory_order_relaxed)) {
-      std::copy(pcm, pcm + leveled.size(), leveled.begin());
-      send_leveler.apply(leveled.data(), fan::audio::stream_frame_size);
-      pcm = leveled.data();
-    }
+    // sent as recorded: the listener levels it (on_packet) if they want it. Leveled here too, a quiet passage was
+    // raised twice and its background noise with it, heard as hiss
     std::int32_t size = encoder.encode(pcm, packet.data() + sizeof(header_t), fan::audio::stream_max_packet);
     if (size <= 0) {
       return;

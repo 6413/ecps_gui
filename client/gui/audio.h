@@ -47,9 +47,15 @@
         exclude = false;
       }
     }
+    // While this program plays sound itself (the voice chat, a watched stream's sound), that is left out instead
+    // of Discord: one recording can leave out one program only. Recorded, the others heard their own voices back,
+    // and with two people sharing sound each one's playback went round between them as an echo and static
+    bool plays_sound = ecps_backend.voice_joined.load() || audio_share.play_enabled.load(std::memory_order_relaxed);
+    bool exclude_self = can_process && device_id.empty() && !only_pid && plays_sound;
     return {
       .device_id = device_id,
-      .exclude_discord = exclude,
+      .exclude_discord = exclude && !exclude_self,
+      .exclude_self = exclude_self,
       .only_pid = only_pid,
       .gain = settings.gain,
     };
