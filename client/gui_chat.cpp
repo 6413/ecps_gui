@@ -2296,7 +2296,15 @@ void render_thread_t::ecps_gui_t::render_chat_file_actions(const std::string& te
     if (!found) {
       return;
     }
-    if (found->state == state_e::transferring) {
+    if (found->state == state_e::offered) {
+      // never fetched by itself: only when asked for
+      if (gui::button(fan::tr("Download##chat_file_download") + id)) {
+        queue_file_action(found->id, found->peer, false, 0);
+      }
+      gui::same_line();
+      gui::text_disabled(ecps_backend_t::file_format_bytes(found->size));
+    }
+    else if (found->state == state_e::transferring) {
       gui::text_wrapped_disabled(fan::trf("Receiving  {}", file_progress_text(*found)));
     }
     else if (found->state == state_e::done) {

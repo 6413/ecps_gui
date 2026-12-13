@@ -160,6 +160,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Open link", "打开链接"},
   {"Open", "打开"},
   {"Show in folder", "在文件夹中显示"},
+  {"Download", "下载"},
   {"Receiving  {}", "正在接收  {}"},
   {"Receiving {}", "正在接收 {}"},
   {"Loading {}...", "正在加载 {}…"},

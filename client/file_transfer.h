@@ -68,7 +68,8 @@ static constexpr uint64_t file_chunk = Protocol::FileChunkSize;
 // making the server queue the whole file
 static constexpr uint64_t file_window = 64;
 static constexpr uint64_t file_ack_every = 16;
-static constexpr size_t file_max_pending_offers = 8;
+// chat files wait for their Download button, so a few can sit here a long time
+static constexpr size_t file_max_pending_offers = 32;
 // TCP file traffic would otherwise fill the uplink and the stream and voice packets queue behind it.
 // The limits are for all outgoing files together, not one file, and the sender reads 64 KB at a time
 static constexpr uint64_t file_rate_streaming = 512 * 1024;

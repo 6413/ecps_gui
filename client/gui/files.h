@@ -155,11 +155,11 @@
     auto views = ecps_backend.file_transfer_views();
     const ecps_backend_t::file_transfer_view_t* offer = nullptr;
     for (const auto& v : views) {
-      // a file sent into the chat: taken at once, no question. Pictures go to the cache and show in the chat
+      // a file sent into the chat asks nothing here: a picture is taken at once into the cache and shows in the
+      // chat, any other file waits for its Download button under the message (render_chat_file_actions)
       if (!v.outgoing && v.state == state_e::offered && chat_announced(v)) {
-        if (chat_accepted_pictures.insert(((std::uint64_t)v.peer.i << 32) | v.id).second) {
-          std::string folder = chat_takes_picture(v) ? chat_picture_folder() : std::string();
-          backend_queue([id = v.id, peer = v.peer, folder]() -> fan::event::task_t {
+        if (chat_takes_picture(v) && chat_accepted_pictures.insert(((std::uint64_t)v.peer.i << 32) | v.id).second) {
+          backend_queue([id = v.id, peer = v.peer, folder = chat_picture_folder()]() -> fan::event::task_t {
             return ecps_backend.accept_file(id, peer, folder);
           });
         }

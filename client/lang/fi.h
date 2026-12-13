@@ -160,6 +160,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Open link", "Avaa linkki"},
   {"Open", "Avaa"},
   {"Show in folder", "Näytä kansiossa"},
+  {"Download", "Lataa"},
   {"Receiving  {}", "Vastaanotetaan  {}"},
   {"Receiving {}", "Vastaanotetaan {}"},
   {"Loading {}...", "Ladataan {}..."},
