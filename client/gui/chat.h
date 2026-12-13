@@ -1078,15 +1078,17 @@
   bool lower_of(int panel) const {
     return side_of[panel] != 1 && side_lower[panel];
   }
-  // the panels shown on a side, -1 for full screen: there only Settings and Chat, the stream keeps the rest.
+  // the panels shown on a side, -1 for full screen's right, -2 for its left: there only Settings and Chat, the stream
+  // keeps the rest. What is docked on the left stays on the left, unless that side is tucked away.
   // group 0 the upper half of the side, 1 the lower one, -1 both
   std::vector<int> panels_on(int side, int group = -1) {
-    if (side >= 0 && side_hidden[side]) {
+    if ((side >= 0 && side_hidden[side]) || (side == -2 && side_hidden[2])) {
       return {};
     }
     std::vector<int> out;
     for (int panel = 0; panel < side_panel_count; ++panel) {
-      if (side_open[panel] && (side < 0 ? panel != side_channels : side_of[panel] == side &&
+      bool fullscreen_here = side == -2 ? side_of[panel] == 2 : side_of[panel] != 2 || side_hidden[2];
+      if (side_open[panel] && (side < 0 ? panel != side_channels && fullscreen_here : side_of[panel] == side &&
           (group < 0 || (int)lower_of(panel) == group))) {
         out.push_back(panel);
       }
@@ -1109,7 +1111,8 @@
   // open, and the tab shown where it is
   bool panel_shown(int panel) {
     return side_open[panel] && (side_shown(side_of[panel], (int)lower_of(panel)) == panel ||
-      (panel != side_channels && is_fullscreen_stream && !fullscreen_panel_hidden && side_shown(-1) == panel));
+      (panel != side_channels && is_fullscreen_stream && !fullscreen_panel_hidden && side_shown(-1) == panel) ||
+      (panel != side_channels && is_fullscreen_stream && side_shown(-2) == panel));
   }
   bool any_side_panel_open() const {
     return side_open[side_settings] || side_open[side_chat] || side_open[side_channels];

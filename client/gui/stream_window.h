@@ -12,6 +12,8 @@
   bool fullscreen_edge_was_active = false;
   bool fullscreen_grip_was_active = false;
   f32_t fullscreen_drag_width = 0.f;
+  bool fullscreen_left_was_active = false;
+  f32_t fullscreen_left_drag = 0.f;
   f32_t fullscreen_grip_alpha = 0.f;
 
   // the mini player's window has no title bar: dragged by the picture. A double click or the button goes back
@@ -164,6 +166,14 @@
     auto* viewport = gui::get_main_viewport();
     fan::vec2 window_pos = fan::vec2(viewport->WorkPos.x, viewport->WorkPos.y);
     fan::vec2 window_size = fan::vec2(viewport->WorkSize.x, viewport->WorkSize.y);
+    // what is docked on the left side shows on the left here too, the stream starts after it
+    f32_t left_width = 0.f;
+    if (!This->panels_on(-2).empty()) {
+      left_width = std::clamp(This->side_left_width, 250.f, std::max(250.f, window_size.x * 0.4f));
+      render_fullscreen_left_panel(window_pos, fan::vec2(left_width, window_size.y));
+      window_pos.x += left_width;
+      window_size.x -= left_width;
+    }
     gui::set_next_window_pos(window_pos);
     gui::set_next_window_size(window_size);
     gui::set_next_window_bg_alpha(1.0f);
@@ -190,7 +200,7 @@
       gui::set_viewport(engine.orthographic_render_view);
 
       fan::vec2 stream_area = window_content_size;
-      bool panel_open = This->stream_settings.show_in_stream_view;
+      bool panel_open = This->stream_settings.show_in_stream_view && !This->panels_on(-1).empty();
       bool panel_shown = panel_open && !fullscreen_panel_hidden;
       if (panel_shown) {
         stream_area.x -= This->stream_settings.settings_panel_width;
@@ -209,6 +219,27 @@
       This->draw_pen();
 
       gui::pop_style_var(5);
+
+      if (left_width > 0.f) {
+        // the right edge of the left panel can be dragged to make it wider or narrower
+        gui::set_cursor_pos(fan::vec2(0, 0));
+        gui::invisible_button("##fullscreen_left_edge", fan::vec2(6.f, window_content_size.y));
+        bool left_active = gui::is_item_active();
+        if (gui::is_item_hovered() || left_active) {
+          gui::set_mouse_cursor(gui::mouse_cursor_resize_ew);
+        }
+        if (left_active && !fullscreen_left_was_active) {
+          fullscreen_left_drag = left_width;
+        }
+        if (left_active) {
+          fullscreen_left_drag += gui::get_io().MouseDelta.x;
+          This->side_left_width = std::clamp(fullscreen_left_drag, 250.f, viewport->WorkSize.x * 0.4f);
+        }
+        else if (fullscreen_left_was_active) {
+          This->save_side_panel_layout();
+        }
+        fullscreen_left_was_active = left_active;
+      }
 
       if (panel_shown) {
         // the left edge of the panel can be dragged to make it wider or narrower, and to the screen's edge to hide it
@@ -326,6 +357,37 @@
     }
 
     gui::end();
+  }
+
+  // the panels docked on the left side, in their own window left of the stream
+  void render_fullscreen_left_panel(fan::vec2 pos, fan::vec2 size) {
+    gui::set_next_window_pos(pos);
+    gui::set_next_window_size(size);
+    gui::push_style_var(gui::style_var_window_padding, fan::vec2(0, 0));
+    gui::push_style_var(gui::style_var_window_border_size, 0.0f);
+    gui::push_style_var(gui::style_var_window_rounding, 0.0f);
+    if (gui::begin("##FullscreenLeftPanel", nullptr,
+      gui::window_flags_no_docking |
+      gui::window_flags_no_saved_settings |
+      gui::window_flags_no_move |
+      gui::window_flags_no_collapse |
+      gui::window_flags_no_resize |
+      gui::window_flags_no_title_bar |
+      gui::window_flags_no_scrollbar |
+      gui::window_flags_no_scroll_with_mouse)) {
+      // the top bar that comes down over the top: the panel moves under it so its tabs stay usable
+      f32_t under_bar = std::clamp(This->autohide_bar_bottom - pos.y, 0.f, size.y * 0.5f);
+      gui::set_cursor_pos(fan::vec2(0, under_bar));
+      gui::push_style_var(gui::style_var_window_padding, fan::vec2(10.f, 10.f));
+      gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 4.f));
+      gui::push_style_var(gui::style_var_frame_padding, fan::vec2(6.f, 4.f));
+      gui::begin_child("##fullscreen_left_panel", fan::vec2(size.x, size.y - under_bar), true);
+      This->render_side_panel_content(-2);
+      gui::end_child();
+      gui::pop_style_var(3);
+    }
+    gui::end();
+    gui::pop_style_var(3);
   }
 
   // the hidden panel's tab on the right edge: seen with the mouse near it, a click shows the panel, dragging it out
