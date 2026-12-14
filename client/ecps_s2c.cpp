@@ -491,6 +491,13 @@ ecps_backend_t::ecps_backend_t() {
     if (!backend.server_new.exchange(true) && !backend.desired_username.empty() && backend.desired_username != name) {
       co_await backend.send_set_username(backend.desired_username);
     }
+    // the saved name is taken: after a reconnect that is usually this client's old session, which the server lets
+    // go of a little later. Asked again every few seconds for about a minute
+    else if (msg->Result == (std::uint8_t)Protocol::SetUsername_Result_t::Taken && !backend.desired_username.empty() &&
+      backend.desired_username != name && backend.username_retries < 20) {
+      ++backend.username_retries;
+      backend.username_retry_at = fan::event::now() + 3'000'000'000ull;
+    }
   };
 
   s2c(Channel_ScreenShare_View_InformationToViewCursor) {

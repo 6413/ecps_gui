@@ -493,12 +493,15 @@ bool Username_Equal(const char* a, const char* b) {
 }
 
 /* names are compared without case, and the default names of other sessions count */
-bool Username_IsTaken(const char* Name, Protocol_SessionID_t Except) {
+bool Username_IsTaken(const char* Name, Protocol_SessionID_t Except, Protocol_SessionID_t* Holder = nullptr) {
   auto nr = g_pile->SessionList.GetNodeFirst();
   while (nr != g_pile->SessionList.dst) {
     auto n = g_pile->SessionList.GetNodeByReference(nr);
     Protocol_SessionID_t Other(nr);
     if (Other != Except && n->data.Username[0] && Username_Equal(n->data.Username, Name)) {
+      if (Holder) {
+        *Holder = Other;
+      }
       return true;
     }
     nr = n->NextNodeReference;

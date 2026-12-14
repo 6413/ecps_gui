@@ -577,6 +577,8 @@ inline struct ecps_backend_t {
     joins_on_the_way.clear();
     udp_crypto = {};
     server_new = false;
+    username_retry_at = 0;
+    username_retries = 0;
     voice_joined.store(false);
     connection_serial.fetch_add(1);
     last_voice_send_ns.store(0);
@@ -602,6 +604,12 @@ inline struct ecps_backend_t {
           continue;
         }
         task_keep_alive = send_keep_alive();
+        // the saved name was taken, most likely by this client's own session from before a reconnect that the
+        // server hasn't let go of yet: asked again until it is free
+        if (username_retry_at != 0 && fan::event::now() >= username_retry_at) {
+          username_retry_at = 0;
+          task_username_retry = send_set_username(desired_username);
+        }
         continue;
       }
       if (!co_await connect(ip, port)) {
@@ -700,6 +708,10 @@ inline struct ecps_backend_t {
 
   // the name this client wants (from the config) and what the server last answered
   std::string desired_username;
+  // when to ask for the saved name again after it came back taken (0 none), and how many times it was asked
+  std::uint64_t username_retry_at = 0;
+  int username_retries = 0;
+  fan::event::task_t task_username_retry;
   mutable std::mutex username_mutex;
   std::string my_username;
   std::string username_result_name;

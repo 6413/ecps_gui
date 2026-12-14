@@ -94,8 +94,27 @@ case Protocol_C2S_t::SetUsername:{
   else if(!Username_IsValid(Request->Name)){
     Result.Result = (uint8_t)Protocol::SetUsername_Result_t::Invalid;
   }
-  else if(Username_IsTaken(Request->Name, SessionID)){
-    Result.Result = (uint8_t)Protocol::SetUsername_Result_t::Taken;
+  else if(Protocol_SessionID_t Holder; Username_IsTaken(Request->Name, SessionID, &Holder)){
+    /* held by a session of the same install (same author key): its connection from before a reconnect, which this
+       side hasn't seen drop yet. The name moves to the new one, the old one gets its default name */
+    auto HolderSession = &g_pile->SessionList[Holder];
+    if(Session->HasAuthorKey && HolderSession->HasAuthorKey && HolderSession->AuthorHash == Session->AuthorHash &&
+      HolderSession->TCP.peer){
+      /* the new one takes the name first, so the old one can have the default name it gives up */
+      snprintf(Session->Username, sizeof(Session->Username), "%s", Request->Name);
+      Username_AssignDefault(Holder, HolderSession->TCP.peer->sdstaddr.ip);
+      auto hnr = HolderSession->ChannelList.GetNodeFirst();
+      while(hnr != HolderSession->ChannelList.dst){
+        auto hn = HolderSession->ChannelList.GetNodeByReference(hnr);
+        Channel_BroadcastSessionList(hn->data.ChannelID);
+        hnr = hn->NextNodeReference;
+      }
+      Result.Result = (uint8_t)Protocol::SetUsername_Result_t::Ok;
+      Changed = true;
+    }
+    else{
+      Result.Result = (uint8_t)Protocol::SetUsername_Result_t::Taken;
+    }
   }
   else{
     snprintf(Session->Username, sizeof(Session->Username), "%s", Request->Name);

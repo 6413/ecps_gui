@@ -39,7 +39,11 @@ void render_thread_t::ecps_gui_t::update_username() {
         username_error = fan::tr("Wait a second and try again");
       }
     }
-    else if (result == 1 && !ecps_backend.desired_username.empty()) {
+    else if (result == 0 && !name.empty() && name == ecps_backend.desired_username) {
+      // the saved name came free after it was asked again
+      username_notice.clear();
+    }
+    else if (result == 1 && !ecps_backend.desired_username.empty() && ecps_backend.username_retries <= 1) {
       username_notice = fan::trf("\"{}\" is taken here, you are {}", ecps_backend.desired_username, name);
       username_notice_until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     }
