@@ -550,10 +550,10 @@ struct updater_t {
   void tick_restart() {
 #if !defined(_WIN32)
     // Linux: a new window gets the focus (Wayland gives no way to refuse it, and some compositors can't minimize), so
-    // the restart waits while something else is in front, a game. Back in the window, the countdown starts over
-    if (state.load() == state_e::ready && window_focused && !window_focused()) {
-      std::lock_guard<std::mutex> lock(mutex);
-      restart_at = std::max(restart_at, std::chrono::steady_clock::now() + restart_delay);
+    // the restart waits while something else is in front, a game. The countdown keeps going meanwhile: run out, the
+    // restart comes as soon as the window is back in front, it doesn't start over
+    if (state.load() == state_e::ready && window_focused && !window_focused() &&
+      std::chrono::steady_clock::now() >= restart_at) {
       if (!told_waiting_focus) {
         told_waiting_focus = true;
         fan::print("update: ready, restarting once the window has the focus again (the new one would take it from what is in front)");
