@@ -3009,6 +3009,12 @@ bool render_thread_t::ecps_gui_t::render_avatar(const std::string& id, std::uint
     bool clicked = gui::invisible_button(id.c_str(), fan::vec2(size, size));
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
+    // our own saved picture, made the first time it is drawn anywhere: only the settings made it before, so after
+    // a restart the lists showed the letter until the Profile settings were opened
+    if (own && own_profile_preview.revision == 1) {
+      own_profile_preview.revision = 0;
+      profile_picture_load(own_profile_preview, own_profile_picture);
+    }
     auto* picture = own ? &own_profile_preview : profile_picture(profile_id);
     fan::vec2 end = at + fan::vec2(size, size);
     if (picture && picture->has) {
