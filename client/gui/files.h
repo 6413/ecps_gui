@@ -148,6 +148,8 @@
   }
 
   // a modal for the oldest file somebody wants to send us
+  // when each incoming offer was first seen (peer << 32 | id)
+  std::unordered_map<std::uint64_t, std::chrono::steady_clock::time_point> offer_first_seen;
   void render_file_offers() {
     using state_e = ecps_backend_t::file_transfer_t::state_e;
     static bool popup_shown = false;
@@ -166,6 +168,14 @@
         continue;
       }
       if (!v.outgoing && v.state == state_e::offered) {
+        // from someone in a channel we are in: its chat line can come in a moment after the offer, so it waits a
+        // few seconds for it before asking. Otherwise a picture sent into the chat asked to be received
+        std::uint64_t key = ((std::uint64_t)v.peer.i << 32) | v.id;
+        auto now = std::chrono::steady_clock::now();
+        auto seen = offer_first_seen.try_emplace(key, now).first->second;
+        if (ecps_backend.is_channel_joined(v.channel_id) && now - seen < std::chrono::seconds(4)) {
+          continue;
+        }
         offer = &v;
         break;
       }
