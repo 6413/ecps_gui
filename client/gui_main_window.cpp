@@ -260,6 +260,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::join_channel(ecps_backe
     leave_channel(other);
   }
   gui_ptr->backend_queue([channel_id]() -> fan::event::task_t {
+    // asked for here: a password it needs is asked for
+    ecps_backend.quiet_joins.erase((std::uint32_t)channel_id.i);
     if (auto joined = co_await ecps_expected(ecps_backend.channel_join(channel_id)); !joined) {
       fan::print("Failed to join channel: " + joined.error());
       co_return;

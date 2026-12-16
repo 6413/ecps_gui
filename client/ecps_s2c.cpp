@@ -193,12 +193,13 @@ ecps_backend_t::ecps_backend_t() {
           break;
         }
         backend.forget_channel(channel_id);
-        if (msg->Reason == Protocol::JoinChannel_Error_Reason_t::PasswordRequired ||
-          msg->Reason == Protocol::JoinChannel_Error_Reason_t::WrongPassword) {
-          bool wrong = msg->Reason == Protocol::JoinChannel_Error_Reason_t::WrongPassword;
-          if (wrong) {
-            backend.forget_password(name);
-          }
+        bool quiet = backend.quiet_joins.erase((std::uint32_t)channel_id.i) != 0;
+        bool wrong = msg->Reason == Protocol::JoinChannel_Error_Reason_t::WrongPassword;
+        if (wrong) {
+          // a joined-by-itself one isn't tried again with it either
+          backend.forget_password(name);
+        }
+        if (!quiet && (msg->Reason == Protocol::JoinChannel_Error_Reason_t::PasswordRequired || wrong)) {
           std::lock_guard<std::mutex> lock(backend.password_mutex);
           if (!backend.password_prompt.wanted || wrong) {
             backend.password_prompt = { true, wrong, channel_id, name };

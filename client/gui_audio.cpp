@@ -146,6 +146,37 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
       }
       save_server_voice(in_voice);
     }
+    if (!in_voice && !gui::settings_filtering()) {
+      // off, it is easy to miss that nobody hears you and you hear nobody: a red box with a warning sign, a click
+      // on it turns the voice chat on
+      std::string text = fan::tr("Voice chat is off: you don't hear the others and they don't hear you. Click to turn it on");
+      f32_t width = gui::get_content_region_avail().x;
+      f32_t sign = gui::get_font_size() * 1.6f;
+      f32_t pad = 10.f;
+      f32_t text_width = std::max(width - sign - pad * 3.f, 40.f);
+      fan::vec2 text_size = gui::calc_text_size(text.c_str(), nullptr, false, text_width);
+      f32_t height = std::max(text_size.y, sign) + pad * 2.f;
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      bool clicked = gui::invisible_button("##voice_off_warning", fan::vec2(width, height));
+      bool hovered = gui::is_item_hovered();
+      auto* list = gui::get_window_draw_list();
+      list->AddRectFilled(at, at + fan::vec2(width, height), hovered ? 0xc02828d8u : 0xa02020b8u, 6.f);
+      list->AddRect(at, at + fan::vec2(width, height), 0xff4040ffu, 6.f, 0, 2.f);
+      fan::vec2 c = at + fan::vec2(pad + sign * 0.5f, height * 0.5f);
+      list->AddTriangleFilled(c + fan::vec2(0, -sign * 0.5f), c + fan::vec2(sign * 0.55f, sign * 0.45f),
+        c + fan::vec2(-sign * 0.55f, sign * 0.45f), 0xff30c8ffu);
+      fan::vec2 mark = gui::calc_text_size("!");
+      list->AddText(c - fan::vec2(mark.x * 0.5f, mark.y * 0.5f - sign * 0.08f), 0xff000000u, "!");
+      list->AddText(nullptr, 0.f, at + fan::vec2(pad * 2.f + sign, (height - text_size.y) * 0.5f), 0xffffffffu,
+        text.c_str(), nullptr, text_width);
+      if (hovered) {
+        gui::set_mouse_cursor(gui::mouse_cursor_hand);
+      }
+      if (clicked) {
+        voice_chat.join(channel_id);
+        save_server_voice(true);
+      }
+    }
     if (in_voice) {
       // the microphone is muted by clicking your own voice badge in the list, or with its key
       bool deafened = voice_chat.deafened.load();

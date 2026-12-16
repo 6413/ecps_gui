@@ -193,6 +193,26 @@ void ScreenShare_SetVoiceState(Protocol_ChannelID_t ChannelID, Protocol_SessionI
   uint32_t Id = (uint32_t)SessionID.i;
   bool Joined = (Flags & 1) != 0;
   bool Muted = Joined && (Flags & 2) != 0;
+  /* the voice chat of one channel at a time: joining one leaves it in every other channel of the session */
+  if(Joined){
+    auto Session = &g_pile->SessionList[SessionID];
+    auto nr = Session->ChannelList.GetNodeFirst();
+    while(nr != Session->ChannelList.dst){
+      auto n = Session->ChannelList.GetNodeByReference(nr);
+      Protocol_ChannelID_t Other = n->data.ChannelID;
+      nr = n->NextNodeReference;
+      if(Other.i == ChannelID.i){
+        continue;
+      }
+      auto OtherData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[Other].Buffer;
+      if(std::erase(OtherData->VoiceMuted, Id) != 0){
+        ScreenShare_SendVoiceMuted(Other);
+      }
+      if(std::erase(OtherData->Voice, Id) != 0){
+        ScreenShare_SendVoiceMembers(Other);
+      }
+    }
+  }
   ScreenShare_SetVoice(ChannelID, SessionID, Joined);
   if((Flags & 4) != 0 && std::find(ChannelData->VoiceMutedAware.begin(), ChannelData->VoiceMutedAware.end(), Id) == ChannelData->VoiceMutedAware.end()){
     ChannelData->VoiceMutedAware.push_back(Id);

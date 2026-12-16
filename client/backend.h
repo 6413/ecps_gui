@@ -703,6 +703,8 @@ inline struct ecps_backend_t {
   // filled when the connection is lost, taken by the gui (resume_join) to join them again
   std::mutex rejoin_mutex;
   std::vector<std::string> rejoin_after_reconnect;
+  // channels joined by themselves (auto join, going back after a reconnect): a password error there asks nothing
+  std::unordered_set<std::uint32_t> quiet_joins;
   std::string reshare_after_reconnect;
   bool reshare_own = false;
 

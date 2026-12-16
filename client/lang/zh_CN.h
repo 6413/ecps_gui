@@ -22,6 +22,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Even out volume", "平衡音量"},
   {"Brings quiet game or video sound up to the level of voices, in what you hear and what you share", "把较轻的游戏或视频声音提升到与人声相当，对你听到的和你共享的声音都有效"},
   {"Voice chat", "语音聊天"},
+  {"Voice chat is off: you don't hear the others and they don't hear you. Click to turn it on", "语音聊天已关闭：你听不到别人，别人也听不到你。点击开启"},
   {"Talk in this channel; your mic starts muted", "在此频道中通话；加入时麦克风默认静音"},
   {"Mute others", "不听其他人"},
   {"Mute the voice chat. Key: {}", "关闭语音聊天的声音。快捷键：{}"},

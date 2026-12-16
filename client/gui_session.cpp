@@ -590,7 +590,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         return nullptr;
       }
       for (const auto& channel : ecps_backend.available_channels) {
-        if (channel.name == name && !own_channel(channel)) {
+        // a channel with a password is joined by itself only with a saved one: nobody asked to be asked for it
+        if (channel.name == name && !own_channel(channel) &&
+          (!channel.is_password_protected || !ecps_backend.saved_password(channel.channel_id).empty())) {
           return &channel;
         }
       }
@@ -611,6 +613,8 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     if (!busy && pick) {
       auto_join_tried[pick->name] = now;
       backend_queue([id = pick->channel_id]() -> fan::event::task_t {
+        // joined by itself: if the saved password no longer works, no password box comes up for it
+        ecps_backend.quiet_joins.insert((std::uint32_t)id.i);
         if (auto joined = co_await ecps_expected(ecps_backend.channel_join(id)); !joined) {
           co_return;
         }

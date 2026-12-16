@@ -22,6 +22,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Even out volume", "Tasaa äänenvoimakkuus"},
   {"Brings quiet game or video sound up to the level of voices, in what you hear and what you share", "Nostaa hiljaisen pelin tai videon äänen puheen tasolle, sekä siinä mitä kuulet että siinä mitä jaat"},
   {"Voice chat", "Äänichat"},
+  {"Voice chat is off: you don't hear the others and they don't hear you. Click to turn it on", "Äänichat on pois päältä: et kuule muita eivätkä he kuule sinua. Napsauta laittaaksesi sen päälle"},
   {"Talk in this channel; your mic starts muted", "Puhu tällä kanavalla; mikrofoni on aluksi mykistetty"},
   {"Mute others", "Mykistä muut"},
   {"Mute the voice chat. Key: {}", "Mykistä äänichat. Näppäin: {}"},
