@@ -288,6 +288,8 @@ void render_thread_t::ecps_gui_t::apply_theme() {
       accent_hover_u32 = theme_pack(shade(0.94f));
     }
     lantern_style = theme.style == 1;
+    // Lantern's sliders show their value beside the bar, not on it
+    gui::set_slider_value_beside(lantern_style);
     apply_backdrop_color();
     apply_global_colors();
   }
@@ -521,11 +523,20 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       if (clicked) {
         theme = presets[i].value;
         changed = true;
-        // the Lantern look comes with its misty backdrop, unless a picture of one's own is there
-        if (theme.style == 1 && (background_image.empty() || background_image.rfind("builtin:", 0) == 0)) {
-          background_image = "builtin:glass";
-          background_image_dim = 0.1f;
+        if (theme.style == 1) {
+          // the whole Lantern look in one click: its misty backdrop fully blurred (unless a picture of one's own is
+          // there) and its smaller text (Lantern's is about 16 px where ECPS' was about 19, measured in screenshots)
+          if (background_image.empty() || background_image.rfind("builtin:", 0) == 0) {
+            background_image = "builtin:glass";
+            background_image_dim = 0.1f;
+          }
+          background_blur = -1.f; // the theme's own: full
           refresh_background_image();
+          if (auto* settings = fan_settings_menu()) {
+            settings->config.interface_.font_scale = 0.85f;
+            gui::set_font_scale(0.85f);
+            settings->mark_dirty();
+          }
           save_theme();
         }
       }

@@ -22,9 +22,10 @@
 // "flick:" lines: what a viewer's picture and the buttons over it go through (keyframes asked and sent, the
 // watched sharer changing, frames held back or lost, the picture cleared or stalled, the toolbar shown and hidden),
 // to find why it flickers. Each line has the time in seconds; each call site says at most 2 lines every 5 seconds and how
-// many more it had. Off with -Decps_flicker_debug=0
+// many more it had. Off by default now that the flicker is found (it filled most of the log); on with
+// -Decps_flicker_debug=1 to look into it again
 #ifndef ecps_flicker_debug
-  #define ecps_flicker_debug 1
+  #define ecps_flicker_debug 0
 #endif
 #if ecps_flicker_debug
   #define ecps_flick(...) do { \

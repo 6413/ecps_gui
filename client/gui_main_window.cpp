@@ -586,9 +586,30 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     gui::push_id((int)session.session_id.i);
 
                     f32_t button_size = gui::get_frame_height() * 0.8f;
-                    f32_t row_height = button_size + 6.f;
+                    f32_t line_height = button_size + 6.f;
+                    f32_t row_height = line_height;
                     f32_t row_width = gui::get_content_region_avail().x;
                     fan::vec2 row_at = gui::get_cursor_screen_pos();
+                    // live and voice sit in columns at the right, voice last, each as wide as its widest text, so
+                    // they line up on every row. A column is there only when someone in the list needs it
+                    f32_t column_gap = 6.f;
+                    f32_t voice_width = std::max({ gui::badge_width(fan::tr("voice")), gui::badge_width(fan::tr("mic off")), gui::badge_width(fan::tr("muted")) });
+                    f32_t live_width = gui::badge_width(fan::tr("live"));
+                    f32_t midi_width = gui::get_font_size() * 1.6f;
+                    f32_t midi_gap = sharing_now.empty() && in_voice.empty() ? 0.f : column_gap;
+                    f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
+                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f);
+                    // the name's place: the dot for someone back, the picture (about as wide as the row is tall)
+                    f32_t name_start = 10.f + gui::get_font_size() * 0.5f + 6.f + line_height + 2.f;
+                    f32_t columns_room = std::max(row_width - list_buttons_width, 0.f) - 8.f - name_start;
+                    // a narrow list: the columns go on a line of their own under the name, with their words. Only
+                    // when even that line is too narrow they turn into a small dot and meter (tooltips say which)
+                    bool two_lines = text_columns > 0.f &&
+                      columns_room - text_columns < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
+                    bool compact = two_lines && columns_room + name_start - 10.f < text_columns;
+                    if (two_lines) {
+                      row_height += gui::get_font_size() + 6.f;
+                    }
                     // the voice mixer has one gain per speaker id, keep it in step with the name it is saved under
                     if (!is_me) {
                       voice_chat.set_user_volume((std::uint32_t)session.session_id.i, gui_ptr->user_volume(session.username));
@@ -623,7 +644,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       if (since < 30.0) {
                         f32_t alpha = since < 20.0 ? 1.f : (f32_t)(1.0 - (since - 20.0) / 10.0);
                         f32_t radius = gui::get_font_size() * 0.25f;
-                        fan::vec2 center = row_at + fan::vec2(10.f + radius, row_height * 0.5f);
+                        fan::vec2 center = row_at + fan::vec2(10.f + radius, line_height * 0.5f);
                         gui::get_window_draw_list()->AddCircleFilled(center, radius, ((std::uint32_t)(alpha * 255.f) << 24) | 0x00ffa050u, 16);
                         name_x += radius * 2.f + 6.f;
                         if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
@@ -636,7 +657,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     }
                     {
                       // their picture, clicked like the row
-                      f32_t avatar_size = row_height - 4.f;
+                      f32_t avatar_size = line_height - 4.f;
                       gui::set_cursor_screen_pos(row_at + fan::vec2(name_x, 2.f));
                       std::uint32_t profile_id = ecps_backend.profile_of_session((std::uint32_t)session.session_id.i);
                       if (gui_ptr->render_avatar("##user_avatar", profile_id, session.username, avatar_size, is_me)) {
@@ -644,20 +665,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       }
                       name_x += avatar_size + 6.f;
                     }
-                    // live and voice sit in columns at the right, voice last, each as wide as its widest text, so
-                    // they line up on every row. A column is there only when someone in the list needs it
-                    f32_t text_y = row_at.y + (row_height - gui::get_font_size()) * 0.5f;
-                    f32_t column_gap = 6.f;
-                    f32_t voice_width = std::max({ gui::badge_width(fan::tr("voice")), gui::badge_width(fan::tr("mic off")), gui::badge_width(fan::tr("muted")) });
-                    f32_t live_width = gui::badge_width(fan::tr("live"));
+                    // the name on the first line; the columns beside it, or on the second line
+                    f32_t text_y = row_at.y + (line_height - gui::get_font_size()) * 0.5f;
+                    f32_t columns_y = two_lines ? row_at.y + line_height : text_y;
                     f32_t columns_end = row_at.x + std::max(row_width - list_buttons_width, 0.f) - 8.f;
-                    // a narrow list keeps room for the name: the columns turn into a small dot and a small meter
-                    // without words, and their tooltips say what they are
-                    f32_t midi_width = gui::get_font_size() * 1.6f;
-                    f32_t midi_gap = sharing_now.empty() && in_voice.empty() ? 0.f : column_gap;
-                    f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
-                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f);
-                    bool compact = columns_end - text_columns - (row_at.x + name_x) < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
                     if (compact) {
                       live_width = gui::get_font_size() + 2.f; // as wide as tall: a dot
                       voice_width = gui::get_font_size() * 1.6f;
@@ -665,8 +676,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     f32_t voice_x = columns_end - (in_voice.empty() ? 0.f : voice_width);
                     f32_t live_x = voice_x - (sharing_now.empty() ? 0.f : live_width + (in_voice.empty() ? 0.f : column_gap));
                     f32_t midi_x = live_x - (any_midi ? midi_width + midi_gap : 0.f);
-                    // the name, you and host stop before the columns
-                    gui::push_clip_rect(row_at, fan::vec2(std::max(midi_x - column_gap, row_at.x), row_at.y + row_height), true);
+                    // the name, you and host stop before the columns (with the columns below, before the buttons)
+                    f32_t name_end = two_lines ? row_at.x + std::max(hit_width - 4.f, 0.f) : std::max(midi_x - column_gap, row_at.x);
+                    gui::push_clip_rect(row_at, fan::vec2(name_end, row_at.y + row_height), true);
                     gui::set_cursor_screen_pos(fan::vec2(row_at.x + name_x, text_y));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
                     if (is_me) {
@@ -683,7 +695,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t& shown = gui_ptr->midi_meter_levels[(std::uint32_t)session.session_id.i];
                       f32_t dt = std::min(gui::get_io().DeltaTime, 0.1f);
                       shown = midi_target > shown ? shown + (midi_target - shown) * std::min(dt * 30.f, 1.f) : std::max(midi_target, shown - dt * 2.5f);
-                      gui::set_cursor_screen_pos(fan::vec2(midi_x, text_y));
+                      gui::set_cursor_screen_pos(fan::vec2(midi_x, columns_y));
                       fan::vec2 box_at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
                       gui::level_badge("", shown, lantern_style ? 0xe0161616u : 0x40909090u, 0xa030c040u, 0, midi_width);
                       f32_t box_h = gui::get_font_size() + 2.f;
@@ -705,7 +717,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       }
                     }
                     if (is_sharing) {
-                      gui::set_cursor_screen_pos(fan::vec2(live_x, text_y));
+                      gui::set_cursor_screen_pos(fan::vec2(live_x, columns_y));
                       gui::badge(compact ? "" : fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);
                       if (compact && gui::is_item_hovered()) {
                         gui::set_tooltip(fan::tr("live"));
@@ -718,7 +730,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t& shown = gui_ptr->voice_meter_levels[speaker];
                       f32_t dt = std::min(gui::get_io().DeltaTime, 0.1f);
                       shown = target > shown ? shown + (target - shown) * std::min(dt * 30.f, 1.f) : std::max(target, shown - dt * 2.5f);
-                      gui::set_cursor_screen_pos(fan::vec2(voice_x, text_y));
+                      gui::set_cursor_screen_pos(fan::vec2(voice_x, columns_y));
                       // a click mutes: yourself for the others, someone else just for you
                       // "mic off": they muted their own microphone, the server says so. "muted": you muted them
                       bool self_muted = is_me ? voice_chat.muted.load() : ecps_backend.voice_muted_by_self(gui_ptr->selected_channel_id, speaker);

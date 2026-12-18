@@ -240,8 +240,9 @@
       // charcoal glass like the Lantern launcher: grey panels with thin light edges, a light grey pill for what is
       // chosen, blue switches, Segoe UI
       {"Lantern", [&] {
-        // a cool blue-grey backdrop, lighter than the panels, so they stand out as dark glass over it
-        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.1f, 0.22f, 0.62f, 0.45f);
+        // a cool blue-grey backdrop, lighter than the panels, so they stand out as dark glass over it. Panels mostly
+        // solid as Lantern's: the glass feel comes from the soft backdrop in the gaps around them
+        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.1f, 0.22f, 0.88f, 0.45f);
         t.style = 1;
         return t;
       }()},
