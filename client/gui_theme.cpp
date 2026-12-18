@@ -239,9 +239,8 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
       return; // not made yet: tried again on the next frame
     }
     applied = theme.style;
-    // Lantern's text is drawn per colour stripe like Windows' ClearType, the coloured letter edges (where the gpu
-    // can). How solid the letters are is the user's own setting (Text weight in the interface settings)
-    gui::set_font_subpixel(theme.style == 1);
+    // ClearType-style text and how solid the letters are: the user's own settings in fan's interface settings, the
+    // same in every theme
   #if defined(_WIN32)
     // the log font is Cascadia Mono, as Lantern's logs (measured against its screenshot); Windows 10 before 2022 has
     // none, Lucida Console then
