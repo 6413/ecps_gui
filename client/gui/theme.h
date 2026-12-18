@@ -155,6 +155,7 @@
       j["panel_opacity"] = value.panel_opacity;
       j["glow"] = value.glow;
       j["contrast"] = value.contrast;
+      j["style"] = value.style;
       return j;
     }
     static saved_theme_t from_json(const fan::json& j) {
@@ -172,6 +173,7 @@
       out.value.panel_opacity = std::clamp((f32_t)j.value("panel_opacity", 0.72), 0.3f, 1.f);
       out.value.glow = std::clamp((f32_t)j.value("glow", 1.0), 0.f, 1.5f);
       out.value.contrast = std::clamp((f32_t)j.value("contrast", 0.0), 0.f, 1.f);
+      out.value.style = std::clamp(j.value("style", 0), 0, 1);
       return out;
     }
   };
@@ -212,6 +214,13 @@
       {"Dark", make(lin(0.62f, 0.66f, 0.74f), 0.03f, 0.f, 1.f, 0.f)},
       // black, yellow and white: everything solid and outlined, for reading it easily
       {"High contrast", make(lin(1.f, 0.86f, 0.f), 0.02f, 0.f, 1.f, 0.f, 1.f)},
+      // charcoal glass like the Lantern launcher: grey panels with thin light edges, a light grey pill for what is
+      // chosen, blue switches, Segoe UI
+      {"Lantern", [&] {
+        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.06f, 0.f, 0.62f, 0.f);
+        t.style = 1;
+        return t;
+      }()},
     };
     return list;
   }
@@ -276,6 +285,12 @@
 
   // after the theme changed: what draws with fixed numbers has to be told
   void apply_theme();
+  // the Lantern look brings its fonts (Segoe UI, Lucida Console) where the system has them; leaving it puts back the
+  // engine's own, unless other fonts were picked meanwhile
+  void apply_theme_fonts();
+  // a chosen button in a row of choices (codec, GPU or CPU): pushes two colours, and for the Lantern look the text
+  // colour too. Returns how many to pop
+  int push_chosen_button();
 
   // the tab bars of docked windows, the title bars and the menu bar are drawn outside push_theme(), with the
   // style's own colours, so these are set there too

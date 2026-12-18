@@ -95,8 +95,81 @@ void render_thread_t::ecps_gui_t::apply_theme() {
     p.track = theme_pack(mix(gray(0.075f), gray(0.2f), k));
     p.track_hover = theme_pack(mix(gray(0.13f), gray(0.3f), k));
     bar_u32 = (theme_pack(mix(scaled(bg, 0.6f), gray(0.f), k)) & 0x00ffffffu) | (k > 0.5f ? 0xff000000u : 0xc8000000u);
+    if (theme.style == 1) {
+      // Lantern: neutral greys, titles in light grey instead of the accent, the accent left to the switches.
+      // (Numbers as they look on screen, taken into the gui's linear space)
+      auto shade = [&](f32_t v) { return gray(std::pow(v, 2.2f)); };
+      p.accent_text = theme_pack(shade(0.84f));
+      p.text = theme_pack(shade(0.9f));
+      p.label = theme_pack(shade(0.78f));
+      p.surface = theme_pack(shade(0.17f));
+      p.surface_hover = theme_pack(shade(0.25f));
+      p.surface_held = theme_pack(shade(0.32f));
+      p.accent_surface = theme_pack(shade(0.22f));
+      p.accent_surface_hover = theme_pack(shade(0.3f));
+      p.track = theme_pack(shade(0.24f));
+      p.track_hover = theme_pack(shade(0.3f));
+      bar_u32 = (theme_pack(shade(0.07f)) & 0x00ffffffu) | 0xd8000000u;
+    }
     apply_backdrop_color();
     apply_global_colors();
+  }
+
+void render_thread_t::ecps_gui_t::apply_theme_fonts() {
+    static int applied = -1;
+    if (applied == theme.style) {
+      return;
+    }
+    auto* settings = fan_settings_menu();
+    if (!settings) {
+      return; // not made yet: tried again on the next frame
+    }
+    applied = theme.style;
+  #if defined(_WIN32)
+    static const char* wanted[3] = {"C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/lucon.ttf"};
+  #else
+    // Segoe UI and Lucida Console are Windows' own: elsewhere the engine's fonts stay
+    static const char* wanted[3] = {"", "", ""};
+  #endif
+    bool changed = false;
+    for (int t = 0; t < 3; ++t) {
+      if (wanted[t][0] == '\0') {
+        continue;
+      }
+      std::string& path = settings->config.interface_.font_paths[t];
+      std::error_code ec;
+      bool same = !path.empty() && std::filesystem::path(path) == std::filesystem::path(wanted[t]);
+      if (theme.style == 1) {
+        if (!same && std::filesystem::exists(wanted[t], ec)) {
+          path = wanted[t];
+          gui::set_font_path((gui::font::type_t)t, path);
+          changed = true;
+        }
+      }
+      else if (same) {
+        // back to the engine's own, only when the Lantern font is the one in use (not one picked by hand)
+        path.clear();
+        gui::set_font_path((gui::font::type_t)t, std::string());
+        changed = true;
+      }
+    }
+    if (changed) {
+      gui::reload_fonts();
+      settings->mark_dirty();
+    }
+  }
+
+int render_thread_t::ecps_gui_t::push_chosen_button() {
+    if (theme.style == 1) {
+      // Lantern: a light grey pill with dark text
+      gui::push_style_color(gui::col_button, fan::color(0.48f, 0.48f, 0.5f, 1.f));
+      gui::push_style_color(gui::col_button_hovered, fan::color(0.58f, 0.58f, 0.6f, 1.f));
+      gui::push_style_color(gui::col_text, fan::color(0.01f, 0.01f, 0.012f, 1.f));
+      return 3;
+    }
+    gui::push_style_color(gui::col_button, fan::color(0.06f, 0.13f, 0.38f, 1.f));
+    gui::push_style_color(gui::col_button_hovered, fan::color(0.08f, 0.18f, 0.5f, 1.f));
+    return 2;
   }
 
 void render_thread_t::ecps_gui_t::apply_global_colors() {
@@ -124,6 +197,18 @@ void render_thread_t::ecps_gui_t::apply_global_colors() {
     set(gui::col_menu_bar_bg, fan::color(bg.r * 1.6f, bg.g * 1.6f, bg.b * 1.6f, 1.f));
     set(gui::col_title_bg, fan::color(bg.r * 1.6f, bg.g * 1.6f, bg.b * 1.6f, 1.f));
     set(gui::col_title_bg_active, fan::color(bg.r * 2.2f, bg.g * 2.2f, bg.b * 2.2f, 1.f));
+    if (theme.style == 1) {
+      auto shade = [](f32_t v, f32_t a = 1.f) { f32_t l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
+      set(gui::col_tab, shade(0.12f, 0.7f));
+      set(gui::col_tab_hovered, shade(0.22f));
+      set(gui::col_tab_selected, shade(0.3f));
+      set(gui::col_tab_selected_overline, shade(0.85f));
+      set(gui::col_tab_dimmed, shade(0.12f, 0.7f));
+      set(gui::col_tab_dimmed_selected, shade(0.22f));
+      set(gui::col_menu_bar_bg, shade(0.08f));
+      set(gui::col_title_bg, shade(0.08f));
+      set(gui::col_title_bg_active, shade(0.11f));
+    }
   }
 
 void render_thread_t::ecps_gui_t::save_theme() {
@@ -142,6 +227,7 @@ void render_thread_t::ecps_gui_t::save_theme() {
     saved["panel_opacity"] = theme.panel_opacity;
     saved["glow"] = theme.glow;
     saved["contrast"] = theme.contrast;
+    saved["style"] = theme.style;
     saved["background_image"] = background_image;
     saved["background_image_dim"] = background_image_dim;
     saved["text_outline"] = text_outline;
@@ -191,6 +277,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
     theme.panel_opacity = std::clamp((f32_t)saved.value("panel_opacity", (double)theme.panel_opacity), 0.3f, 1.f);
     theme.glow = std::clamp((f32_t)saved.value("glow", (double)theme.glow), 0.f, 1.5f);
     theme.contrast = std::clamp((f32_t)saved.value("contrast", (double)theme.contrast), 0.f, 1.f);
+    theme.style = std::clamp(saved.value("style", 0), 0, 1);
     background_image = saved.value("background_image", std::string());
     background_image_dim = std::clamp((f32_t)saved.value("background_image_dim", 0.35), 0.f, 0.9f);
     text_outline = saved.value("text_outline", false);
@@ -221,8 +308,13 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       fan::vec2 center = at + fan::vec2(swatch, swatch) * 0.5f;
       const auto& accent = presets[i].value.accent;
       bool selected = std::fabs(accent.r - theme.accent.r) < 0.002f && std::fabs(accent.g - theme.accent.g) < 0.002f &&
-        std::fabs(accent.b - theme.accent.b) < 0.002f;
+        std::fabs(accent.b - theme.accent.b) < 0.002f && presets[i].value.style == theme.style;
       list->AddCircleFilled(center, swatch * 0.38f, theme_pack(accent), 28);
+      if (presets[i].value.style == 1) {
+        // the Lantern look: its light grey pill over the blue
+        list->AddRectFilled(center - fan::vec2(swatch * 0.24f, swatch * 0.09f), center + fan::vec2(swatch * 0.24f, swatch * 0.09f),
+          0xffd8d8d8u, swatch * 0.09f);
+      }
       if (selected) {
         list->AddCircle(center, swatch * 0.5f - 1.f, 0xffffffffu, 28, 2.f);
       }
@@ -978,6 +1070,58 @@ void render_thread_t::ecps_gui_t::push_theme() {
     var(gui::style_var_grab_min_size, 18.f);
     var(gui::style_var_tab_rounding, 5.f);
     var(gui::style_var_scrollbar_rounding, 6.f);
+
+    apply_theme_fonts();
+    if (theme.style == 1) {
+      // Lantern: charcoal glass. Panels a see-through dark grey with a thin light edge, fields and buttons a lighter
+      // grey with the same edge, a light grey pill for what is chosen, white ticks and handles, rounder everything
+      auto shade = [](f32_t v, f32_t a = 1.f) { f32_t l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
+      color(gui::col_text, shade(0.93f));
+      color(gui::col_text_disabled, shade(0.56f));
+      color(gui::col_child_bg, shade(0.1f, std::clamp(opacity, 0.3f, 1.f)));
+      color(gui::col_popup_bg, shade(0.11f, 0.97f));
+      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.15f + 0.6f * k));
+      color(gui::col_frame_bg, shade(0.2f, 0.72f));
+      color(gui::col_frame_bg_hovered, shade(0.26f, 0.82f));
+      color(gui::col_frame_bg_active, shade(0.3f, 0.9f));
+      color(gui::col_button, shade(0.18f, 0.78f));
+      color(gui::col_button_hovered, shade(0.26f, 0.88f));
+      color(gui::col_button_active, shade(0.34f));
+      color(gui::col_header, shade(0.3f, 0.9f));
+      color(gui::col_header_hovered, shade(0.24f, 0.85f));
+      color(gui::col_header_active, shade(0.36f));
+      color(gui::col_check_mark, shade(0.95f));
+      color(gui::col_slider_grab, shade(0.85f));
+      color(gui::col_slider_grab_active, shade(1.f));
+      color(gui::col_tab, shade(0.12f, 0.7f));
+      color(gui::col_tab_hovered, shade(0.22f));
+      color(gui::col_tab_selected, shade(0.3f));
+      color(gui::col_tab_selected_overline, shade(0.85f));
+      color(gui::col_tab_dimmed, shade(0.12f, 0.7f));
+      color(gui::col_tab_dimmed_selected, shade(0.22f));
+      color(gui::col_separator, fan::color(1.f, 1.f, 1.f, 0.09f));
+      color(gui::col_separator_hovered, shade(0.5f));
+      color(gui::col_separator_active, shade(0.7f));
+      color(gui::col_table_header_bg, shade(0.14f, 0.8f));
+      color(gui::col_table_border_strong, fan::color(1.f, 1.f, 1.f, 0.1f));
+      color(gui::col_table_border_light, fan::color(1.f, 1.f, 1.f, 0.06f));
+      color(gui::col_scrollbar_grab, shade(0.3f, 0.8f));
+      color(gui::col_scrollbar_grab_hovered, shade(0.4f));
+      color(gui::col_scrollbar_grab_active, shade(0.5f));
+      color(gui::col_menu_bar_bg, shade(0.08f));
+      color(gui::col_title_bg, shade(0.08f));
+      color(gui::col_title_bg_active, shade(0.11f));
+      color(gui::col_text_link, shade(0.85f));
+      color(gui::col_plot_lines, shade(0.8f));
+      var(gui::style_var_frame_rounding, 9.f);
+      var(gui::style_var_child_rounding, 16.f);
+      var(gui::style_var_popup_rounding, 12.f);
+      var(gui::style_var_tab_rounding, 9.f);
+      var(gui::style_var_scrollbar_rounding, 9.f);
+      var(gui::style_var_child_border_size, 1.f);
+      var(gui::style_var_frame_border_size, 1.f);
+      var(gui::style_var_popup_border_size, 1.f);
+    }
   }
 
 void render_thread_t::ecps_gui_t::pop_theme() {

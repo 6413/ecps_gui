@@ -14,6 +14,9 @@ struct theme_t {
   float panel_opacity = 0.72f;         // how see-through the panels and fields are
   float glow = 1.f;                    // how strong the soft lights in the backdrop are
   float contrast = 0.f;                // 0 normal, 1 high contrast: white text, solid panels, clear borders
+  // 0: ECPS's own glass look. 1 Lantern: neutral charcoal glass with thin light borders, light grey for what is
+  // chosen, the accent only on switches, rounder shapes, Segoe UI and a Lucida Console log font (Windows)
+  int style = 0;
 };
 
 } // namespace ecps_theme

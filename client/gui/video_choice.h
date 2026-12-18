@@ -113,7 +113,7 @@
   }
 
   // two choices side by side, the chosen one blue. The first can be unusable: dimmed, with the reason on hover
-  static bool choice_pair(const char* id, bool* first, const char* first_label, const char* second_label,
+  bool choice_pair(const char* id, bool* first, const char* first_label, const char* second_label,
     bool first_usable, const char* first_unusable_reason) {
     f32_t width = (gui::get_content_region_avail().x - 4.f) * 0.5f;
     bool changed = false;
@@ -124,10 +124,7 @@
       if (i == 1) {
         gui::same_line(0, 4.f);
       }
-      if (selected) {
-        gui::push_style_color(gui::col_button, fan::color(0.06f, 0.13f, 0.38f, 1.f));
-        gui::push_style_color(gui::col_button_hovered, fan::color(0.08f, 0.18f, 0.5f, 1.f));
-      }
+      int pushed = selected ? push_chosen_button() : 0;
       gui::begin_disabled(!usable);
       if (gui::button(i == 0 ? first_label : second_label, fan::vec2(width, 0)) && !selected) {
         *first = i == 0;
@@ -137,9 +134,7 @@
       if (!usable && gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
         gui::set_tooltip(first_unusable_reason);
       }
-      if (selected) {
-        gui::pop_style_color(2);
-      }
+      gui::pop_style_color(pushed);
     }
     gui::pop_id();
     return changed;
@@ -190,10 +185,7 @@
           gui::same_line(0, 4.f);
         }
         bool selected = video_codec == i;
-        if (selected) {
-          gui::push_style_color(gui::col_button, fan::color(0.06f, 0.13f, 0.38f, 1.f));
-          gui::push_style_color(gui::col_button_hovered, fan::color(0.08f, 0.18f, 0.5f, 1.f));
-        }
+        int pushed = selected ? push_chosen_button() : 0;
         gui::push_id(i);
         gui::begin_disabled(lossless);
         if (gui::button(names[i], fan::vec2(width, 0)) && !selected) {
@@ -206,13 +198,14 @@
         if (gui::is_item_hovered()) {
           gui::set_tooltip(tips[i]);
         }
-        if (selected) {
+        // the accent line under the chosen one; the Lantern look's grey pill needs none
+        if (selected && theme.style != 1) {
           fan::vec2 min = gui::get_item_rect_min();
           fan::vec2 max = gui::get_item_rect_max();
           gui::get_window_draw_list()->AddRectFilled(
             fan::vec2(min.x + 5.f, max.y - 3.f), fan::vec2(max.x - 5.f, max.y - 1.f), accent_u32, 1.f);
-          gui::pop_style_color(2);
         }
+        gui::pop_style_color(pushed);
       }
     });
     if (lossless) {
