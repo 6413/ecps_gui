@@ -557,7 +557,12 @@ ecps_backend_t::ecps_backend_t() {
     s2c_read(Channel_ScreenShare_Share_ApplyToHostMidi);
     auto* rt = get_render_thread();
     // the host's own setting decides, and only for a channel it hosts. No stream needed
-    play_midi(rt && rt->ecps_gui.allow_midi && backend.is_hosting_channel(msg->ChannelID), msg->Status, msg->Data1, msg->Data2);
+    bool allowed = rt && rt->ecps_gui.allow_midi && backend.is_hosting_channel(msg->ChannelID);
+    play_midi(allowed, msg->Status, msg->Data1, msg->Data2);
+    // who played it, from a server that says (the id is their session + 1)
+    if (allowed && base.ID != 0) {
+      backend.note_midi((std::uint32_t)base.ID - 1, msg->Status, msg->Data2);
+    }
     co_return;
   };
 
@@ -567,6 +572,13 @@ ecps_backend_t::ecps_backend_t() {
     // being in the channel is enough, the host doesn't have to be streaming
     play_midi(rt && rt->ecps_gui.play_host_midi && backend.is_channel_joined(msg->ChannelID) &&
       !backend.is_hosting_channel(msg->ChannelID), msg->Status, msg->Data1, msg->Data2);
+    // only the host sends these
+    if (backend.is_channel_joined(msg->ChannelID)) {
+      std::uint32_t host = base.ID != 0 ? (std::uint32_t)base.ID - 1 : backend.channel_host_session(msg->ChannelID);
+      if (host != (std::uint32_t)-1) {
+        backend.note_midi(host, msg->Status, msg->Data2);
+      }
+    }
     co_return;
   };
 

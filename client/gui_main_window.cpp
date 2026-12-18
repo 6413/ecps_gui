@@ -574,6 +574,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     }
                     list_name_width = std::max(list_name_width, w);
                   }
+                  // a piano meter column while someone in the list played MIDI in the last few seconds
+                  bool any_midi = false;
+                  for (const auto& s : it->second) {
+                    any_midi |= ecps_backend.midi_level((std::uint32_t)s.session_id.i) >= 0.f;
+                  }
                   for (const auto& session : it->second) {
                     bool is_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)session.session_id.i) != sharing_now.end();
                     bool is_me = session.session_id.i == ecps_backend.session_id.i;
@@ -648,8 +653,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     f32_t columns_end = row_at.x + std::max(row_width - list_buttons_width, 0.f) - 8.f;
                     // a narrow list keeps room for the name: the columns turn into a small dot and a small meter
                     // without words, and their tooltips say what they are
+                    f32_t midi_width = gui::get_font_size() * 1.6f;
+                    f32_t midi_gap = sharing_now.empty() && in_voice.empty() ? 0.f : column_gap;
                     f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
-                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap);
+                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f);
                     bool compact = columns_end - text_columns - (row_at.x + name_x) < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
                     if (compact) {
                       live_width = gui::get_font_size() + 2.f; // as wide as tall: a dot
@@ -657,8 +664,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     }
                     f32_t voice_x = columns_end - (in_voice.empty() ? 0.f : voice_width);
                     f32_t live_x = voice_x - (sharing_now.empty() ? 0.f : live_width + (in_voice.empty() ? 0.f : column_gap));
+                    f32_t midi_x = live_x - (any_midi ? midi_width + midi_gap : 0.f);
                     // the name, you and host stop before the columns
-                    gui::push_clip_rect(row_at, fan::vec2(std::max(live_x - column_gap, row_at.x), row_at.y + row_height), true);
+                    gui::push_clip_rect(row_at, fan::vec2(std::max(midi_x - column_gap, row_at.x), row_at.y + row_height), true);
                     gui::set_cursor_screen_pos(fan::vec2(row_at.x + name_x, text_y));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
                     if (is_me) {
@@ -670,6 +678,32 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       gui::badge(fan::tr("host"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
                     }
                     gui::pop_clip_rect();
+                    // playing MIDI: a green meter like the voice one, jumping with each note, with a small piano on it
+                    if (f32_t midi_target = ecps_backend.midi_level((std::uint32_t)session.session_id.i); midi_target >= 0.f) {
+                      f32_t& shown = gui_ptr->midi_meter_levels[(std::uint32_t)session.session_id.i];
+                      f32_t dt = std::min(gui::get_io().DeltaTime, 0.1f);
+                      shown = midi_target > shown ? shown + (midi_target - shown) * std::min(dt * 30.f, 1.f) : std::max(midi_target, shown - dt * 2.5f);
+                      gui::set_cursor_screen_pos(fan::vec2(midi_x, text_y));
+                      fan::vec2 box_at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
+                      gui::level_badge("", shown, 0x40909090u, 0xa030c040u, 0, midi_width);
+                      f32_t box_h = gui::get_font_size() + 2.f;
+                      fan::vec2 size(gui::get_font_size() * 0.95f, gui::get_font_size() * 0.7f);
+                      fan::vec2 p = box_at + fan::vec2((midi_width - size.x) * 0.5f, (box_h - size.y) * 0.5f);
+                      auto* list = gui::get_window_draw_list();
+                      std::uint32_t ink = shown > 0.01f ? 0xffe8ffe8u : 0xffc0c0c0u;
+                      f32_t key = size.x / 3.f;
+                      list->AddRectFilled(p, p + size, ink, 1.5f);
+                      for (int k = 1; k < 3; ++k) {
+                        list->AddLine(p + fan::vec2(key * k, 0), p + fan::vec2(key * k, size.y), 0xff303030u, 1.f);
+                      }
+                      for (int k = 1; k < 3; ++k) {
+                        f32_t cx = p.x + key * k;
+                        list->AddRectFilled(fan::vec2(cx - key * 0.3f, p.y), fan::vec2(cx + key * 0.3f, p.y + size.y * 0.6f), 0xff202020u);
+                      }
+                      if (gui::is_mouse_hovering_rect(box_at, box_at + fan::vec2(midi_width, box_h))) {
+                        gui::set_tooltip(fan::tr("Playing MIDI"));
+                      }
+                    }
                     if (is_sharing) {
                       gui::set_cursor_screen_pos(fan::vec2(live_x, text_y));
                       gui::badge(compact ? "" : fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);

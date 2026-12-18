@@ -544,6 +544,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"You don't have a channel of your own yet", "你还没有自己的频道"},
   {"Piano", "钢琴"},
   {"Show piano", "显示钢琴"},
+  {"Playing MIDI", "正在弹奏 MIDI"},
   {"Clear the drawings on this screen", "清除此屏幕上的涂画"},
   {"Stop drawing", "停止涂画"},
   {"Drawing needs the server updated to v1.1.21 or newer", "涂画需要把服务器更新到 v1.1.21 或更高版本"},

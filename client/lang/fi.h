@@ -544,6 +544,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"You don't have a channel of your own yet", "Sinulla ei vielä ole omaa kanavaa"},
   {"Piano", "Piano"},
   {"Show piano", "Näytä piano"},
+  {"Playing MIDI", "Soittaa MIDIä"},
   {"Clear the drawings on this screen", "Tyhjennä tämän näytön piirrokset"},
   {"Stop drawing", "Lopeta piirtäminen"},
   {"Drawing needs the server updated to v1.1.21 or newer", "Piirtäminen vaatii palvelimen päivittämistä versioon v1.1.21 tai uudempaan"},

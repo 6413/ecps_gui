@@ -531,9 +531,10 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMidi:{
   Payload.Data1 = Request->Data1;
   Payload.Data2 = Request->Data2;
 
+  /* the id says who played it (session + 1), for the host's piano meter: an older client ignores the id */
   Session::WriteCommand(
     ChannelData->HostSessionID,
-    0,
+    (uint32_t)SessionID.i + 1,
     Protocol_S2C_t::Channel_ScreenShare_Share_ApplyToHostMidi,
     Payload);
 
@@ -573,7 +574,7 @@ case Protocol_C2S_t::Channel_ScreenShare_Share_InformationToViewMidi:{
 
     Session::WriteCommand(
       n->data.SessionID,
-      0,
+      (uint32_t)SessionID.i + 1,
       Protocol_S2C_t::Channel_ScreenShare_View_InformationToViewMidi,
       Payload);
   }

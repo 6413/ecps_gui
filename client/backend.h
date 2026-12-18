@@ -705,6 +705,39 @@ inline struct ecps_backend_t {
   std::vector<std::string> rejoin_after_reconnect;
   // channels joined by themselves (auto join, going back after a reconnect): a password error there asks nothing
   std::unordered_set<std::uint32_t> quiet_joins;
+
+  // who played a MIDI note lately, for the piano meter in the users list: per session the time and loudness of the
+  // last note. The sender comes in the message's id (session + 1) from a newer server, the host's notes need none
+  mutable std::mutex midi_activity_mutex;
+  std::unordered_map<std::uint32_t, std::pair<std::uint64_t, float>> midi_activity;
+  void note_midi(std::uint32_t session, std::uint8_t status, std::uint8_t data2) {
+    if ((status & 0xF0) != 0x90 || data2 == 0) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(midi_activity_mutex);
+    midi_activity[session] = { fan::event::now(), data2 / 127.f };
+  }
+  // -1 when no note came from them in the last few seconds (no meter), else the meter, 0..1, falling after a note
+  float midi_level(std::uint32_t session) const {
+    std::lock_guard<std::mutex> lock(midi_activity_mutex);
+    auto found = midi_activity.find(session);
+    if (found == midi_activity.end()) {
+      return -1.f;
+    }
+    float since = (float)(fan::event::now() - found->second.first) / 1e9f;
+    if (since > 5.f) {
+      return -1.f;
+    }
+    return std::max(0.f, found->second.second * (1.f - since / 0.8f));
+  }
+  std::uint32_t channel_host_session(Protocol_ChannelID_t channel_id) const {
+    for (const auto& channel : available_channels) {
+      if (channel.channel_id.i == channel_id.i && channel.host_session_id.i != decltype(channel.host_session_id.i)(-1)) {
+        return (std::uint32_t)channel.host_session_id.i;
+      }
+    }
+    return (std::uint32_t)-1;
+  }
   std::string reshare_after_reconnect;
   bool reshare_own = false;
 

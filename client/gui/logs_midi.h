@@ -238,6 +238,8 @@
     rest.Data1 = data1;
     rest.Data2 = data2;
     backend_queue([rest]() -> fan::event::task_t {
+      // our own piano meter in the users list
+      ecps_backend.note_midi((std::uint32_t)ecps_backend.session_id.i, rest.Status, rest.Data2);
       for (const auto& channel : ecps_backend.channel_info) {
         if (ecps_backend.is_hosting_channel(channel.channel_id)) {
           auto packet = rest;
