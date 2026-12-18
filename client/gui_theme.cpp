@@ -110,7 +110,12 @@ void render_thread_t::ecps_gui_t::apply_theme() {
       p.track = theme_pack(shade(0.24f));
       p.track_hover = theme_pack(shade(0.3f));
       bar_u32 = (theme_pack(shade(0.07f)) & 0x00ffffffu) | 0xd8000000u;
+      // what ECPS draws in the accent by itself (panel tabs, section headers, badges, lines, outlines) is light grey
+      // here; the accent stays on fan's switches through the palette
+      accent_u32 = theme_pack(shade(0.8f));
+      accent_hover_u32 = theme_pack(shade(0.94f));
     }
+    lantern_style = theme.style == 1;
     apply_backdrop_color();
     apply_global_colors();
   }
@@ -1078,9 +1083,9 @@ void render_thread_t::ecps_gui_t::push_theme() {
       auto shade = [](f32_t v, f32_t a = 1.f) { f32_t l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
       color(gui::col_text, shade(0.93f));
       color(gui::col_text_disabled, shade(0.56f));
-      color(gui::col_child_bg, shade(0.1f, std::clamp(opacity, 0.3f, 1.f)));
-      color(gui::col_popup_bg, shade(0.11f, 0.97f));
-      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.15f + 0.6f * k));
+      color(gui::col_child_bg, shade(0.135f, std::clamp(opacity + 0.1f, 0.3f, 1.f)));
+      color(gui::col_popup_bg, shade(0.13f, 0.97f));
+      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.18f + 0.6f * k));
       color(gui::col_frame_bg, shade(0.2f, 0.72f));
       color(gui::col_frame_bg_hovered, shade(0.26f, 0.82f));
       color(gui::col_frame_bg_active, shade(0.3f, 0.9f));

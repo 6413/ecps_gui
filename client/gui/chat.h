@@ -1291,7 +1291,7 @@
       auto* list = gui::get_window_draw_list();
       std::uint32_t fill = selected ? accent_scaled(0.22f) : hovered ? accent_scaled(0.11f) : 0x00000000u;
       list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.3f);
-      if (selected) {
+      if (selected && !lantern_style) {
         list->AddRectFilled(at + fan::vec2(6.f, height - 2.f), at + fan::vec2(width - 6.f, height), accent_hover_u32, 1.f);
       }
       f32_t icon_size = height * 0.55f;

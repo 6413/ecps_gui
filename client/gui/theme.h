@@ -422,6 +422,8 @@
   inline static std::uint32_t accent_hover_u32 = 0xffff7a33u;
   // the strip behind the top bar, from the backdrop's colour
   inline static std::uint32_t bar_u32 = 0xc80c0402u;
+  // the Lantern look is chosen (theme_t::style 1): for the static helpers that draw by themselves
+  inline static bool lantern_style = false;
   // the accent for the places that draw with a fixed number: the same colour with another alpha, or darker
   static std::uint32_t accent_alpha(std::uint32_t color, std::uint32_t alpha) {
     return (alpha << 24) | (color & 0x00ffffffu);
@@ -446,6 +448,14 @@
     }
     title = fan::tr(title);
     gui::dummy(fan::vec2(0, settings_space(3.f)));
+    if (lantern_style) {
+      // Lantern: just the name, small and grey, like a sidebar's group title
+      f32_t size = gui::get_font_size() * 0.8f;
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      gui::get_window_draw_list()->AddText(gui::get_font(), size, at, 0xff8c8c8cu, title);
+      gui::dummy(fan::vec2(0, size + settings_space(1.5f)));
+      return;
+    }
     f32_t box = gui::get_frame_height() * 0.9f;
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
