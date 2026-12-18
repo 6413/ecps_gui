@@ -7,6 +7,107 @@
 #include "lang/zh_CN.h"
 #include "lang/fi.h"
 
+// ---- ready backgrounds ------------------------------------------------------------------------------------
+// Made here from numbers, no files: soft, already blurred pictures behind the glass. background_image holds
+// "builtin:<name>" for one of these. Pixels are RGBA as they look on screen
+namespace {
+  struct builtin_background_t {
+    const char* name;  // what background_image stores after "builtin:"
+    const char* label; // the tooltip
+  };
+  constexpr builtin_background_t builtin_backgrounds[] = {
+    {"glass", "Glass (Lantern)"},
+    {"dusk", "Dusk"},
+    {"aurora", "Aurora"},
+    {"ember", "Ember"},
+    {"slate", "Slate"},
+  };
+
+  f32_t builtin_hash(int x, int y, int seed) {
+    std::uint32_t h = (std::uint32_t)x * 374761393u + (std::uint32_t)y * 668265263u + (std::uint32_t)seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (f32_t)((h ^ (h >> 16)) & 0xffffff) / (f32_t)0xffffff;
+  }
+  // smooth value noise, 0..1, a few octaves
+  f32_t builtin_noise(f32_t x, f32_t y, int seed) {
+    f32_t sum = 0.f, weight = 0.f, amplitude = 1.f;
+    for (int octave = 0; octave < 4; ++octave) {
+      int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
+      f32_t fx = x - x0, fy = y - y0;
+      fx = fx * fx * (3.f - 2.f * fx);
+      fy = fy * fy * (3.f - 2.f * fy);
+      f32_t a = builtin_hash(x0, y0, seed + octave), b = builtin_hash(x0 + 1, y0, seed + octave);
+      f32_t c = builtin_hash(x0, y0 + 1, seed + octave), d = builtin_hash(x0 + 1, y0 + 1, seed + octave);
+      sum += amplitude * ((a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy);
+      weight += amplitude;
+      amplitude *= 0.5f;
+      x *= 2.f;
+      y *= 2.f;
+    }
+    return sum / weight;
+  }
+
+  std::vector<std::uint8_t> make_builtin_background(std::string_view name, int w, int h) {
+    std::vector<std::uint8_t> out((std::size_t)w * h * 4);
+    struct rgb { f32_t r, g, b; };
+    auto mix = [](rgb a, rgb b, f32_t t) { t = std::clamp(t, 0.f, 1.f); return rgb{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; };
+    // a soft round light: 1 at the centre, 0 at the radius (aspect kept)
+    auto spot = [&](f32_t u, f32_t v, f32_t cx, f32_t cy, f32_t radius) {
+      f32_t dx = (u - cx) * ((f32_t)w / h), dy = v - cy;
+      f32_t t = std::max(0.f, 1.f - std::sqrt(dx * dx + dy * dy) / radius);
+      return t * t * (3.f - 2.f * t);
+    };
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        f32_t u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+        f32_t n = builtin_noise(u * 3.f * w / h, v * 3.f, 7);
+        rgb c{};
+        if (name == "glass") {
+          // Lantern's backdrop: a dark scene blurred to mist. Charcoal, cool grey haze, a pale light right of centre
+          c = mix({24, 27, 33}, {11, 12, 15}, v);
+          c = mix(c, {62, 70, 84}, n * n * 0.9f);
+          c = mix(c, {118, 126, 142}, spot(u, v, 0.7f, 0.42f, 0.55f) * 0.55f);
+          c = mix(c, {80, 88, 104}, spot(u, v, 0.18f, 0.2f, 0.45f) * 0.35f);
+          c = mix(c, {6, 7, 9}, spot(u, v, 0.35f, 0.95f, 0.6f) * 0.5f);
+        }
+        else if (name == "dusk") {
+          c = mix({28, 22, 58}, {10, 10, 24}, v);
+          c = mix(c, {96, 52, 110}, n * n * 0.7f);
+          c = mix(c, {230, 120, 80}, spot(u, v, 0.5f, 1.05f, 0.7f) * 0.55f);
+        }
+        else if (name == "aurora") {
+          c = mix({8, 14, 22}, {4, 6, 10}, v);
+          f32_t band = std::exp(-std::pow((v - 0.35f - 0.12f * std::sin(u * 6.f + n * 3.f)) / 0.12f, 2.f));
+          c = mix(c, {40, 200, 150}, band * (0.35f + 0.5f * n));
+          c = mix(c, {70, 90, 200}, spot(u, v, 0.8f, 0.15f, 0.5f) * 0.4f);
+        }
+        else if (name == "ember") {
+          c = mix({20, 12, 10}, {8, 5, 5}, 1.f - v);
+          c = mix(c, {70, 30, 20}, n * n * 0.8f);
+          c = mix(c, {240, 120, 40}, spot(u, v, 0.3f, 0.9f, 0.6f) * 0.5f);
+          c = mix(c, {200, 70, 30}, spot(u, v, 0.85f, 0.7f, 0.4f) * 0.35f);
+        }
+        else if (name == "slate") {
+          c = mix({44, 46, 50}, {18, 19, 21}, v * 0.8f + u * 0.2f);
+          c = mix(c, {70, 72, 78}, n * n * 0.6f);
+        }
+        else {
+          return {};
+        }
+        // a little darker at the edges, as a lens
+        f32_t edge = spot(u, v, 0.5f, 0.5f, 1.25f);
+        f32_t dark = 0.7f + 0.3f * edge;
+        std::uint8_t* p = &out[((std::size_t)y * w + x) * 4];
+        p[0] = (std::uint8_t)std::clamp((int)std::lround(c.r * dark), 0, 255);
+        p[1] = (std::uint8_t)std::clamp((int)std::lround(c.g * dark), 0, 255);
+        p[2] = (std::uint8_t)std::clamp((int)std::lround(c.b * dark), 0, 255);
+        p[3] = 255;
+      }
+    }
+    return out;
+  }
+}
+
 void render_thread_t::ecps_gui_t::apply_ui_language() {
     static bool tables_added = [] {
       fan::i18n::add_table("zh_CN", ecps_strings_zh_CN);
@@ -341,6 +442,13 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       if (clicked) {
         theme = presets[i].value;
         changed = true;
+        // the Lantern look comes with its misty backdrop, unless a picture of one's own is there
+        if (theme.style == 1 && (background_image.empty() || background_image.rfind("builtin:", 0) == 0)) {
+          background_image = "builtin:glass";
+          background_image_dim = 0.1f;
+          refresh_background_image();
+          save_theme();
+        }
       }
     }
 
@@ -403,6 +511,42 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       }
       if (gui::is_item_hovered()) {
         gui::set_tooltip(has_image ? background_image : fan::tr("A picture, GIF or video behind the panels"));
+      }
+    });
+    // ready pictures, made by the program: a small preview of each, the chosen one ringed
+    gui::settings_row(fan::tr("Ready-made"), [&] {
+      static fan::graphics::image_t previews[std::size(builtin_backgrounds)];
+      f32_t height = gui::get_frame_height() * 1.3f;
+      fan::vec2 size(std::round(height * 16.f / 9.f), height);
+      for (std::size_t i = 0; i < std::size(builtin_backgrounds); ++i) {
+        if (!previews[i].valid()) {
+          constexpr int w = 96, h = 54;
+          std::vector<std::uint8_t> pixels = make_builtin_background(builtin_backgrounds[i].name, w, h);
+          fan::image::info_t info;
+          info.data = pixels.data();
+          info.size = fan::vec2i(w, h);
+          info.channels = 4;
+          previews[i] = owner->engine.image_load(info, background_image_properties());
+        }
+        if (i > 0 && gui::get_content_region_avail().x >= size.x + 8.f) {
+          gui::same_line(0, 6.f);
+        }
+        std::string id = std::string("builtin:") + builtin_backgrounds[i].name;
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        gui::image(previews[i], size);
+        bool hovered = gui::is_item_hovered();
+        bool chosen = background_image == id;
+        auto* list = gui::get_window_draw_list();
+        list->AddRect(at, at + size, chosen ? 0xffffffffu : hovered ? 0x90ffffffu : 0x30ffffffu, 4.f, 0, chosen ? 2.f : 1.f);
+        if (hovered) {
+          gui::set_mouse_cursor(gui::mouse_cursor_hand);
+          gui::set_tooltip(fan::tr(builtin_backgrounds[i].label));
+        }
+        if (gui::is_item_clicked() && !chosen) {
+          background_image = id;
+          refresh_background_image();
+          save_theme();
+        }
       }
     });
     if (!background_image.empty()) {
@@ -753,6 +897,21 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
     background_image_loaded = background_image;
     background_image_failed = false;
     if (background_image.empty()) {
+      return;
+    }
+    if (background_image.rfind("builtin:", 0) == 0) {
+      // already soft: not blurred again for the Lantern look
+      constexpr int w = 480, h = 270;
+      std::vector<std::uint8_t> pixels = make_builtin_background(std::string_view(background_image).substr(8), w, h);
+      if (pixels.empty()) {
+        background_image_failed = true;
+        return;
+      }
+      fan::image::info_t info;
+      info.data = pixels.data();
+      info.size = fan::vec2i(w, h);
+      info.channels = 4;
+      background_image_texture = owner->engine.image_load(info, background_image_properties());
       return;
     }
     std::string extension = std::filesystem::path(background_image).extension().string();
