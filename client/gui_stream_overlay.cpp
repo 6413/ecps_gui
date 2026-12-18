@@ -407,7 +407,10 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     else if (ecps_backend.is_streaming_to_any_channel()) {
       title = fan::tr("You are sharing");
-      detail = fan::tr("Turn on Preview in the settings to see it here");
+      // the own preview in the corner shows it already
+      if (network_frame_helper.own_max.x <= network_frame_helper.own_min.x) {
+        detail = fan::tr("Turn on Preview in the settings to see it here");
+      }
     }
     else if (!ecps_backend.channel_info.empty()) {
       title = fan::tr("Nobody is sharing yet");

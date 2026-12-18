@@ -494,13 +494,17 @@
       // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it).
       // Dragging it with the left button moves it anywhere in the stream area, the place is kept (as a part of the area)
       fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
-      if (This->own_in_corner() && rt->network_frame.get_image() != engine.default_texture &&
+      // With nobody watched it sits in the corner of the empty area
+      bool picture = rt->network_frame.get_image() != engine.default_texture;
+      if (This->own_in_corner() &&
         rt->own_frame.get_image() != engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
         fan::vec2 own_half = gui::fit_size(available_area * This->own_preview_size, own_size);
         fan::vec2 own_center;
         if (This->own_preview_at.x < 0.f || This->own_preview_at.y < 0.f) {
           // not named far: windows.h defines far as nothing, the corner then went off the top left
-          fan::vec2 picture_end(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
+          fan::vec2 picture_end = picture
+            ? fan::vec2(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y))
+            : available_area;
           own_center = picture_end - own_half - fan::vec2(8.f);
         }
         else {

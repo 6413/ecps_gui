@@ -1316,9 +1316,31 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
           fan::vec2 area_max = area_min + size;
           if (rt->network_frame.get_image() == engine.default_texture) {
             // nothing to show: no black box, the background shows through under a panel's tint like the rest of the
-            // window. The theme then draws its background over this area too (it leaves out only a shown picture)
-            gui_ptr->stream_area_shown = false;
-            list->AddRectFilled(area_min, area_max, gui::get_color_u32(gui::col_child_bg));
+            // window. The theme then draws its background over this area too (it leaves out only a shown picture).
+            // Your own preview in the corner (watching nobody) is drawn under the gui like a picture: the theme and
+            // the tint leave its place out
+            fan::vec2 o0 = area_min + gui_ptr->network_frame_helper.own_min;
+            fan::vec2 o1 = area_min + gui_ptr->network_frame_helper.own_max;
+            std::uint32_t tint = gui::get_color_u32(gui::col_child_bg);
+            if (o1.x > o0.x && o1.y > o0.y) {
+              gui_ptr->stream_area_min = o0;
+              gui_ptr->stream_area_max = o1;
+              auto fill = [&](fan::vec2 a, fan::vec2 b) {
+                if (b.x > a.x && b.y > a.y) {
+                  list->AddRectFilled(a, b, tint);
+                }
+              };
+              fan::vec2 c0(std::clamp(o0.x, area_min.x, area_max.x), std::clamp(o0.y, area_min.y, area_max.y));
+              fan::vec2 c1(std::clamp(o1.x, area_min.x, area_max.x), std::clamp(o1.y, area_min.y, area_max.y));
+              fill(area_min, fan::vec2(area_max.x, c0.y));
+              fill(fan::vec2(area_min.x, c1.y), area_max);
+              fill(fan::vec2(area_min.x, c0.y), fan::vec2(c0.x, c1.y));
+              fill(fan::vec2(c1.x, c0.y), fan::vec2(area_max.x, c1.y));
+            }
+            else {
+              gui_ptr->stream_area_shown = false;
+              list->AddRectFilled(area_min, area_max, tint);
+            }
           }
           else {
             fan::vec2 center = area_min + gui_ptr->network_frame_helper.shown_position;

@@ -252,11 +252,29 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       // only the capture's device is raised (wgc::raise_gpu_priority), so they never go ahead of a game's frames
       bool background = !render_thread_instance.engine.window.is_focused();
     #if defined(__linux__)
-      // With vsync the driver waits for the compositor before each new frame, and a compositor sends nothing to a
-      // window it doesn't show (behind a game, on another workspace): the draw then waited until something rebuilt
-      // the swap chain (Alt+Enter), the other person's picture stood still. In the background the draws are paced
-      // below anyway, so vsync is off there and back to the setting in front
-      {
+      // With vsync the driver waits for the compositor before each new frame, and a compositor can stop asking for
+      // frames (the window behind a game or on another workspace, and on Wayland also in front, after sending a chat
+      // message): the draw then waited until something rebuilt the swap chain (Alt+Enter), the window stood still.
+      // On Wayland vsync never waits (mailbox, Wayland doesn't tear anyway) and the draws are paced here to the
+      // screen's refresh rate. On X11 vsync is off in the background, where the draws are paced below anyway
+      if (render_thread_instance.engine.window.is_wayland()) {
+        static bool without_waiting = false;
+        if (!without_waiting) {
+          render_thread_instance.engine.set_vsync_without_waiting(true);
+          without_waiting = true;
+        }
+        if (!background && render_thread_instance.engine.get_vsync() && render_thread_instance.engine.target_fps <= 0) {
+          static auto refresh_checked = std::chrono::steady_clock::time_point{};
+          static int refresh = 60;
+          auto now = std::chrono::steady_clock::now();
+          if (now - refresh_checked > std::chrono::seconds(2)) {
+            refresh = render_thread_instance.engine.window.get_refresh_rate();
+            refresh_checked = now;
+          }
+          std::this_thread::sleep_until(last_draw + at_fps((f64_t)refresh));
+        }
+      }
+      else {
         static bool vsync_dropped = false;
         static bool vsync_setting = true;
         if (background && !vsync_dropped) {
