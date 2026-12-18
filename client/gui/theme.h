@@ -219,7 +219,8 @@
       // charcoal glass like the Lantern launcher: grey panels with thin light edges, a light grey pill for what is
       // chosen, blue switches, Segoe UI
       {"Lantern", [&] {
-        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.035f, 0.f, 0.62f, 0.45f);
+        // a cool blue-grey backdrop, lighter than the panels, so they stand out as dark glass over it
+        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.1f, 0.22f, 0.62f, 0.45f);
         t.style = 1;
         return t;
       }()},
@@ -426,6 +427,13 @@
   inline static std::uint32_t bar_u32 = 0xc80c0402u;
   // the Lantern look is chosen (theme_t::style 1): for the static helpers that draw by themselves
   inline static bool lantern_style = false;
+  // a small tag beside a name (yours, host): the accent faded, in the Lantern look a dark chip with light text
+  static std::uint32_t badge_fill() {
+    return lantern_style ? 0xe0161616u : (0x50u << 24) | (accent_u32 & 0x00ffffffu);
+  }
+  static std::uint32_t badge_ink() {
+    return lantern_style ? 0xffc8c8c8u : accent_hover_u32;
+  }
   // the accent for the places that draw with a fixed number: the same colour with another alpha, or darker
   static std::uint32_t accent_alpha(std::uint32_t color, std::uint32_t alpha) {
     return (alpha << 24) | (color & 0x00ffffffu);

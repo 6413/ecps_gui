@@ -162,7 +162,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         after_name += size.x + 18.f;
       };
       if (mine) {
-        tag(fan::tr("yours"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
+        tag(fan::tr("yours"), badge_fill(), badge_ink());
       }
       else if (joined) {
         tag(fan::tr("joined"), 0x5040a040u, 0xff90ff90u);
@@ -495,7 +495,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
             gui::same_line(0, 10.f);
-            gui::badge(fan::tr("yours"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
+            gui::badge(fan::tr("yours"), badge_fill(), badge_ink());
           }
           if (!ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id) && !channel_name.empty()) {
             bool auto_join_on = gui_ptr->auto_join_host == channel_name;
@@ -675,7 +675,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     }
                     if (session.is_host) {
                       gui::same_line(0, 8.f);
-                      gui::badge(fan::tr("host"), accent_alpha(accent_u32, 0x50), accent_hover_u32);
+                      gui::badge(fan::tr("host"), badge_fill(), badge_ink());
                     }
                     gui::pop_clip_rect();
                     // playing MIDI: a green meter like the voice one, jumping with each note, with a small piano on it
@@ -685,7 +685,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       shown = midi_target > shown ? shown + (midi_target - shown) * std::min(dt * 30.f, 1.f) : std::max(midi_target, shown - dt * 2.5f);
                       gui::set_cursor_screen_pos(fan::vec2(midi_x, text_y));
                       fan::vec2 box_at = gui::get_cursor_screen_pos() + fan::vec2(0, -1.f);
-                      gui::level_badge("", shown, 0x40909090u, 0xa030c040u, 0, midi_width);
+                      gui::level_badge("", shown, lantern_style ? 0xe0161616u : 0x40909090u, 0xa030c040u, 0, midi_width);
                       f32_t box_h = gui::get_font_size() + 2.f;
                       fan::vec2 size(gui::get_font_size() * 0.95f, gui::get_font_size() * 0.7f);
                       fan::vec2 p = box_at + fan::vec2((midi_width - size.x) * 0.5f, (box_h - size.y) * 0.5f);
@@ -730,7 +730,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         gui::badge(compact ? "" : (all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off")), 0x600a0affu, 0xff8080ffu, voice_width);
                       }
                       else {
-                        gui::level_badge(compact ? "" : fan::tr("voice"), shown, 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
+                        gui::level_badge(compact ? "" : fan::tr("voice"), shown, lantern_style ? 0xe0161616u : 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
                       }
                       if (gui::is_item_hovered()) {
                         gui::set_mouse_cursor(gui::mouse_cursor_hand);
