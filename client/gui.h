@@ -535,6 +535,7 @@ struct ecps_gui_t {
     render_backdrop();
     picture_shown = false; // the stream view sets it again when it draws the picture
     stream_area_shown = false;
+    stream_hole2_shown = false;
 
     if (window_handler.p_open) {
       window_handler.render();

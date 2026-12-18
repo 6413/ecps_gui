@@ -242,6 +242,8 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
     // Lantern's text is more solid: Windows draws the letters' edges darker than FreeType's grey. Coverage times
     // 1.3 matched it best against a Lantern screenshot (1.0, 1.3 and 1.6 tried)
     gui::set_font_weight(theme.style == 1 ? 1.3f : 1.f);
+    // and drawn per colour stripe like Windows' ClearType, the coloured letter edges (where the gpu can)
+    gui::set_font_subpixel(theme.style == 1);
   #if defined(_WIN32)
     // the log font is Cascadia Mono, as Lantern's logs (measured against its screenshot); Windows 10 before 2022 has
     // none, Lucida Console then
@@ -357,6 +359,7 @@ void render_thread_t::ecps_gui_t::save_theme() {
     saved["background_image"] = background_image;
     saved["background_image_dim"] = background_image_dim;
     saved["text_outline"] = text_outline;
+    saved["stream_bars_backdrop"] = stream_bars_backdrop;
     write_to_config("theme", saved);
   }
 
@@ -407,6 +410,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
     background_image = saved.value("background_image", std::string());
     background_image_dim = std::clamp((f32_t)saved.value("background_image_dim", 0.35), 0.f, 0.9f);
     text_outline = saved.value("text_outline", false);
+    stream_bars_backdrop = saved.value("stream_bars_backdrop", false);
   }
 
 void render_thread_t::ecps_gui_t::render_theme_tab() {
@@ -574,6 +578,10 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       if (background_image_failed) {
         settings_warning(fan::tr("That picture could not be loaded"));
       }
+    }
+    if (gui::settings_switch(fan::tr("Background beside the stream"), &stream_bars_backdrop,
+      fan::tr("The background fills the space beside the stream picture. Off: black bars"))) {
+      save_theme();
     }
     if (gui::settings_switch(fan::tr("Text outline"), &text_outline, fan::tr("A dark outline around text, readable over a bright picture or video"))) {
       save_theme();
@@ -1180,19 +1188,32 @@ void render_thread_t::ecps_gui_t::render_backdrop() {
     // The background and the lights everywhere except the stream area (last frame's): drawn over it, they covered
     // the picture, which the engine draws under the whole gui. The stream area draws its own black bars beside it
     if (stream_area_shown) {
-      fan::vec2 w0 = origin;
-      fan::vec2 w1 = origin + display;
-      fan::vec2 a = stream_area_min;
-      fan::vec2 b = stream_area_max;
-      const fan::vec2 parts[4][2] = {
-        {w0, fan::vec2(w1.x, a.y)},
-        {fan::vec2(w0.x, b.y), w1},
-        {fan::vec2(w0.x, a.y), fan::vec2(a.x, b.y)},
-        {fan::vec2(b.x, a.y), fan::vec2(w1.x, b.y)},
+      // the window cut around the places left out: each piece split into up to four around every hole
+      struct piece_t { fan::vec2 a, b; };
+      std::vector<piece_t> pieces{{origin, origin + display}};
+      auto cut = [&](fan::vec2 h0, fan::vec2 h1) {
+        std::vector<piece_t> next;
+        for (const auto& p : pieces) {
+          fan::vec2 c0(std::max(p.a.x, h0.x), std::max(p.a.y, h0.y));
+          fan::vec2 c1(std::min(p.b.x, h1.x), std::min(p.b.y, h1.y));
+          if (c1.x <= c0.x || c1.y <= c0.y) {
+            next.push_back(p);
+            continue;
+          }
+          next.push_back({p.a, fan::vec2(p.b.x, c0.y)});
+          next.push_back({fan::vec2(p.a.x, c1.y), p.b});
+          next.push_back({fan::vec2(p.a.x, c0.y), fan::vec2(c0.x, c1.y)});
+          next.push_back({fan::vec2(c1.x, c0.y), fan::vec2(p.b.x, c1.y)});
+        }
+        pieces.swap(next);
       };
-      for (const auto& part : parts) {
-        if (part[1].x > part[0].x && part[1].y > part[0].y) {
-          gui::push_clip_rect(part[0], part[1], true);
+      cut(stream_area_min, stream_area_max);
+      if (stream_hole2_shown) {
+        cut(stream_hole2_min, stream_hole2_max);
+      }
+      for (const auto& part : pieces) {
+        if (part.b.x > part.a.x && part.b.y > part.a.y) {
+          gui::push_clip_rect(part.a, part.b, true);
           draw_all();
           gui::pop_clip_rect();
         }

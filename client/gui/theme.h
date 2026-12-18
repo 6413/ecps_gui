@@ -13,6 +13,11 @@
   // the stream view's area, black behind the picture
   bool stream_area_shown = false;
   fan::vec2 stream_area_min, stream_area_max;
+  // a second place the background leaves out: your own preview, when the background shows beside the picture
+  bool stream_hole2_shown = false;
+  fan::vec2 stream_hole2_min, stream_hole2_max;
+  // the background beside the stream picture instead of black bars (saved with the theme)
+  bool stream_bars_backdrop = false;
   // the window is cleared to black while the stream view is up (render_backdrop)
   bool backdrop_black = false;
 

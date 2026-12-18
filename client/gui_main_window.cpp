@@ -1368,10 +1368,22 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
               fill(fan::vec2(a.x, c0.y), fan::vec2(c0.x, c1.y));
               fill(fan::vec2(c1.x, c0.y), fan::vec2(b.x, c1.y));
             };
-            bar(area_min, fan::vec2(area_max.x, p_min.y));
-            bar(fan::vec2(area_min.x, p_max.y), area_max);
-            bar(fan::vec2(area_min.x, p_min.y), fan::vec2(p_min.x, p_max.y));
-            bar(fan::vec2(p_max.x, p_min.y), fan::vec2(area_max.x, p_max.y));
+            if (gui_ptr->stream_bars_backdrop) {
+              // the background beside the picture, no bars: the theme leaves out only the picture and the preview
+              gui_ptr->stream_area_min = p_min;
+              gui_ptr->stream_area_max = p_max;
+              if (o1.x > o0.x && o1.y > o0.y) {
+                gui_ptr->stream_hole2_shown = true;
+                gui_ptr->stream_hole2_min = o0;
+                gui_ptr->stream_hole2_max = o1;
+              }
+            }
+            else {
+              bar(area_min, fan::vec2(area_max.x, p_min.y));
+              bar(fan::vec2(area_min.x, p_max.y), area_max);
+              bar(fan::vec2(area_min.x, p_min.y), fan::vec2(p_min.x, p_max.y));
+              bar(fan::vec2(p_max.x, p_min.y), fan::vec2(area_max.x, p_max.y));
+            }
           }
         }
         gui_ptr->render_fps_counter(size.x);
