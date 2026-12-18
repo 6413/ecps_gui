@@ -28,10 +28,11 @@ namespace {
     h = (h ^ (h >> 13)) * 1274126177u;
     return (f32_t)((h ^ (h >> 16)) & 0xffffff) / (f32_t)0xffffff;
   }
-  // smooth value noise, 0..1, a few octaves
+  // smooth value noise, 0..1, six octaves: the finer ones give the full size pictures detail to keep when the blur
+  // is low
   f32_t builtin_noise(f32_t x, f32_t y, int seed) {
     f32_t sum = 0.f, weight = 0.f, amplitude = 1.f;
-    for (int octave = 0; octave < 4; ++octave) {
+    for (int octave = 0; octave < 6; ++octave) {
       int x0 = (int)std::floor(x), y0 = (int)std::floor(y);
       f32_t fx = x - x0, fy = y - y0;
       fx = fx * fx * (3.f - 2.f * fx);
@@ -113,6 +114,68 @@ namespace {
       }
     }
     return out;
+  }
+
+  // A picture blurred by amount (0 none, 1 frosted glass as the Lantern look): shrunk (each pixel a box average of
+  // the ones it covers) to a width between its own (at most 1920) and 96, by amount on a log scale, then box blurred
+  // three times and drawn stretched with smooth filtering. amount 0: false, the picture is used as it is
+  bool blur_picture(const std::uint8_t* src, int w, int h, int c, f32_t amount, std::vector<std::uint8_t>& out, int& out_w, int& out_h) {
+    if (amount <= 0.001f || w <= 0 || h <= 0 || c <= 0) {
+      return false;
+    }
+    amount = std::min(amount, 1.f);
+    f32_t widest = (f32_t)std::min(w, 1920);
+    int sw = std::clamp((int)std::lround(std::exp(std::log(widest) * (1.f - amount) + std::log(96.f) * amount)), 1, w);
+    int sh = std::max(1, (int)std::lround((f32_t)sw * h / w));
+    // every second pixel is plenty for an average once the picture shrinks at least four times
+    int step = w / sw >= 4 ? 2 : 1;
+    std::vector<f32_t> small((std::size_t)sw * sh * c, 0.f);
+    for (int y = 0; y < sh; ++y) {
+      int y0 = y * h / sh, y1 = std::max(y0 + 1, (y + 1) * h / sh);
+      for (int x = 0; x < sw; ++x) {
+        int x0 = x * w / sw, x1 = std::max(x0 + 1, (x + 1) * w / sw);
+        int count = 0;
+        f32_t* dst = &small[((std::size_t)y * sw + x) * c];
+        for (int yy = y0; yy < y1; yy += step) {
+          for (int xx = x0; xx < x1; xx += step) {
+            const std::uint8_t* s = &src[((std::size_t)yy * w + xx) * c];
+            for (int k = 0; k < c; ++k) {
+              dst[k] += s[k];
+            }
+            ++count;
+          }
+        }
+        for (int k = 0; k < c; ++k) {
+          dst[k] /= (f32_t)std::max(count, 1);
+        }
+      }
+    }
+    std::vector<f32_t> pass(small.size());
+    for (int iteration = 0; iteration < 3; ++iteration) {
+      for (int horizontal = 0; horizontal < 2; ++horizontal) {
+        for (int y = 0; y < sh; ++y) {
+          for (int x = 0; x < sw; ++x) {
+            for (int k = 0; k < c; ++k) {
+              f32_t sum = 0.f;
+              for (int dd = -2; dd <= 2; ++dd) {
+                int sx = horizontal ? std::clamp(x + dd, 0, sw - 1) : x;
+                int sy = horizontal ? y : std::clamp(y + dd, 0, sh - 1);
+                sum += small[((std::size_t)sy * sw + sx) * c + k];
+              }
+              pass[((std::size_t)y * sw + x) * c + k] = sum / 5.f;
+            }
+          }
+        }
+        small.swap(pass);
+      }
+    }
+    out.resize(small.size());
+    for (std::size_t i = 0; i < small.size(); ++i) {
+      out[i] = (std::uint8_t)std::clamp((int)std::lround(small[i]), 0, 255);
+    }
+    out_w = sw;
+    out_h = sh;
+    return true;
   }
 }
 
@@ -355,6 +418,7 @@ void render_thread_t::ecps_gui_t::save_theme() {
     saved["style"] = theme.style;
     saved["background_image"] = background_image;
     saved["background_image_dim"] = background_image_dim;
+    saved["background_blur"] = background_blur;
     saved["text_outline"] = text_outline;
     saved["stream_bars_backdrop"] = stream_bars_backdrop;
     write_to_config("theme", saved);
@@ -406,6 +470,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
     theme.style = std::clamp(saved.value("style", 0), 0, 1);
     background_image = saved.value("background_image", std::string());
     background_image_dim = std::clamp((f32_t)saved.value("background_image_dim", 0.35), 0.f, 0.9f);
+    background_blur = std::min((f32_t)saved.value("background_blur", -1.0), 1.f);
     text_outline = saved.value("text_outline", false);
     stream_bars_backdrop = saved.value("stream_bars_backdrop", false);
   }
@@ -569,6 +634,17 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
           background_image_dim = std::clamp(1.f - strength, 0.f, 0.9f);
         }
         if (gui::is_item_deactivated_after_edit()) {
+          save_theme();
+        }
+      });
+      // how soft the picture is: 0 sharp, 1 frosted glass. Made again when the mouse lets go (it takes a moment)
+      gui::settings_row(fan::tr("Blur"), [&] {
+        f32_t blur = background_blur_amount();
+        if (gui::slider("##theme_background_blur", &blur, 0.f, 1.f, gui::slider_flags_always_clamp)) {
+          background_blur = blur;
+        }
+        if (gui::is_item_deactivated_after_edit()) {
+          refresh_background_image();
           save_theme();
         }
       });
@@ -894,10 +970,11 @@ void render_thread_t::ecps_gui_t::upload_background_frame(const background_video
   }
 
 void render_thread_t::ecps_gui_t::refresh_background_image() {
-    if (background_image_loaded == background_image && background_image_blurred == lantern_style) {
+    f32_t blur = background_blur_amount();
+    if (background_image_loaded == background_image && background_image_blur_loaded == blur) {
       return;
     }
-    background_image_blurred = lantern_style;
+    background_image_blur_loaded = blur;
     if (background_image_texture.valid()) {
       owner->engine.image_unload(background_image_texture);
       background_image_texture = {};
@@ -916,8 +993,8 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
       return;
     }
     if (background_image.rfind("builtin:", 0) == 0) {
-      // already soft: not blurred again for the Lantern look
-      constexpr int w = 480, h = 270;
+      // made at full hd, so a low blur stays sharp, then blurred like any picture
+      constexpr int w = 1920, h = 1080;
       std::vector<std::uint8_t> pixels = make_builtin_background(std::string_view(background_image).substr(8), w, h, !backdrop_linear);
       if (pixels.empty()) {
         background_image_failed = true;
@@ -927,6 +1004,12 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
       info.data = pixels.data();
       info.size = fan::vec2i(w, h);
       info.channels = 4;
+      std::vector<std::uint8_t> blurred;
+      int bw = 0, bh = 0;
+      if (blur_picture(pixels.data(), w, h, 4, blur, blurred, bw, bh)) {
+        info.data = blurred.data();
+        info.size = fan::vec2i(bw, bh);
+      }
       background_image_texture = owner->engine.image_load(info, builtin_background_properties());
       return;
     }
@@ -952,59 +1035,10 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
     info.size = fan::vec2i((int)loaded->size.x, (int)loaded->size.y);
     info.channels = loaded->channels;
     std::vector<std::uint8_t> blurred;
-    if (lantern_style && info.size.x > 0 && info.size.y > 0 && info.channels > 0) {
-      // Lantern: the picture heavily blurred, as frosted glass shows it. Made once on load: shrunk to about 96
-      // pixels across (each a box average of the ones it covers), box blurred three times, then drawn stretched
-      // with smooth filtering
-      int c = info.channels;
-      int sw = std::clamp(info.size.x / 20, 1, 96);
-      int sh = std::max(1, (int)std::lround((f32_t)sw * info.size.y / info.size.x));
-      const auto* src = (const std::uint8_t*)info.data;
-      std::vector<f32_t> small((std::size_t)sw * sh * c, 0.f);
-      for (int y = 0; y < sh; ++y) {
-        int y0 = y * info.size.y / sh, y1 = std::max(y0 + 1, (y + 1) * info.size.y / sh);
-        for (int x = 0; x < sw; ++x) {
-          int x0 = x * info.size.x / sw, x1 = std::max(x0 + 1, (x + 1) * info.size.x / sw);
-          // every second pixel is plenty for an average
-          int count = 0;
-          for (int yy = y0; yy < y1; yy += 2) {
-            for (int xx = x0; xx < x1; xx += 2) {
-              for (int k = 0; k < c; ++k) {
-                small[((std::size_t)y * sw + x) * c + k] += src[((std::size_t)yy * info.size.x + xx) * c + k];
-              }
-              ++count;
-            }
-          }
-          for (int k = 0; k < c; ++k) {
-            small[((std::size_t)y * sw + x) * c + k] /= (f32_t)std::max(count, 1);
-          }
-        }
-      }
-      std::vector<f32_t> pass(small.size());
-      for (int iteration = 0; iteration < 3; ++iteration) {
-        for (int horizontal = 0; horizontal < 2; ++horizontal) {
-          for (int y = 0; y < sh; ++y) {
-            for (int x = 0; x < sw; ++x) {
-              for (int k = 0; k < c; ++k) {
-                f32_t sum = 0.f;
-                for (int d = -2; d <= 2; ++d) {
-                  int sx = horizontal ? std::clamp(x + d, 0, sw - 1) : x;
-                  int sy = horizontal ? y : std::clamp(y + d, 0, sh - 1);
-                  sum += small[((std::size_t)sy * sw + sx) * c + k];
-                }
-                pass[((std::size_t)y * sw + x) * c + k] = sum / 5.f;
-              }
-            }
-          }
-          small.swap(pass);
-        }
-      }
-      blurred.resize(small.size());
-      for (std::size_t i = 0; i < small.size(); ++i) {
-        blurred[i] = (std::uint8_t)std::clamp((int)std::lround(small[i]), 0, 255);
-      }
+    int bw = 0, bh = 0;
+    if (blur_picture((const std::uint8_t*)info.data, info.size.x, info.size.y, info.channels, blur, blurred, bw, bh)) {
       info.data = blurred.data();
-      info.size = fan::vec2i(sw, sh);
+      info.size = fan::vec2i(bw, bh);
     }
     background_image_texture = owner->engine.image_load(info, background_image_properties());
   }

@@ -442,6 +442,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Remove", "移除"},
   {"A picture, GIF or video behind the panels", "面板后面的图片、GIF 或视频"},
   {"Picture strength", "图片强度"},
+  {"Blur", "模糊"},
   {"Background beside the stream", "直播画面旁显示背景"},
   {"The background fills the space beside the stream picture. Off: black bars", "背景填充直播画面旁的空白。关闭：黑边"},
   {"Ready-made", "预设"},
