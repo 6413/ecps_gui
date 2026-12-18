@@ -47,7 +47,7 @@ namespace {
     return sum / weight;
   }
 
-  std::vector<std::uint8_t> make_builtin_background(std::string_view name, int w, int h) {
+  std::vector<std::uint8_t> make_builtin_background(std::string_view name, int w, int h, bool brighten) {
     std::vector<std::uint8_t> out((std::size_t)w * h * 4);
     struct rgb { f32_t r, g, b; };
     auto mix = [](rgb a, rgb b, f32_t t) { t = std::clamp(t, 0.f, 1.f); return rgb{a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; };
@@ -97,6 +97,12 @@ namespace {
         // a little darker at the edges, as a lens
         f32_t edge = spot(u, v, 0.5f, 0.5f, 1.25f);
         f32_t dark = 0.7f + 0.3f * edge;
+        c = rgb{c.r * dark, c.g * dark, c.b * dark};
+        if (brighten) {
+          // the look these numbers were tuned to: before, they went into a linear texture, which shows them lighter
+          c = rgb{255.f * std::pow(c.r / 255.f, 1.f / 2.2f), 255.f * std::pow(c.g / 255.f, 1.f / 2.2f), 255.f * std::pow(c.b / 255.f, 1.f / 2.2f)};
+        }
+        dark = 1.f;
         // a little noise before rounding: dark smooth gradients in 8 bits showed as steps (bands) once stretched
         f32_t dither = builtin_hash(x, y, 99) - 0.5f;
         std::uint8_t* p = &out[((std::size_t)y * w + x) * 4];
@@ -523,12 +529,12 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       for (std::size_t i = 0; i < std::size(builtin_backgrounds); ++i) {
         if (!previews[i].valid()) {
           constexpr int w = 96, h = 54;
-          std::vector<std::uint8_t> pixels = make_builtin_background(builtin_backgrounds[i].name, w, h);
+          std::vector<std::uint8_t> pixels = make_builtin_background(builtin_backgrounds[i].name, w, h, !backdrop_linear);
           fan::image::info_t info;
           info.data = pixels.data();
           info.size = fan::vec2i(w, h);
           info.channels = 4;
-          previews[i] = owner->engine.image_load(info, background_image_properties());
+          previews[i] = owner->engine.image_load(info, builtin_background_properties());
         }
         if (i > 0 && gui::get_content_region_avail().x >= size.x + 8.f) {
           gui::same_line(0, 6.f);
@@ -904,7 +910,7 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
     if (background_image.rfind("builtin:", 0) == 0) {
       // already soft: not blurred again for the Lantern look
       constexpr int w = 480, h = 270;
-      std::vector<std::uint8_t> pixels = make_builtin_background(std::string_view(background_image).substr(8), w, h);
+      std::vector<std::uint8_t> pixels = make_builtin_background(std::string_view(background_image).substr(8), w, h, !backdrop_linear);
       if (pixels.empty()) {
         background_image_failed = true;
         return;
@@ -913,7 +919,7 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
       info.data = pixels.data();
       info.size = fan::vec2i(w, h);
       info.channels = 4;
-      background_image_texture = owner->engine.image_load(info, background_image_properties());
+      background_image_texture = owner->engine.image_load(info, builtin_background_properties());
       return;
     }
     std::string extension = std::filesystem::path(background_image).extension().string();

@@ -33,6 +33,13 @@
     }
     return properties;
   }
+  // the ready backgrounds: always an sRGB texture. In a linear one their dark gradients were stored in steps of
+  // 1/255 of linear light, which show as bands (three shades apart) once stretched over the window
+  fan::graphics::image_load_properties_t builtin_background_properties() const {
+    auto properties = smooth_image();
+    properties.format = fan::graphics::image_format_e::r8g8b8a8_srgb;
+    return properties;
+  }
   fan::graphics::image_t background_image_texture;
   std::string background_image_loaded;
   // the loaded picture is the blurred one of the Lantern look
