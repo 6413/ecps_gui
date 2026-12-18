@@ -431,6 +431,41 @@
   static std::uint32_t badge_fill() {
     return lantern_style ? 0xe0161616u : (0x50u << 24) | (accent_u32 & 0x00ffffffu);
   }
+  // the Lantern look's glass on a panel: a soft light from the top fading out by a third of the way down, and a
+  // brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
+  // what the panel holds. The gui's colours are linear: a little white goes a long way over dark
+  static void glass_sheen() {
+    if (!lantern_style) {
+      return;
+    }
+    auto* list = gui::get_window_draw_list();
+    fan::vec2 pos = gui::get_window_pos();
+    fan::vec2 size = gui::get_window_size();
+    if (size.x < 8.f || size.y < 8.f) {
+      return;
+    }
+    f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
+    list->PushClipRect(pos, pos + size, false);
+    f32_t fade = std::max(size.y * 0.35f, round + 4.f);
+    // the top rounded strip, then strips growing fainter below it (one strip per few pixels)
+    constexpr std::uint32_t top_alpha = 7;
+    list->AddRectFilled(pos, pos + fan::vec2(size.x, round), (top_alpha << 24) | 0xffffffu, round, 0x30 /* top corners */);
+    int strips = std::max(1, (int)((fade - round) / 4.f));
+    f32_t strip = (fade - round) / strips;
+    for (int i = 0; i < strips; ++i) {
+      std::uint32_t alpha = (std::uint32_t)std::lround(top_alpha * (1.f - (i + 0.5f) / strips));
+      if (alpha == 0) {
+        break;
+      }
+      f32_t y = pos.y + round + i * strip;
+      list->AddRectFilled(fan::vec2(pos.x, y), fan::vec2(pos.x + size.x, y + strip + 0.5f), (alpha << 24) | 0xffffffu);
+    }
+    // the lit top edge, along the rounded corners
+    list->PathArcTo(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
+    list->PathArcTo(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
+    list->PathStroke(0x2effffffu, 0, 1.f);
+    list->PopClipRect();
+  }
   static std::uint32_t badge_ink() {
     return lantern_style ? 0xffc8c8c8u : accent_hover_u32;
   }

@@ -1151,7 +1151,7 @@ void render_thread_t::ecps_gui_t::push_theme() {
       color(gui::col_text, shade(0.93f));
       color(gui::col_text_disabled, shade(0.56f));
       // panels darker than the backdrop, as Lantern's sidebar over its blurred picture
-      color(gui::col_child_bg, shade(0.08f, std::clamp(opacity + 0.24f, 0.3f, 1.f)));
+      color(gui::col_child_bg, shade(0.08f, std::clamp(opacity + 0.12f, 0.3f, 1.f)));
       color(gui::col_popup_bg, shade(0.1f, 0.97f));
       color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.11f + 0.6f * k));
       // fields sunk into the glass: darker than the panel, not lighter

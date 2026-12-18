@@ -2578,6 +2578,7 @@ void render_thread_t::ecps_gui_t::render_side_split(int side, fan::vec2 at, fan:
     f32_t top = std::clamp(usable * side_split[side], 120.f, std::max(120.f, usable - 120.f));
     gui::set_cursor_screen_pos(at);
     gui::begin_child(("##side_panel_" + std::to_string(side)).c_str(), fan::vec2(size.x, top), true);
+    glass_sheen();
     render_side_panel_content(side, 0);
     gui::end_child();
     gui::set_cursor_screen_pos(fan::vec2(at.x, at.y + top));
@@ -2602,6 +2603,7 @@ void render_thread_t::ecps_gui_t::render_side_split(int side, fan::vec2 at, fan:
       hot ? accent_hover_u32 : 0x60ffffffu, hot ? 3.f : 2.f);
     gui::set_cursor_screen_pos(fan::vec2(at.x, at.y + top + handle));
     gui::begin_child(("##side_panel_" + std::to_string(side) + "_lower").c_str(), fan::vec2(size.x, size.y - top - handle), true);
+    glass_sheen();
     render_side_panel_content(side, 1);
     gui::end_child();
   }
