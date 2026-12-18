@@ -1293,8 +1293,8 @@
         // Lantern: a round grey pill, lighter at the top like glass, with a faint light edge
         f32_t round = height * 0.45f;
         if (selected || hovered) {
-          list->AddRectFilled(at, at + fan::vec2(width, height), selected ? 0xc0555555u : 0x50404040u, round);
-          list->AddRectFilled(at, at + fan::vec2(width, height * 0.5f), selected ? 0x1cffffffu : 0x0cffffffu, round,
+          list->AddRectFilled(at, at + fan::vec2(width, height), selected ? 0xd0262626u : 0x60181818u, round);
+          list->AddRectFilled(at, at + fan::vec2(width, height * 0.5f), selected ? 0x0affffffu : 0x05ffffffu, round,
             0x30 /* the top corners round (ImDrawFlags_RoundCornersTop), the name isn't visible here */);
           list->AddRect(at, at + fan::vec2(width, height), selected ? 0x30ffffffu : 0x14ffffffu, round, 0, 1.f);
         }

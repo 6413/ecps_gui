@@ -724,9 +724,10 @@ void render_thread_t::ecps_gui_t::upload_background_frame(const background_video
   }
 
 void render_thread_t::ecps_gui_t::refresh_background_image() {
-    if (background_image_loaded == background_image) {
+    if (background_image_loaded == background_image && background_image_blurred == lantern_style) {
       return;
     }
+    background_image_blurred = lantern_style;
     if (background_image_texture.valid()) {
       owner->engine.image_unload(background_image_texture);
       background_image_texture = {};
@@ -765,6 +766,61 @@ void render_thread_t::ecps_gui_t::refresh_background_image() {
     info.data = loaded->data.get();
     info.size = fan::vec2i((int)loaded->size.x, (int)loaded->size.y);
     info.channels = loaded->channels;
+    std::vector<std::uint8_t> blurred;
+    if (lantern_style && info.size.x > 0 && info.size.y > 0 && info.channels > 0) {
+      // Lantern: the picture heavily blurred, as frosted glass shows it. Made once on load: shrunk to about 96
+      // pixels across (each a box average of the ones it covers), box blurred three times, then drawn stretched
+      // with smooth filtering
+      int c = info.channels;
+      int sw = std::clamp(info.size.x / 20, 1, 96);
+      int sh = std::max(1, (int)std::lround((f32_t)sw * info.size.y / info.size.x));
+      const auto* src = (const std::uint8_t*)info.data;
+      std::vector<f32_t> small((std::size_t)sw * sh * c, 0.f);
+      for (int y = 0; y < sh; ++y) {
+        int y0 = y * info.size.y / sh, y1 = std::max(y0 + 1, (y + 1) * info.size.y / sh);
+        for (int x = 0; x < sw; ++x) {
+          int x0 = x * info.size.x / sw, x1 = std::max(x0 + 1, (x + 1) * info.size.x / sw);
+          // every second pixel is plenty for an average
+          int count = 0;
+          for (int yy = y0; yy < y1; yy += 2) {
+            for (int xx = x0; xx < x1; xx += 2) {
+              for (int k = 0; k < c; ++k) {
+                small[((std::size_t)y * sw + x) * c + k] += src[((std::size_t)yy * info.size.x + xx) * c + k];
+              }
+              ++count;
+            }
+          }
+          for (int k = 0; k < c; ++k) {
+            small[((std::size_t)y * sw + x) * c + k] /= (f32_t)std::max(count, 1);
+          }
+        }
+      }
+      std::vector<f32_t> pass(small.size());
+      for (int iteration = 0; iteration < 3; ++iteration) {
+        for (int horizontal = 0; horizontal < 2; ++horizontal) {
+          for (int y = 0; y < sh; ++y) {
+            for (int x = 0; x < sw; ++x) {
+              for (int k = 0; k < c; ++k) {
+                f32_t sum = 0.f;
+                for (int d = -2; d <= 2; ++d) {
+                  int sx = horizontal ? std::clamp(x + d, 0, sw - 1) : x;
+                  int sy = horizontal ? y : std::clamp(y + d, 0, sh - 1);
+                  sum += small[((std::size_t)sy * sw + sx) * c + k];
+                }
+                pass[((std::size_t)y * sw + x) * c + k] = sum / 5.f;
+              }
+            }
+          }
+          small.swap(pass);
+        }
+      }
+      blurred.resize(small.size());
+      for (std::size_t i = 0; i < small.size(); ++i) {
+        blurred[i] = (std::uint8_t)std::clamp((int)std::lround(small[i]), 0, 255);
+      }
+      info.data = blurred.data();
+      info.size = fan::vec2i(sw, sh);
+    }
     background_image_texture = owner->engine.image_load(info, background_image_properties());
   }
 

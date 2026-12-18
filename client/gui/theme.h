@@ -35,6 +35,8 @@
   }
   fan::graphics::image_t background_image_texture;
   std::string background_image_loaded;
+  // the loaded picture is the blurred one of the Lantern look
+  bool background_image_blurred = false;
   bool background_image_failed = false;
   // a GIF plays its frames into the same texture, one at a time
   bool background_animated = false;
