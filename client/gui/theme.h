@@ -438,8 +438,7 @@
   static std::uint32_t badge_fill() {
     return lantern_style ? 0xe0161616u : (0x50u << 24) | (accent_u32 & 0x00ffffffu);
   }
-  // the Lantern look's glass on a panel: a soft light from the top fading out by a third of the way down, and a
-  // brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
+  // the Lantern look's glass on a panel: a brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
   // what the panel holds. The gui's colours are linear: a little white goes a long way over dark
   static void glass_sheen() {
     if (!lantern_style) {
@@ -454,11 +453,13 @@
     f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
     list->PushClipRect(pos, pos + size, false);
     f32_t fade = std::max(size.y * 0.35f, round + 4.f);
-    // the top rounded part evenly lit, then one smooth gradient down to nothing. Strips drawn one under another
-    // overlapped at their seams and showed as lines across the panel
-    constexpr std::uint32_t top = (7u << 24) | 0xffffffu;
-    list->AddRectFilled(pos, pos + fan::vec2(size.x, round), top, round, 0x30 /* top corners */);
-    list->AddRectFilledMultiColor(pos + fan::vec2(0.f, round), pos + fan::vec2(size.x, fade), top, top, 0x00ffffffu, 0x00ffffffu);
+    // No light fading down the panel: a gradient that faint over a dark panel shows as bands, the window has 8 bits
+    // per colour and nothing breaks the steps up (measured in screenshots: steps of 2-3 shades every 10-30 pixels).
+    // Only a thin second line under the edge, so the edge reads as a bevel of glass
+    (void)fade;
+    list->PathArcTo(pos + fan::vec2(round, round + 1.f), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
+    list->PathArcTo(pos + fan::vec2(size.x - round, round + 1.f), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
+    list->PathStroke(0x0cffffffu, 0, 1.f);
     // the lit top edge, along the rounded corners
     list->PathArcTo(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
     list->PathArcTo(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
