@@ -447,19 +447,11 @@
     f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
     list->PushClipRect(pos, pos + size, false);
     f32_t fade = std::max(size.y * 0.35f, round + 4.f);
-    // the top rounded strip, then strips growing fainter below it (one strip per few pixels)
-    constexpr std::uint32_t top_alpha = 7;
-    list->AddRectFilled(pos, pos + fan::vec2(size.x, round), (top_alpha << 24) | 0xffffffu, round, 0x30 /* top corners */);
-    int strips = std::max(1, (int)((fade - round) / 4.f));
-    f32_t strip = (fade - round) / strips;
-    for (int i = 0; i < strips; ++i) {
-      std::uint32_t alpha = (std::uint32_t)std::lround(top_alpha * (1.f - (i + 0.5f) / strips));
-      if (alpha == 0) {
-        break;
-      }
-      f32_t y = pos.y + round + i * strip;
-      list->AddRectFilled(fan::vec2(pos.x, y), fan::vec2(pos.x + size.x, y + strip + 0.5f), (alpha << 24) | 0xffffffu);
-    }
+    // the top rounded part evenly lit, then one smooth gradient down to nothing. Strips drawn one under another
+    // overlapped at their seams and showed as lines across the panel
+    constexpr std::uint32_t top = (7u << 24) | 0xffffffu;
+    list->AddRectFilled(pos, pos + fan::vec2(size.x, round), top, round, 0x30 /* top corners */);
+    list->AddRectFilledMultiColor(pos + fan::vec2(0.f, round), pos + fan::vec2(size.x, fade), top, top, 0x00ffffffu, 0x00ffffffu);
     // the lit top edge, along the rounded corners
     list->PathArcTo(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
     list->PathArcTo(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);

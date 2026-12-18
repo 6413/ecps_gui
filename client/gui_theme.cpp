@@ -64,11 +64,11 @@ namespace {
         rgb c{};
         if (name == "glass") {
           // Lantern's backdrop: a dark scene blurred to mist. Charcoal, cool grey haze, a pale light right of centre
-          c = mix({24, 27, 33}, {11, 12, 15}, v);
-          c = mix(c, {62, 70, 84}, n * n * 0.9f);
-          c = mix(c, {118, 126, 142}, spot(u, v, 0.7f, 0.42f, 0.55f) * 0.55f);
-          c = mix(c, {80, 88, 104}, spot(u, v, 0.18f, 0.2f, 0.45f) * 0.35f);
-          c = mix(c, {6, 7, 9}, spot(u, v, 0.35f, 0.95f, 0.6f) * 0.5f);
+          c = mix({36, 40, 48}, {16, 18, 22}, v);
+          c = mix(c, {84, 92, 108}, n * n * 0.9f);
+          c = mix(c, {150, 158, 176}, spot(u, v, 0.7f, 0.42f, 0.55f) * 0.6f);
+          c = mix(c, {104, 112, 130}, spot(u, v, 0.18f, 0.2f, 0.45f) * 0.4f);
+          c = mix(c, {10, 11, 14}, spot(u, v, 0.35f, 0.95f, 0.6f) * 0.45f);
         }
         else if (name == "dusk") {
           c = mix({28, 22, 58}, {10, 10, 24}, v);
@@ -97,10 +97,12 @@ namespace {
         // a little darker at the edges, as a lens
         f32_t edge = spot(u, v, 0.5f, 0.5f, 1.25f);
         f32_t dark = 0.7f + 0.3f * edge;
+        // a little noise before rounding: dark smooth gradients in 8 bits showed as steps (bands) once stretched
+        f32_t dither = builtin_hash(x, y, 99) - 0.5f;
         std::uint8_t* p = &out[((std::size_t)y * w + x) * 4];
-        p[0] = (std::uint8_t)std::clamp((int)std::lround(c.r * dark), 0, 255);
-        p[1] = (std::uint8_t)std::clamp((int)std::lround(c.g * dark), 0, 255);
-        p[2] = (std::uint8_t)std::clamp((int)std::lround(c.b * dark), 0, 255);
+        p[0] = (std::uint8_t)std::clamp((int)std::lround(c.r * dark + dither), 0, 255);
+        p[1] = (std::uint8_t)std::clamp((int)std::lround(c.g * dark + dither), 0, 255);
+        p[2] = (std::uint8_t)std::clamp((int)std::lround(c.b * dark + dither), 0, 255);
         p[3] = 255;
       }
     }
@@ -1310,7 +1312,8 @@ void render_thread_t::ecps_gui_t::push_theme() {
       color(gui::col_text, shade(0.93f));
       color(gui::col_text_disabled, shade(0.56f));
       // panels darker than the backdrop, as Lantern's sidebar over its blurred picture
-      color(gui::col_child_bg, shade(0.08f, std::clamp(opacity + 0.12f, 0.3f, 1.f)));
+      color(gui::col_child_bg, shade(0.08f, std::clamp(opacity * 0.75f, 0.2f, 1.f)));
+      // (the gui blends in linear light: a panel at 0.75 over a dark picture hid it almost completely)
       color(gui::col_popup_bg, shade(0.1f, 0.97f));
       color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.11f + 0.6f * k));
       // fields sunk into the glass: darker than the panel, not lighter
