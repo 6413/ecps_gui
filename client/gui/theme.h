@@ -438,7 +438,11 @@
   static std::uint32_t badge_fill() {
     return lantern_style ? 0xe0161616u : (0x50u << 24) | (accent_u32 & 0x00ffffffu);
   }
-  // the Lantern look's glass on a panel: a brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
+  // the Lantern look's panel glass, drawn here and only here: ImGui's child colour is clear in that look. As the
+  // child colour, every panel inside a panel (the users list in the channel panel, a log box) laid its veil over
+  // the one around it and the picture behind showed less and less
+  inline static std::uint32_t lantern_panel_u32 = 0;
+  // the Lantern look's glass on a panel: its see-through colour, its edge, a brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
   // what the panel holds. The gui's colours are linear: a little white goes a long way over dark
   static void glass_sheen() {
     if (!lantern_style) {
@@ -452,6 +456,9 @@
     }
     f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
     list->PushClipRect(pos, pos + size, false);
+    // the glass itself, then the edge again (ImGui drew it before this, under the glass)
+    list->AddRectFilled(pos, pos + size, lantern_panel_u32, round);
+    list->AddRect(pos, pos + size, gui::get_color_u32(gui::col_border), round, 0, 1.f);
     f32_t fade = std::max(size.y * 0.35f, round + 4.f);
     // No light fading down the panel: a gradient that faint over a dark panel shows as bands, the window has 8 bits
     // per colour and nothing breaks the steps up (measured in screenshots: steps of 2-3 shades every 10-30 pixels).

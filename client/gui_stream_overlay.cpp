@@ -796,6 +796,7 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       gui::end_child();
       return;
     }
+    glass_sheen();
     auto* rt = get_render_thread();
     auto& io = gui::get_io();
 

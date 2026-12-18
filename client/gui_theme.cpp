@@ -1318,7 +1318,13 @@ void render_thread_t::ecps_gui_t::push_theme() {
       color(gui::col_text, shade(0.93f));
       color(gui::col_text_disabled, shade(0.56f));
       // panels darker than the backdrop, as Lantern's sidebar over its blurred picture
-      color(gui::col_child_bg, shade(0.08f, std::clamp(opacity * 0.75f, 0.2f, 1.f)));
+      {
+        // drawn once per outer panel by glass_sheen, inner panels stay clear (see lantern_panel_u32)
+        fan::color panel = shade(0.08f, std::clamp(opacity * 0.75f, 0.2f, 1.f));
+        auto byte = [](f32_t v) { return (std::uint32_t)std::clamp((int)std::lround(v * 255.f), 0, 255); };
+        lantern_panel_u32 = byte(panel.r) | (byte(panel.g) << 8) | (byte(panel.b) << 16) | (byte(panel.a) << 24);
+        color(gui::col_child_bg, fan::color(0.f, 0.f, 0.f, 0.f));
+      }
       // (the gui blends in linear light: a panel at 0.75 over a dark picture hid it almost completely)
       color(gui::col_popup_bg, shade(0.1f, 0.97f));
       color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.11f + 0.6f * k));

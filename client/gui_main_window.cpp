@@ -411,7 +411,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
 
       gui::push_style_var(gui::style_var_item_spacing, fan::vec2(gui::get_style().ItemSpacing.x, 2.f));
       if (gui::begin_child("##channel_list_panel", fan::vec2(avail_size.x, list_height), true)) {
-        glass_sheen();
         f32_t width = gui::get_content_region_avail().x;
         for (const auto* channel : shown) {
           render_channel_row(*channel, width);
@@ -477,7 +476,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
       bool already_in_selected = has_selection && ecps_backend.is_channel_joined(gui_ptr->selected_channel_id);
       bool is_host_of_selected = already_in_selected && ecps_backend.is_current_user_host_of_channel(gui_ptr->selected_channel_id);
       gui::begin_child("##channel_details_panel", size, true);
-      glass_sheen();
 
       gui::dummy(fan::vec2(6, 0));
       gui::same_line(0, 0);
