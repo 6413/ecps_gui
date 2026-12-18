@@ -131,7 +131,12 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
     }
     applied = theme.style;
   #if defined(_WIN32)
-    static const char* wanted[3] = {"C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/lucon.ttf"};
+    // the log font is Cascadia Mono, as Lantern's logs (measured against its screenshot); Windows 10 before 2022 has
+    // none, Lucida Console then
+    std::error_code cascadia_ec;
+    static const char* mono = std::filesystem::exists("C:/Windows/Fonts/CascadiaMono.ttf", cascadia_ec)
+      ? "C:/Windows/Fonts/CascadiaMono.ttf" : "C:/Windows/Fonts/lucon.ttf";
+    static const char* wanted[3] = {"C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf", mono};
   #else
     // Segoe UI and Lucida Console are Windows' own: elsewhere the engine's fonts stay
     static const char* wanted[3] = {"", "", ""};
@@ -144,6 +149,11 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
       std::string& path = settings->config.interface_.font_paths[t];
       std::error_code ec;
       bool same = !path.empty() && std::filesystem::path(path) == std::filesystem::path(wanted[t]);
+      // Lucida Console was the Lantern log font before: also the theme's own, it is put back like the others
+      bool earlier = t == 2 && !path.empty() && std::filesystem::path(path) == std::filesystem::path("C:/Windows/Fonts/lucon.ttf");
+      if (theme.style != 1 && earlier) {
+        same = true;
+      }
       if (theme.style == 1) {
         if (!same && std::filesystem::exists(wanted[t], ec)) {
           path = wanted[t];
