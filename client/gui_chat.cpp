@@ -2694,29 +2694,45 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
       return;
     }
     if (gui::begin_tab_bar("SettingsTabs")) {
-      if (gui::begin_tab_item(fan::tr("Stream"), nullptr, 0)) {
+      // each tab with a small icon before its name, as the Lantern launcher's menu has. The icon is at the tab's left,
+      // so it still shows when a narrow panel cuts the name short. Spaces in the label make its room; the id after
+      // ### stays the English name, so the chosen tab is remembered whatever the language
+      auto icon_tab = [&](const char* key, icon_e icon, gui::window_flags_t flags = 0) {
+        f32_t icon_size = gui::get_font_size() * 0.9f;
+        f32_t space = std::max(1.f, gui::calc_text_size(" ").x);
+        std::string label(std::size_t(std::ceil((icon_size + 4.f) / space)), ' ');
+        label += fan::tr(key);
+        label += "###";
+        label += key;
+        bool open = gui::begin_tab_item(label, nullptr, flags);
+        fan::vec2 min = gui::get_item_rect_min(), max = gui::get_item_rect_max();
+        fan::vec2 c(min.x + gui::get_style().FramePadding.x + icon_size * 0.5f, (min.y + max.y) * 0.5f);
+        draw_icon(gui::get_window_draw_list(), icon, c, icon_size, gui::get_color_u32(open ? gui::col_text : gui::col_text_disabled));
+        return open;
+      };
+      if (icon_tab("Stream", icon_e::monitor)) {
         window_handler.render_stream_settings_content_compact();
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item(fan::tr("Camera"), nullptr, 0)) {
+      if (icon_tab("Camera", icon_e::camera)) {
         render_camera_tab();
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item(fan::tr("Audio"), nullptr, 0)) {
+      if (icon_tab("Audio", icon_e::speaker)) {
         render_audio_tab();
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item(fan::tr("Chat"), nullptr, 0)) {
+      if (icon_tab("Chat", icon_e::chat)) {
         render_chat_settings_tab();
         gui::end_tab_item();
       }
       bool select_profile = settings_profile_requested;
       settings_profile_requested = false;
-      if (gui::begin_tab_item(fan::tr("Profile"), nullptr, select_profile ? gui::tab_item_flags_set_selected : 0)) {
+      if (icon_tab("Profile", icon_e::users, select_profile ? gui::tab_item_flags_set_selected : 0)) {
         render_profile_settings_tab();
         gui::end_tab_item();
       }
-      if (gui::begin_tab_item(fan::tr("Theme"), nullptr, 0)) {
+      if (icon_tab("Theme", icon_e::palette)) {
         render_theme_tab();
         gui::end_tab_item();
       }
