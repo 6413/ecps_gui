@@ -239,10 +239,8 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
       return; // not made yet: tried again on the next frame
     }
     applied = theme.style;
-    // Lantern's text is more solid: Windows draws the letters' edges darker than FreeType's grey. Coverage times
-    // 1.3 matched it best against a Lantern screenshot (1.0, 1.3 and 1.6 tried)
-    gui::set_font_weight(theme.style == 1 ? 1.3f : 1.f);
-    // and drawn per colour stripe like Windows' ClearType, the coloured letter edges (where the gpu can)
+    // Lantern's text is drawn per colour stripe like Windows' ClearType, the coloured letter edges (where the gpu
+    // can). How solid the letters are is the user's own setting (Text weight in the interface settings)
     gui::set_font_subpixel(theme.style == 1);
   #if defined(_WIN32)
     // the log font is Cascadia Mono, as Lantern's logs (measured against its screenshot); Windows 10 before 2022 has
