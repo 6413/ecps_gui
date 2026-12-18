@@ -1289,8 +1289,20 @@
         }
       }
       auto* list = gui::get_window_draw_list();
-      std::uint32_t fill = selected ? accent_scaled(0.22f) : hovered ? accent_scaled(0.11f) : 0x00000000u;
-      list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.3f);
+      if (lantern_style) {
+        // Lantern: a round grey pill, lighter at the top like glass, with a faint light edge
+        f32_t round = height * 0.45f;
+        if (selected || hovered) {
+          list->AddRectFilled(at, at + fan::vec2(width, height), selected ? 0xc0555555u : 0x50404040u, round);
+          list->AddRectFilled(at, at + fan::vec2(width, height * 0.5f), selected ? 0x1cffffffu : 0x0cffffffu, round,
+            0x30 /* the top corners round (ImDrawFlags_RoundCornersTop), the name isn't visible here */);
+          list->AddRect(at, at + fan::vec2(width, height), selected ? 0x30ffffffu : 0x14ffffffu, round, 0, 1.f);
+        }
+      }
+      else {
+        std::uint32_t fill = selected ? accent_scaled(0.22f) : hovered ? accent_scaled(0.11f) : 0x00000000u;
+        list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.3f);
+      }
       if (selected && !lantern_style) {
         list->AddRectFilled(at + fan::vec2(6.f, height - 2.f), at + fan::vec2(width - 6.f, height), accent_hover_u32, 1.f);
       }

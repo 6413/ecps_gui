@@ -166,11 +166,10 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
 
 int render_thread_t::ecps_gui_t::push_chosen_button() {
     if (theme.style == 1) {
-      // Lantern: a light grey pill with dark text
-      gui::push_style_color(gui::col_button, fan::color(0.48f, 0.48f, 0.5f, 1.f));
-      gui::push_style_color(gui::col_button_hovered, fan::color(0.58f, 0.58f, 0.6f, 1.f));
-      gui::push_style_color(gui::col_text, fan::color(0.01f, 0.01f, 0.012f, 1.f));
-      return 3;
+      // Lantern: a lighter grey pill, white text
+      gui::push_style_color(gui::col_button, fan::color(0.17f, 0.17f, 0.18f, 0.95f));
+      gui::push_style_color(gui::col_button_hovered, fan::color(0.22f, 0.22f, 0.23f, 1.f));
+      return 2;
     }
     gui::push_style_color(gui::col_button, fan::color(0.06f, 0.13f, 0.38f, 1.f));
     gui::push_style_color(gui::col_button_hovered, fan::color(0.08f, 0.18f, 0.5f, 1.f));
@@ -915,7 +914,9 @@ void render_thread_t::ecps_gui_t::render_backdrop() {
     // the lights are the accent's colour and two neighbours of it on the colour wheel, in the gui's colour space
     f32_t hue = theme_hue();
     auto light = [&](f32_t shift, f32_t alpha) {
-      fan::color shown = theme_hsv_to_rgb(hue + shift, 0.95f * theme_saturation(), 1.f);
+      // Lantern: cool grey lights, like a dim blurred picture behind the glass
+      fan::color shown = lantern_style ? fan::color(0.62f + shift, 0.66f + shift, 0.76f, 1.f)
+        : theme_hsv_to_rgb(hue + shift, 0.95f * theme_saturation(), 1.f);
       return fan::color(std::pow(shown.r, 2.2f), std::pow(shown.g, 2.2f), std::pow(shown.b, 2.2f), alpha * theme.glow);
     };
     const glow_t glows[] = {
@@ -1085,13 +1086,14 @@ void render_thread_t::ecps_gui_t::push_theme() {
       color(gui::col_text_disabled, shade(0.56f));
       color(gui::col_child_bg, shade(0.135f, std::clamp(opacity + 0.1f, 0.3f, 1.f)));
       color(gui::col_popup_bg, shade(0.13f, 0.97f));
-      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.18f + 0.6f * k));
-      color(gui::col_frame_bg, shade(0.2f, 0.72f));
-      color(gui::col_frame_bg_hovered, shade(0.26f, 0.82f));
-      color(gui::col_frame_bg_active, shade(0.3f, 0.9f));
-      color(gui::col_button, shade(0.18f, 0.78f));
-      color(gui::col_button_hovered, shade(0.26f, 0.88f));
-      color(gui::col_button_active, shade(0.34f));
+      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.11f + 0.6f * k));
+      // fields sunk into the glass: darker than the panel, not lighter
+      color(gui::col_frame_bg, shade(0.055f, 0.6f));
+      color(gui::col_frame_bg_hovered, shade(0.1f, 0.72f));
+      color(gui::col_frame_bg_active, shade(0.13f, 0.8f));
+      color(gui::col_button, shade(0.2f, 0.55f));
+      color(gui::col_button_hovered, shade(0.28f, 0.7f));
+      color(gui::col_button_active, shade(0.36f, 0.85f));
       color(gui::col_header, shade(0.3f, 0.9f));
       color(gui::col_header_hovered, shade(0.24f, 0.85f));
       color(gui::col_header_active, shade(0.36f));
