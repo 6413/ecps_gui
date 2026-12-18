@@ -442,6 +442,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Remove", "Poista"},
   {"A picture, GIF or video behind the panels", "Kuva, GIF tai video paneelien takana"},
   {"Picture strength", "Kuvan voimakkuus"},
+  {"Shadow instead of outline", "Varjo ääriviivan sijaan"},
+  {"A soft shadow below and right of the text instead of a ring around it", "Pehmeä varjo tekstin alla ja oikealla reunuksen sijaan"},
   {"Blur", "Sumeus"},
   {"Background beside the stream", "Tausta striimin vieressä"},
   {"The background fills the space beside the stream picture. Off: black bars", "Tausta täyttää tilan striimikuvan vierellä. Pois: mustat palkit"},

@@ -420,6 +420,7 @@ void render_thread_t::ecps_gui_t::save_theme() {
     saved["background_image_dim"] = background_image_dim;
     saved["background_blur"] = background_blur;
     saved["text_outline"] = text_outline;
+    saved["text_outline_shadow"] = text_outline_shadow;
     saved["stream_bars_backdrop"] = stream_bars_backdrop;
     write_to_config("theme", saved);
   }
@@ -472,6 +473,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
     background_image_dim = std::clamp((f32_t)saved.value("background_image_dim", 0.35), 0.f, 0.9f);
     background_blur = std::min((f32_t)saved.value("background_blur", -1.0), 1.f);
     text_outline = saved.value("text_outline", false);
+    text_outline_shadow = saved.value("text_outline_shadow", false);
     stream_bars_backdrop = saved.value("stream_bars_backdrop", false);
   }
 
@@ -657,6 +659,10 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       save_theme();
     }
     if (gui::settings_switch(fan::tr("Text outline"), &text_outline, fan::tr("A dark outline around text, readable over a bright picture or video"))) {
+      save_theme();
+    }
+    if (text_outline && gui::settings_switch(fan::tr("Shadow instead of outline"), &text_outline_shadow,
+      fan::tr("A soft shadow below and right of the text instead of a ring around it"))) {
       save_theme();
     }
     gui::settings_row(fan::tr("Lightness"), [&] {
@@ -1265,6 +1271,7 @@ void render_thread_t::ecps_gui_t::push_theme() {
     }
     ++theme_frame;
     gui::set_text_outline(text_outline ? 1.f : 0.f, fan::color(0.f, 0.f, 0.f, 0.85f));
+    gui::set_text_outline_shadow(text_outline_shadow);
     auto color = [this](gui::col_t index, fan::color value) {
       gui::push_style_color(index, value);
       ++theme_colors_pushed;

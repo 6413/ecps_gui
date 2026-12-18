@@ -28,6 +28,8 @@
   f32_t background_image_dim = 0.35f;
   // an outline around all light text, readable over a bright picture or video
   bool text_outline = false;
+  // the outline as a soft shadow down right instead of a ring
+  bool text_outline_shadow = false;
   // The picture's colours are as it looks (sRGB). With a renderer whose screen takes linear colour (Vulkan), a plain
   // texture was taken as linear and brightened once more on the way out: washed out, whitish. An sRGB texture is
   // turned back to linear when it is read, the picture comes out as in the file

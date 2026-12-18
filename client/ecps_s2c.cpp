@@ -153,6 +153,9 @@ ecps_backend_t::ecps_backend_t() {
     if (auto* channel = answered ? answered : backend.find_channel(msg->ChannelID)) {
       channel->session_id = msg->ChannelSessionID;
       channel->join_confirmed = true;
+      // the voice, chat and drawing probes wait for this: sent on the next network pass, not at the next 2 s round.
+      // The voice chat starts as soon as the server answers the voice probe, it waited up to 2 s after the join
+      backend.voice_probed_at = {};
       fan::print("joined channel " + backend.channel_name_of(channel->channel_id));
       // you got in: the same sound the others hear for you
       notify_sounds.request(notify_sounds_t::join);
