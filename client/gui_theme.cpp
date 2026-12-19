@@ -290,6 +290,8 @@ void render_thread_t::ecps_gui_t::apply_theme() {
     lantern_style = theme.style == 1;
     // Lantern's sliders show their value beside the bar, not on it
     gui::set_slider_value_beside(lantern_style);
+    gui::set_switch_checkboxes(lantern_style);
+    gui::set_soft_widgets(lantern_style);
     apply_backdrop_color();
     apply_global_colors();
   }
