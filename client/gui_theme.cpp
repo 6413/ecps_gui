@@ -1241,7 +1241,15 @@ void render_thread_t::ecps_gui_t::render_backdrop() {
       // the window cut around the places left out: each piece split into up to four around every hole
       struct piece_t { fan::vec2 a, b; };
       std::vector<piece_t> pieces{{origin, origin + display}};
+      // edges on whole pixels: the GPU's clip rounds a fractional edge down on both sides of it, which left a row
+      // between two pieces undrawn, a black line across the window
+      for (auto& p : pieces) {
+        p.a = fan::vec2(std::round(p.a.x), std::round(p.a.y));
+        p.b = fan::vec2(std::round(p.b.x), std::round(p.b.y));
+      }
       auto cut = [&](fan::vec2 h0, fan::vec2 h1) {
+        h0 = fan::vec2(std::round(h0.x), std::round(h0.y));
+        h1 = fan::vec2(std::round(h1.x), std::round(h1.y));
         std::vector<piece_t> next;
         for (const auto& p : pieces) {
           fan::vec2 c0(std::max(p.a.x, h0.x), std::max(p.a.y, h0.y));
