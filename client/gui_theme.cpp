@@ -1397,61 +1397,11 @@ void render_thread_t::ecps_gui_t::push_theme() {
     if (theme.style == 1) {
       // Lantern: charcoal glass. Panels a see-through dark grey with a thin light edge, fields and buttons a lighter
       // grey with the same edge, a light grey pill for what is chosen, white ticks and handles, rounder everything
-      auto shade = [](f32_t v, f32_t a = 1.f) { f32_t l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
-      color(gui::col_text, shade(0.93f));
-      color(gui::col_text_disabled, shade(0.56f));
-      // panels darker than the backdrop, as Lantern's sidebar over its blurred picture
-      {
-        // drawn once per outer panel by glass_sheen, inner panels stay clear (see lantern_panel_u32)
-        fan::color panel = shade(0.08f, std::clamp(opacity * 0.75f, 0.2f, 1.f));
-        auto byte = [](f32_t v) { return (std::uint32_t)std::clamp((int)std::lround(v * 255.f), 0, 255); };
-        lantern_panel_u32 = byte(panel.r) | (byte(panel.g) << 8) | (byte(panel.b) << 16) | (byte(panel.a) << 24);
-        color(gui::col_child_bg, fan::color(0.f, 0.f, 0.f, 0.f));
-      }
-      // (the gui blends in linear light: a panel at 0.75 over a dark picture hid it almost completely)
-      color(gui::col_popup_bg, shade(0.1f, 0.97f));
-      color(gui::col_border, fan::color(1.f, 1.f, 1.f, 0.11f + 0.6f * k));
-      // fields sunk into the glass: darker than the panel, not lighter
-      color(gui::col_frame_bg, shade(0.055f, 0.6f));
-      color(gui::col_frame_bg_hovered, shade(0.1f, 0.72f));
-      color(gui::col_frame_bg_active, shade(0.13f, 0.8f));
-      color(gui::col_button, shade(0.2f, 0.55f));
-      color(gui::col_button_hovered, shade(0.28f, 0.7f));
-      color(gui::col_button_active, shade(0.36f, 0.85f));
-      color(gui::col_header, shade(0.3f, 0.9f));
-      color(gui::col_header_hovered, shade(0.24f, 0.85f));
-      color(gui::col_header_active, shade(0.36f));
-      color(gui::col_check_mark, shade(0.95f));
-      color(gui::col_slider_grab, shade(0.85f));
-      color(gui::col_slider_grab_active, shade(1.f));
-      color(gui::col_tab, shade(0.12f, 0.7f));
-      color(gui::col_tab_hovered, shade(0.22f));
-      color(gui::col_tab_selected, shade(0.3f));
-      color(gui::col_tab_selected_overline, shade(0.85f));
-      color(gui::col_tab_dimmed, shade(0.12f, 0.7f));
-      color(gui::col_tab_dimmed_selected, shade(0.22f));
-      color(gui::col_separator, fan::color(1.f, 1.f, 1.f, 0.09f));
-      color(gui::col_separator_hovered, shade(0.5f));
-      color(gui::col_separator_active, shade(0.7f));
-      color(gui::col_table_header_bg, shade(0.14f, 0.8f));
-      color(gui::col_table_border_strong, fan::color(1.f, 1.f, 1.f, 0.1f));
-      color(gui::col_table_border_light, fan::color(1.f, 1.f, 1.f, 0.06f));
-      color(gui::col_scrollbar_grab, shade(0.3f, 0.8f));
-      color(gui::col_scrollbar_grab_hovered, shade(0.4f));
-      color(gui::col_scrollbar_grab_active, shade(0.5f));
-      color(gui::col_menu_bar_bg, shade(0.08f));
-      color(gui::col_title_bg, shade(0.08f));
-      color(gui::col_title_bg_active, shade(0.11f));
-      color(gui::col_text_link, shade(0.85f));
-      color(gui::col_plot_lines, shade(0.8f));
-      var(gui::style_var_frame_rounding, 9.f);
-      var(gui::style_var_child_rounding, 16.f);
-      var(gui::style_var_popup_rounding, 12.f);
-      var(gui::style_var_tab_rounding, 9.f);
-      var(gui::style_var_scrollbar_rounding, 9.f);
-      var(gui::style_var_child_border_size, 1.f);
-      var(gui::style_var_frame_border_size, 1.f);
-      var(gui::style_var_popup_border_size, 1.f);
+      // shared with the web gui (theme_shared.h)
+      fan::color panel = ecps_theme::apply_lantern(opacity, k, color, var);
+      // drawn once per outer panel by glass_sheen, inner panels stay clear
+      auto byte = [](f32_t v) { return (std::uint32_t)std::clamp((int)std::lround(v * 255.f), 0, 255); };
+      lantern_panel_u32 = byte(panel.r) | (byte(panel.g) << 8) | (byte(panel.b) << 16) | (byte(panel.a) << 24);
     }
   }
 

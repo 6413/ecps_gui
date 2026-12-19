@@ -1,5 +1,6 @@
 #include <emscripten.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include "../client/notify_sounds_shared.h"
 
 import std;
@@ -96,6 +97,14 @@ struct ecps_web_t {
     return hsv_to_rgb(h, max > 0 ? d / max : 0, theme.background_brightness);
   }
   void apply_theme() {
+    auto& base_style = gui::get_style();
+    // every theme starts from the style as it was before any theme: Lantern sets colours (text) the others leave
+    static ImGuiStyle untouched = base_style;
+    base_style = untouched;
+    if (theme.style == 1) {
+      // Lantern's backdrop: a cool blue-grey, barely coloured (the client's preset)
+      theme.background = fan::color(std::pow(0.78f, 2.2f), std::pow(0.89f, 2.2f), 1.f, 1.f);
+    }
     const fan::color& A = theme.accent;
     fan::color shown = background_display();
     engine.get_clear_color() = shown;
@@ -153,6 +162,24 @@ struct ecps_web_t {
     style.TabRounding = 5.f;
     style.ScrollbarRounding = 6.f;
     style.WindowBorderSize = 0.f;
+    bool lantern = theme.style == 1;
+    if (lantern) {
+      // the client's Lantern look, from the same code (theme_shared.h)
+      auto set_color = [&](gui::col_t index, fan::color value) { style.Colors[index] = to_display(value); };
+      auto set_var = [&](auto index, auto value) {
+        const ImGuiDataVarInfo* info = ImGui::GetStyleVarInfo((ImGuiStyleVar)index);
+        if (info->Type == ImGuiDataType_Float && info->Count == 1) {
+          *(float*)info->GetVarPtr(&style) = (float)value;
+        }
+      };
+      panel_color = to_display(ecps_theme::apply_lantern(opacity, theme.contrast, set_color, set_var));
+      // cool grey lights behind the glass, as the client's
+      accent_color = fan::color(0.62f, 0.66f, 0.76f, 1.f);
+    }
+    // fan's Lantern widgets: track sliders with the value beside them, switches, pill buttons and the rest
+    gui::set_slider_value_beside(lantern);
+    gui::set_switch_checkboxes(lantern);
+    gui::set_soft_widgets(lantern);
   }
 
   // ---- bridge.js: sharing, the stream's sound, files, fullscreen ----
@@ -2492,6 +2519,7 @@ struct ecps_web_t {
         save_value("themeOpacity", std::to_string(theme.panel_opacity));
         save_value("themeContrast", std::to_string(theme.contrast));
         save_value("themeGlow", std::to_string(theme.glow));
+        save_value("themeStyle", std::to_string(theme.style));
       };
       // the search finds settings in every section, as the app's
       gui::set_next_item_width(-1.f);
@@ -2567,6 +2595,7 @@ struct ecps_web_t {
         const char* name;
         fan::color accent;
         f32_t brightness, opacity, contrast;
+        int style = 0;
       };
       static const preset_t presets[] = {
         {"Blue", fan::color(0.1f, 0.35f, 1.f, 1.f), 0.14f, 0.72f, 0.f},
@@ -2577,8 +2606,10 @@ struct ecps_web_t {
         {"Graphite", fan::color(0.53f, 0.57f, 0.69f, 1.f), 0.09f, 0.8f, 0.f},
         {"Dark", fan::color(0.35f, 0.4f, 0.5f, 1.f), 0.03f, 1.f, 0.f},
         {"High contrast", fan::color(1.f, 0.7f, 0.f, 1.f), 0.02f, 1.f, 1.f},
+        // the client's Lantern: charcoal glass, light grey for what is chosen
+        {"Lantern", fan::color(0.04f, 0.47f, 0.9f, 1.f), 0.1f, 0.88f, 0.f, 1},
       };
-      if (settings_match({"theme", "presets", "blue", "violet", "emerald", "crimson", "amber", "graphite", "dark", "high contrast"})) {
+      if (settings_match({"theme", "presets", "blue", "violet", "emerald", "crimson", "amber", "graphite", "dark", "high contrast", "lantern"})) {
         section("Theme", theme_shown);
         int index = 0;
         for (auto& preset : presets) {
@@ -2590,6 +2621,9 @@ struct ecps_web_t {
             theme.background_brightness = preset.brightness;
             theme.panel_opacity = preset.opacity;
             theme.contrast = preset.contrast;
+            theme.style = preset.style;
+            // Lantern's lights are dimmer, as the client's preset
+            theme.glow = preset.style == 1 ? 0.45f : 1.f;
             apply_theme();
             save_theme();
           }
@@ -3022,6 +3056,11 @@ int main() {
   load_float("themeOpacity", ecps.theme.panel_opacity);
   load_float("themeContrast", ecps.theme.contrast);
   load_float("themeGlow", ecps.theme.glow);
+  {
+    f32_t style = 0.f;
+    load_float("themeStyle", style);
+    ecps.theme.style = (int)style;
+  }
   fan::json accent = ecps.js("load", "themeAccent");
   if (accent.is_string()) {
     ecps.theme.accent = ecps.color_from_hex(accent.get<std::string>(), ecps.theme.accent);
