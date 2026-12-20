@@ -216,6 +216,9 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(Channel_ScreenShare_ViewToShare) {
     s2c_read(Channel_ScreenShare_ViewToShare);
+    if (backend.is_channel_streaming(msg->ChannelID) && (msg->Flag & ProtocolChannel::ScreenShare::ChannelFlag::LossReport)) {
+      backend.share_congestion.on_report(msg->Flag >> 8);
+    }
     if (backend.is_channel_streaming(msg->ChannelID) && (msg->Flag & ProtocolChannel::ScreenShare::ChannelFlag::ResetIDR)) {
       // A viewer on a lossy link asks up to 4 times a second, and every keyframe is big: sent each time, they lose
       // more packets, ask again, and the picture pulses for them while the sharer's own preview looks fine. One a

@@ -107,11 +107,17 @@ struct ProtocolChannel {
         // the host lets viewers play MIDI on its machine. Own flag, so it works without a stream and without
         // letting the viewer drive the mouse and keyboard
         MidiControl = 0x01 << 2,
+        // viewer to sharer, once a second while it loses packets: the high byte of the flag is the loss in percent.
+        // The sharer lowers its bitrate until the reports stop. The server passes the flag on as it is, older
+        // sharers don't look at this bit
+        LossReport = 0x01 << 3,
       };
     };
     struct StreamHeadFlag {
       using _t = uint8_t;
-      enum : _t { KeyFrame = 0x01 };
+      // IntraRefresh: the sharer's encoder renews the picture a part at a time, so a viewer that lost a frame can
+      // decode on (the damage is painted over) instead of freezing until a keyframe
+      enum : _t { KeyFrame = 0x01, IntraRefresh = 0x02 };
     };
   };
 };

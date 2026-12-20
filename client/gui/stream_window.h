@@ -1,5 +1,12 @@
 // Part of ecps_gui_t, included inside the struct by gui.h: full screen, the fps counter, the channel flags.
 
+  // packets lost on the way here in the last second: the sharer sends less for a while (share_congestion_t)
+  void report_viewer_loss(std::uint8_t percent) {
+    backend_queue([percent]() -> fan::event::task_t {
+      co_await ecps_backend.report_loss(percent);
+      });
+  }
+
   void request_idr_reset() {
     backend_queue([]() -> fan::event::task_t {
       co_await ecps_backend.request_idr_reset();

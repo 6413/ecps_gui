@@ -45,6 +45,34 @@ void run_encode_thread() {
       "queued", flow.FrameList.Usage());
   };
 
+  // The bitrate viewers' packet loss asks for (share_congestion_t): the chosen one times the scale, set on the
+  // encoder from here, the thread that encodes. Back up 10% of the way per second once 3 s passed without a report
+  auto follow_congestion = [&] {
+    auto& congestion = ecps_backend.share_congestion;
+    uint64_t now = fan::event::now();
+    static uint64_t last_raise = 0;
+    float scale = congestion.scale.load(std::memory_order_relaxed);
+    if (scale < 1.f && now - congestion.last_report.load(std::memory_order_relaxed) > 3'000'000'000ull &&
+      now - last_raise > 1'000'000'000ull) {
+      last_raise = now;
+      scale = std::min(1.f, scale + std::max(0.05f, (1.f - scale) * 0.1f));
+      congestion.scale.store(scale, std::memory_order_relaxed);
+    }
+    auto& encoder = rt->screen_encoder.encoder_;
+    ecps_backend.share_intra_refresh.store(encoder.uses_intra_refresh(), std::memory_order_relaxed);
+    int chosen = rt->screen_encoder.config_.bitrate;
+    int wanted = std::max(500'000, (int)(chosen * scale));
+    int active = encoder.active_bitrate();
+    if (active > 0 && std::abs(active - wanted) > wanted / 50 && encoder.set_active_bitrate(wanted)) {
+      static float told_scale = 1.f;
+      if (std::abs(scale - told_scale) >= 0.1f || (scale == 1.f && told_scale != 1.f)) {
+        told_scale = scale;
+        fan::print("share: viewers " + std::string(scale < 1.f ? "lose packets" : "lose no more packets") + ", sending at " +
+          fan::number_text(wanted / 1e6, 1) + " of " + fan::number_text(chosen / 1e6, 1) + " Mb/s");
+      }
+    }
+  };
+
   bool was_streaming = false;
   while (!app_stopping.load()) {
     rt = render_thread_ptr.load(std::memory_order_acquire);
@@ -52,6 +80,7 @@ void run_encode_thread() {
 
     if (ecps_backend.is_streaming_to_any_channel()) {
       was_streaming = true;
+      follow_congestion();
     #if ecps_debug_prints >= 1
       report_stats();
     #endif

@@ -540,6 +540,9 @@ fan::event::runv_t<bool> network_tick() {
     auto f = &flow.FrameList[flnr];
 
     uint8_t Flag = f->keyframe ? ecps_backend_t::ProtocolChannel::ScreenShare::StreamHeadFlag::KeyFrame : 0;
+    if (ecps_backend.share_intra_refresh.load(std::memory_order_relaxed)) {
+      Flag |= ecps_backend_t::ProtocolChannel::ScreenShare::StreamHeadFlag::IntraRefresh;
+    }
     uint16_t Possible = (f->vec.size() / 0x400) + !!(f->vec.size() % 0x400);
     uint16_t sent_offset = f->SentOffset;
     bool is_likely_keyframe = f->keyframe || f->vec.size() > 30000;

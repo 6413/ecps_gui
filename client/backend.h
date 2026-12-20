@@ -160,7 +160,9 @@ inline struct ecps_backend_t {
       recovery_callback(std::move(request_data));
     }
 
-    void RequestKeyframe(const char* why);
+    // hold: the frames until the keyframe are held back (the picture freezes). Not after a loss in a stream with
+    // intra refresh: decoded on, the damage is painted over meanwhile
+    void RequestKeyframe(const char* why, bool hold = true);
 
     // a whole frame from the assembler, on to the decoder
     void WriteFramePacket(const frame_assembler_t::frame_t& frame);
@@ -252,6 +254,28 @@ inline struct ecps_backend_t {
   // the decoder needs a keyframe before it can show anything: set when watching starts and when a frame is lost,
   // cleared by the next keyframe. view_keyframe_waits counts the whole frames held back meanwhile
   std::atomic<bool> view_need_keyframe{true};
+  // the watched sharer marks its frames as intra refresh (StreamHeadFlag::IntraRefresh)
+  std::atomic<bool> view_intra_refresh{false};
+  // this computer's encoder uses intra refresh: its frames get the mark
+  std::atomic<bool> share_intra_refresh{false};
+  // Sharing: viewers that lose packets report it (ChannelFlag::LossReport), the bitrate goes down for a while.
+  // scale is the part of the chosen bitrate sent now; it comes back up step by step once the reports stop
+  struct share_congestion_t {
+    std::atomic<float> scale{1.f};
+    std::atomic<uint64_t> last_report{0};   // fan::event::now time
+    std::atomic<uint64_t> last_cut{0};
+    void on_report(int percent) {
+      uint64_t now = fan::event::now();
+      last_report.store(now, std::memory_order_relaxed);
+      // one cut per 700 ms: every viewer reports, and the lower bitrate takes a moment to show in their reports
+      if (now - last_cut.load(std::memory_order_relaxed) < 700'000'000ull) {
+        return;
+      }
+      last_cut.store(now, std::memory_order_relaxed);
+      float factor = percent >= 10 ? 0.6f : percent >= 4 ? 0.75f : 0.85f;
+      scale.store(std::max(0.25f, scale.load(std::memory_order_relaxed) * factor), std::memory_order_relaxed);
+    }
+  } share_congestion;
   std::atomic<uint64_t> view_keyframe_waits{0};
   // a keyframe wait timed out: the decode thread opens the decoder again on its next frame
   std::atomic<bool> view_decoder_reopen{false};
@@ -444,6 +468,8 @@ inline struct ecps_backend_t {
             p.head = true;
             p.possible = head->GetPossible();
             p.keyframe = (head->GetFlag() & ProtocolChannel::ScreenShare::StreamHeadFlag::KeyFrame) != 0;
+            view_intra_refresh.store((head->GetFlag() & ProtocolChannel::ScreenShare::StreamHeadFlag::IntraRefresh) != 0,
+              std::memory_order_relaxed);
             header_size = sizeof(ScreenShare_StreamHeader_Head_t);
           }
           // waiting for a keyframe and this frame is not one: ask at its first packet, not once all of it is here
@@ -1572,6 +1598,24 @@ inline struct ecps_backend_t {
   bool is_viewing_any_channel() const {
     return std::any_of(channel_info.begin(), channel_info.end(),
       [](const channel_info_t& ch) { return ch.is_viewing; });
+  }
+  // this viewer loses packets: told to the sharer of every watched channel, which sends less for a while
+  fan::event::task_t report_loss(uint8_t percent) {
+    std::vector<Protocol_ChannelID_t> viewed;
+    for (const auto& channel : channel_info) {
+      if (channel.is_viewing) {
+        viewed.push_back(channel.channel_id);
+      }
+    }
+    for (auto channel_id : viewed) {
+      Protocol_C2S_t::Channel_ScreenShare_ViewToShare_t rest;
+      std::memset(&rest, 0, sizeof(rest));
+      rest.ChannelID = channel_id;
+      rest.Flag = ProtocolChannel::ScreenShare::ChannelFlag::LossReport | (uint16_t(percent) << 8);
+      if (auto sent = co_await ecps_expected(tcp_write(Protocol_C2S_t::Channel_ScreenShare_ViewToShare, &rest, sizeof(rest))); !sent) {
+        co_return;
+      }
+    }
   }
   fan::event::task_t send_idr_request(Protocol_ChannelID_t channel_id) {
     Protocol_C2S_t::Channel_ScreenShare_ViewToShare_t rest;

@@ -211,9 +211,9 @@ void ecps_backend_t::share_t::CalculateNetworkFlowBucket() {
 #endif
 }
 
-void ecps_backend_t::view_t::RequestKeyframe(const char* why) {
+void ecps_backend_t::view_t::RequestKeyframe(const char* why, bool hold) {
   // whatever broke the picture, the frames after it refer to what is missing: hold them back until the keyframe
-  if (!ecps_backend.view_need_keyframe.exchange(true, std::memory_order_relaxed)) {
+  if (hold && !ecps_backend.view_need_keyframe.exchange(true, std::memory_order_relaxed)) {
     ecps_flick("holding frames back until a keyframe: {}", why);
   }
   // keyframes are big, asking for one per lost frame makes the congestion worse
@@ -501,9 +501,12 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
 
   // a frame before this one was dropped (its resends never came): decoding this one would show blocks until intra
   // refresh swept over them. A keyframe needs nothing before it
+  // With intra refresh (the sharer marks its frames) it is decoded anyway: a moving picture with a damaged part
+  // that is painted over, not a frozen one until a keyframe got through. The keyframe is still asked for, it
+  // repairs it all at once. A decoder that then gives no picture asks again, holding (decode_frame)
   if (frame.after_loss && !frame.keyframe) {
     ecps_flick("frame {} came after one that was lost", frame.sequence);
-    RequestKeyframe("a frame before this one was lost");
+    RequestKeyframe("a frame before this one was lost", !ecps_backend.view_intra_refresh.load(std::memory_order_relaxed));
   }
 
   // after a start or a loss only a keyframe can be decoded cleanly; the frames before it are held back (the last

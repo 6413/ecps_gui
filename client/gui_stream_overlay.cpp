@@ -556,6 +556,13 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
     perf_log.packet_drop = packet_drops_now;
     f32_t frame_loss = frames ? frames_lost * 100.f / frames : 0.f;
     f32_t packet_loss = packets + packets_lost ? packets_lost * 100.f / (packets + packets_lost) : 0.f;
+    // lost on the way (not dropped here): the sharer is told, it lowers its bitrate until the losses stop. A
+    // congested upload loses packets, the keyframes that would repair it most of all, and the picture froze
+    if (watching && packet_loss >= 1.f) {
+      if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
+        rt->ecps_gui.report_viewer_loss((std::uint8_t)std::clamp((int)std::lround(packet_loss), 1, 100));
+      }
+    }
     {
       f32_t ping = (f32_t)ecps_backend.ping_ms;
       perf_log.quality_frame_loss = frame_loss;
