@@ -542,3 +542,40 @@ struct send_debug_t {
   static void raise(std::atomic<std::uint64_t>& value, std::uint64_t to);
 };
 extern send_debug_t send_debug;
+
+// How evenly frames come at one point of the stream (out of the encoder, sent, arrived, shown), for the perf log:
+// 60 frames a second still look like a stutter when they come two at once and then a gap. One thread marks, the gui
+// reads and resets it every 30 s
+struct frame_pacing_t {
+  std::atomic<std::uint64_t> count{0};    // gaps measured
+  std::atomic<std::uint64_t> sum_us{0};
+  std::atomic<std::uint64_t> sum_sq{0};   // us squared, for the spread
+  std::atomic<std::uint64_t> max_us{0};
+  std::atomic<std::uint64_t> uneven{0};   // gaps over 1.5x the usual one: a frame came late (the next comes early)
+  std::uint64_t last_ns = 0;              // the marking thread's own
+  double usual_us = 0;
+
+  void mark(std::uint64_t now_ns) {
+    std::uint64_t previous = last_ns;
+    last_ns = now_ns;
+    if (!previous || now_ns <= previous) {
+      return;
+    }
+    std::uint64_t us = (now_ns - previous) / 1000;
+    // a pause (a still screen, the stream stopped) isn't a stutter
+    if (us > 500'000) {
+      return;
+    }
+    if (usual_us > 0 && us > usual_us * 1.5) {
+      uneven.fetch_add(1, std::memory_order_relaxed);
+    }
+    usual_us = usual_us > 0 ? usual_us * 0.95 + us * 0.05 : (double)us;
+    count.fetch_add(1, std::memory_order_relaxed);
+    sum_us.fetch_add(us, std::memory_order_relaxed);
+    sum_sq.fetch_add(us * us, std::memory_order_relaxed);
+    send_debug_t::raise(max_us, us);
+  }
+  // "16.7 ms apart, +-2.1 (longest 41 ms, 3% late)", and starts over
+  std::string take();
+};
+extern frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;

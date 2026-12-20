@@ -498,6 +498,7 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
 #endif
 
   ecps_backend.view_frames_assembled.fetch_add(1, std::memory_order_relaxed);
+  pacing_arrived.mark(fan::event::now());
 
   // a frame before this one was dropped (its resends never came): decoding this one would show blocks until intra
   // refresh swept over them. A keyframe needs nothing before it

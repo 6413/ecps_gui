@@ -136,6 +136,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       static int display_frame_count = 0;
 
       display_frame_count++;
+      pacing_shown.mark(fan::event::now());
       if (display_fps_timer.elapsed() >= 1e+9) {
         render_thread_instance.displayed_fps = static_cast<float>(display_frame_count) * 1e+9 / display_fps_timer.elapsed();
         display_frame_count = 0;
@@ -595,6 +596,7 @@ fan::event::runv_t<bool> network_tick() {
     flow.FrameList.unlrec(flnr);
     ++ecps_backend.share.frame_index;
     send_debug.sent.fetch_add(1, std::memory_order_relaxed);
+    pacing_sent.mark(fan::event::now());
   }
 
   if (pass_chunks || bucket_stop) {

@@ -263,6 +263,18 @@ midi_host_t midi_host;
 remote_logs_t remote_logs;
 updater_t updater;
 send_debug_t send_debug;
+frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;
+
+std::string frame_pacing_t::take() {
+  std::uint64_t n = count.exchange(0), sum = sum_us.exchange(0), sq = sum_sq.exchange(0), longest = max_us.exchange(0),
+    late = uneven.exchange(0);
+  if (!n) {
+    return "no frames";
+  }
+  double mean = (double)sum / n, spread = std::sqrt(std::max(0.0, (double)sq / n - mean * mean));
+  return fan::number_text(mean / 1000, 1) + " ms apart +-" + fan::number_text(spread / 1000, 1) + " (longest " +
+    fan::number_text(longest / 1000.0, 0) + " ms, " + fan::number_text(100.0 * late / n, 1) + "% late)";
+}
 
 render_thread_t* get_render_thread() {
   return render_thread_ptr.load(std::memory_order_acquire);

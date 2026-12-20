@@ -329,6 +329,7 @@ void run_encode_thread() {
           f->ParitySent = 0;
           f->keyframe = is_keyframe;
           send_debug.queued.fetch_add(1, std::memory_order_relaxed);
+          pacing_encoded.mark(fan::event::now());
           send_debug.queued_bytes_total.fetch_add(f->vec.size(), std::memory_order_relaxed);
           send_debug_t::raise(send_debug.max_queue, flow.FrameList.Usage());
         }

@@ -757,6 +757,8 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           " packets each, " + fan::number_text(p.passes ? p.send_us / 1000.0 / p.passes : 0.0, 2) + " ms each (longest " +
           fan::number_text(p.max_send_us / 1000.0, 1) + " ms), " + std::to_string(p.cap_stops) + " stopped at the packet limit, " +
           std::to_string(p.bucket_stops) + " at the bitrate budget, longest stall " + fan::number_text(p.max_gap_us / 1000.0, 1) + " ms");
+        // uneven out of the encoder: the screen gives frames in bunches. Even there but not when sent: the send pacing
+        fan::print("perf: frame spacing out of the encoder " + pacing_encoded.take() + ", sent " + pacing_sent.take());
       }
       reset_sums();
       {
@@ -776,6 +778,8 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           fan::number_text(ecps_backend.ping_ms, 0) + " ms, shown " + fan::number_text(rt->displayed_fps, 0) + "/s, window draws " +
           fan::number_text(draw_rate.fps.load(std::memory_order_relaxed), 0) + "/s (slowest " +
           fan::number_text(draw_rate.slowest_ms.load(std::memory_order_relaxed), 0) + " ms)");
+        // uneven on arrival but even at the sharer: the network. Even on arrival, uneven shown: this computer
+        fan::print("perf: frame spacing arrived " + pacing_arrived.take() + ", shown " + pacing_shown.take());
       }
     }
   }
