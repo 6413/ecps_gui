@@ -49,9 +49,32 @@ struct log_capture_t {
     // a windowed build (releases): no console, so what is printed goes to a file. The working folder is the exe's
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
     if (out == nullptr || out == INVALID_HANDLE_VALUE) {
-      std::remove(log_prev_path);
-      std::rename(log_path, log_prev_path);
-      file = std::fopen(log_path, "wb");
+      // After an update the new run starts while the old one still writes its last lines. It removed the .prev
+      // file, could not rename the open log, then cut the log to nothing under the old run, which wrote on at its
+      // own place (a long gap of empty bytes, the update's lines lost). Now: the log is opened so that it can be
+      // renamed while open (the old run's last lines follow it into .prev), the rename replaces .prev in one step
+      // (no .prev lost when it fails), and when it can not be renamed (a version before this one has it open)
+      // the new run adds to its end instead of cutting it
+      bool moved = MoveFileExW(L"ecps_log.txt", L"ecps_log.prev.txt", MOVEFILE_REPLACE_EXISTING) != 0;
+      HANDLE handle = CreateFileW(L"ecps_log.txt", FILE_APPEND_DATA | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, moved ? CREATE_ALWAYS : OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (handle != INVALID_HANDLE_VALUE) {
+        int fd = _open_osfhandle((intptr_t)handle, _O_APPEND | _O_BINARY);
+        if (fd >= 0) {
+          file = _fdopen(fd, "ab");
+          if (!file) {
+            _close(fd);
+          }
+        }
+        else {
+          CloseHandle(handle);
+        }
+      }
+      if (file && !moved) {
+        static constexpr char separator[] = "\n---- a new run (the one before still had this file open) ----\n";
+        std::fwrite(separator, 1, sizeof(separator) - 1, file);
+      }
     }
 #endif
     hook(1);
