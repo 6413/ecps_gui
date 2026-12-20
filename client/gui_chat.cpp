@@ -2627,6 +2627,11 @@ void render_thread_t::ecps_gui_t::render_side_panel_content(int side, int group)
     else if (shown == side_channels) {
       window_handler.render_channels_content();
     }
+    else if (shown == side_debug) {
+      gui::begin_child("##debug_panel", fan::vec2(0, 0));
+      render_debug_content(true);
+      gui::end_child();
+    }
     else {
       render_settings_search();
     }

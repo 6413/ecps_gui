@@ -1028,14 +1028,15 @@
   // ---- the panels of the main view: Channels, Settings and Chat. Each is open or closed and sits on the right, at
   // the bottom or on the left: drag its tab near an edge of the stream. Those on the same side share one panel with
   // a tab each. Channels starts open on the left. The sides, sizes and what is open are kept in the config
-  enum side_panel_e { side_settings, side_chat, side_channels, side_panel_count };
-  bool side_open[side_panel_count] = {false, false, true};
-  int side_of[side_panel_count] = {0, 0, 2}; // 0 right, 1 bottom, 2 left
+  // Debug: the Debug tab's numbers and graphs beside the stream, so a stream can be watched while they move
+  enum side_panel_e { side_settings, side_chat, side_channels, side_debug, side_panel_count };
+  bool side_open[side_panel_count] = {false, false, true, false};
+  int side_of[side_panel_count] = {0, 0, 2, 0}; // 0 right, 1 bottom, 2 left
   // the tab shown on each side when panels share it, and [3] in full screen, where Settings and Chat share one panel
   int side_front[4] = {-1, -1, -1, -1};
   // the left and right sides split in two, one above the other: a panel dropped on the lower half of a side goes
   // under the others there. Each half has its own tabs. side_split is how much of the height the upper half takes
-  bool side_lower[side_panel_count] = {false, false, false};
+  bool side_lower[side_panel_count] = {false, false, false, false};
   int side_front_lower[3] = {-1, -1, -1};
   f32_t side_split[3] = {0.5f, 0.5f, 0.5f};
   int side_panel_drop_lower = 0;
@@ -1062,7 +1063,8 @@
   f32_t side_grip_alpha[3] = {};
 
   static const char* side_panel_name(int panel) {
-    return panel == side_chat ? fan::tr("Chat") : panel == side_channels ? fan::tr("Channels") : fan::tr("Settings");
+    return panel == side_chat ? fan::tr("Chat") : panel == side_channels ? fan::tr("Channels") :
+      panel == side_debug ? fan::tr("Debug") : fan::tr("Settings");
   }
   // the panels open on a side, hidden or not
   std::vector<int> panels_docked(int side) {
@@ -1115,7 +1117,7 @@
       (panel != side_channels && is_fullscreen_stream && side_shown(-2) == panel));
   }
   bool any_side_panel_open() const {
-    return side_open[side_settings] || side_open[side_chat] || side_open[side_channels];
+    return side_open[side_settings] || side_open[side_chat] || side_open[side_channels] || side_open[side_debug];
   }
   // Settings or Chat: what full screen shows beside the stream
   void sync_panels_shown() {
@@ -1133,11 +1135,13 @@
       side_of[side_settings] = std::clamp(layout.value("settings_side", layout.value("side", 0)), 0, 2);
       side_of[side_chat] = std::clamp(layout.value("chat_side", side_of[side_settings]), 0, 2);
       side_of[side_channels] = std::clamp(layout.value("channels_side", 2), 0, 2);
+      side_of[side_debug] = std::clamp(layout.value("debug_side", 0), 0, 2);
       side_panel_height = layout.value("height", side_panel_height);
       stream_settings.settings_panel_width = layout.value("width", stream_settings.settings_panel_width);
       side_left_width = layout.value("left_width", 0.f);
-      if (layout.contains("lower") && layout["lower"].is_array() && layout["lower"].size() == side_panel_count) {
-        for (int panel = 0; panel < side_panel_count; ++panel) {
+      // a layout saved before Debug was a panel has one entry less: the ones it has are used
+      if (layout.contains("lower") && layout["lower"].is_array() && layout["lower"].size() >= 3) {
+        for (int panel = 0; panel < std::min<int>(side_panel_count, (int)layout["lower"].size()); ++panel) {
           side_lower[panel] = layout["lower"][panel].is_boolean() && layout["lower"][panel].get<bool>();
         }
       }
@@ -1149,8 +1153,8 @@
         }
       }
       window_handler.channels_list_height = layout.value("channels_list_height", 0.f);
-      if (layout.contains("open") && layout["open"].is_array() && layout["open"].size() == side_panel_count) {
-        for (int panel = 0; panel < side_panel_count; ++panel) {
+      if (layout.contains("open") && layout["open"].is_array() && layout["open"].size() >= 3) {
+        for (int panel = 0; panel < std::min<int>(side_panel_count, (int)layout["open"].size()); ++panel) {
           side_open[panel] = layout["open"][panel].is_boolean() && layout["open"][panel].get<bool>();
         }
       }
@@ -1168,6 +1172,7 @@
     layout["settings_side"] = side_of[side_settings];
     layout["chat_side"] = side_of[side_chat];
     layout["channels_side"] = side_of[side_channels];
+    layout["debug_side"] = side_of[side_debug];
     layout["height"] = side_panel_height;
     layout["width"] = stream_settings.settings_panel_width;
     layout["left_width"] = side_left_width;
@@ -1329,6 +1334,8 @@
 
   // a panel: its tabs and the one shown
   void render_side_panel_content(int side = -1, int group = 0);
+  // the Debug tab's rows and graphs; in_panel: drawn in a side panel, the stream stays shown
+  void render_debug_content(bool in_panel);
   void render_settings_search();
 
   // a side with panels above and below: both halves and the line between them, which drags the split

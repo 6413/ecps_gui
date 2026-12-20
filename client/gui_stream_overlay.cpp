@@ -775,9 +775,23 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       rt->network_frame.set_size(0);
     }
     owner->engine.viewport_set(owner->engine.orthographic_render_view.viewport, 0, owner->engine.window.get_size());
+    // the same beside the stream, in a panel of the main view
+    if (gui::button(fan::tr("Show beside the stream"))) {
+      open_side_panel(side_debug);
+      window_handler.current_tab = 1;
+    }
+    render_debug_content(false);
+}
+
+void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
+    (void)in_panel;
 
 
     auto number = [](double value, int decimals) { return fan::number_text(value, decimals); };
+    // megabytes as "812 MB", from 1024 on as "11.0 GB"
+    auto memory_text = [](double mb) {
+      return mb >= 1024.0 ? fan::number_text(mb / 1024.0, 1) + " GB" : fan::number_text(mb, 0) + " MB";
+    };
     f32_t value_column = gui::get_cursor_pos_x() + gui::calc_text_size(fan::tr("Viewers may play here")).x + 28.f;
     auto row = [value_column](const char* label, const std::string& value) {
       f32_t start = gui::get_cursor_pos_x();
@@ -824,10 +838,16 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
         list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
       }
       list->PathStroke(fan::color(0.45f, 0.85f, 0.55f, 1.f).get_gui_color(), 0, 1.5f);
-      std::string text = fan::trf("{}  now {}, peak {} {}", fan::tr(label), number(history.values[(history.head + count - 1) % count], 0),
-        number(peak, 0), unit);
+      // memory graphs (unit MB) say each value with its own unit, GB from 1024 MB on
+      bool memory = std::strcmp(unit, "MB") == 0;
+      auto value_text = [&](f32_t value) { return memory ? memory_text(value) : number(value, 0); };
+      f32_t now_value = history.values[(history.head + count - 1) % count];
+      std::string text = memory ? fan::trf("{}  now {}, peak {}", fan::tr(label), value_text(now_value), value_text(peak)) :
+        fan::trf("{}  now {}, peak {} {}", fan::tr(label), value_text(now_value), value_text(peak), unit);
       if (second && second_label) {
-        text += fan::trf(",  {} {} {}", fan::tr(second_label), number(second->values[(second->head + count - 1) % count], 0), unit);
+        f32_t second_value = second->values[(second->head + count - 1) % count];
+        text += memory ? fan::trf(",  {} {}", fan::tr(second_label), value_text(second_value)) :
+          fan::trf(",  {} {} {}", fan::tr(second_label), value_text(second_value), unit);
       }
       list->AddText(min + fan::vec2(6.f, 3.f), fan::color(1, 1, 1, 0.6f).get_gui_color(), text.c_str());
       gui::dummy(size);
@@ -853,11 +873,11 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
     {
       fan::graphics::vram_usage_t vram;
       if (fan::graphics::get_vram_usage(vram)) {
-        row(fan::tr("GPU memory"), fan::trf("{} MB of {} MB (may use {} MB)", number(vram.used / 1048576.0, 0),
-          number(vram.total / 1048576.0, 0), number(vram.budget / 1048576.0, 0)));
+        row(fan::tr("GPU memory"), fan::trf("{} of {} (may use {})", memory_text(vram.used / 1048576.0),
+          memory_text(vram.total / 1048576.0), memory_text(vram.budget / 1048576.0)));
         if (vram.card_used) {
-          row(fan::tr("Whole card"), fan::trf("{} MB of {} MB used by all programs", number(vram.card_used / 1048576.0, 0),
-            number(vram.total / 1048576.0, 0)));
+          row(fan::tr("Whole card"), fan::trf("{} of {} used by all programs", memory_text(vram.card_used / 1048576.0),
+            memory_text(vram.total / 1048576.0)));
         }
         if (int percent = ecps_backend.share_gpu_memory_percent.load(std::memory_order_relaxed); percent < 100) {
           row(fan::tr("Stream size"), fan::trf("{}% (the graphics card's memory is almost full)", percent));
