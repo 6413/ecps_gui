@@ -386,6 +386,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", "显存快满了：你的直播以 {}% 尺寸发送。降低游戏设置后会自动恢复"},
   {"Stream size", "直播尺寸"},
   {"Debug panel", "调试面板"},
+  {"GPU memory almost full: stream at {}% size", "显存快满了：直播以 {}% 尺寸发送"},
+  {"The game uses almost all of the graphics card's memory, so your stream is sent smaller. Lower the game's settings and it goes back up by itself", "游戏几乎占满了显存，所以你的直播以更小尺寸发送。降低游戏设置后会自动恢复"},
   {"Whole card", "整张显卡"},
   {"{} of {} used by all programs", "所有程序共用 {} / {}"},
   {"GPU memory, whole card", "显存（整张显卡）"},

@@ -386,6 +386,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", "Näytönohjaimen muisti on melkein täynnä: striimisi lähetetään {} %:n koossa. Laske pelin asetuksia, niin se palaa ylös"},
   {"Stream size", "Striimin koko"},
   {"Debug panel", "Vianetsintäpaneeli"},
+  {"GPU memory almost full: stream at {}% size", "Näytönohjaimen muisti melkein täynnä: striimi {} %:n koossa"},
+  {"The game uses almost all of the graphics card's memory, so your stream is sent smaller. Lower the game's settings and it goes back up by itself", "Peli käyttää melkein kaiken näytönohjaimen muistin, joten striimisi lähetetään pienempänä. Laske pelin asetuksia, niin se palaa ylös itsestään"},
   {"Whole card", "Koko kortti"},
   {"{} of {} used by all programs", "{} / {} kaikkien ohjelmien käytössä"},
   {"GPU memory, whole card", "Näytönohjaimen muisti, koko kortti"},

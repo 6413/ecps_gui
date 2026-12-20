@@ -1406,15 +1406,53 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
         gui_ptr->draw_host_cursor();
         gui_ptr->draw_pen();
 
-        // sharing at a smaller size because the graphics card's memory is full: said at the bottom of the stream view
-        if (int percent = ecps_backend.share_gpu_memory_percent.load(std::memory_order_relaxed);
-          percent < 100 && ecps_backend.is_streaming_to_any_channel()) {
-          std::string note = fan::trf("Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", percent);
-          fan::vec2 text = gui::calc_text_size(note);
-          fan::vec2 at(gui::get_window_pos().x + (stream_area.x - text.x) * 0.5f, gui::get_window_pos().y + stream_area.y - text.y - 18.f);
-          auto* list = gui::get_window_draw_list();
-          list->AddRectFilled(at - fan::vec2(12.f, 6.f), at + text + fan::vec2(12.f, 6.f), 0xd0102040u, (text.y + 12.f) * 0.5f);
-          list->AddText(at, 0xff80d0ffu, note.c_str());
+        // sharing at a smaller size because the graphics card's memory is full: a small note at the top of the stream
+        // view (the toolbar is at the bottom). It fades out after 8 s and its X hides it; a new size shows it again.
+        // The longer explanation is its tooltip
+        {
+          static int note_percent = 100;
+          static std::chrono::steady_clock::time_point note_since;
+          static bool note_closed = false;
+          int percent = ecps_backend.share_gpu_memory_percent.load(std::memory_order_relaxed);
+          if (!ecps_backend.is_streaming_to_any_channel()) {
+            percent = 100;
+          }
+          if (percent != note_percent) {
+            note_percent = percent;
+            note_since = std::chrono::steady_clock::now();
+            note_closed = false;
+          }
+          f32_t age = std::chrono::duration<f32_t>(std::chrono::steady_clock::now() - note_since).count();
+          f32_t alpha = std::clamp(9.f - age, 0.f, 1.f); // 8 s, then a second of fading
+          if (percent < 100 && !note_closed && alpha > 0.f) {
+            std::string note = fan::trf("GPU memory almost full: stream at {}% size", percent);
+            fan::vec2 text = gui::calc_text_size(note);
+            f32_t pad = 10.f, close = text.y;
+            fan::vec2 size(text.x + close + pad * 3.f, text.y + pad);
+            fan::vec2 base = gui::get_window_pos();
+            fan::vec2 at(base.x + std::max(8.f, (stream_area.x - size.x) * 0.5f), base.y + 10.f);
+            auto* list = gui::get_window_draw_list();
+            auto faded = [alpha](std::uint32_t color) {
+              return (color & 0x00ffffffu) | ((std::uint32_t)(((color >> 24) & 0xff) * alpha) << 24);
+            };
+            list->AddRectFilled(at, at + size, faded(0xc8101418u), size.y * 0.5f);
+            list->AddText(at + fan::vec2(pad, pad * 0.5f), faded(0xff9fd8ffu), note.c_str());
+            gui::set_cursor_screen_pos(at);
+            gui::invisible_button("##gpu_memory_note", fan::vec2(text.x + pad * 1.5f, size.y));
+            if (gui::is_item_hovered()) {
+              note_since = std::chrono::steady_clock::now(); // stays while the mouse is on it
+              gui::set_tooltip(fan::tr("The game uses almost all of the graphics card's memory, so your stream is sent smaller. Lower the game's settings and it goes back up by itself"));
+            }
+            fan::vec2 x_at(at.x + text.x + pad * 2.f, at.y + pad * 0.5f);
+            gui::set_cursor_screen_pos(x_at);
+            if (gui::invisible_button("##gpu_memory_note_close", fan::vec2(close, close))) {
+              note_closed = true;
+            }
+            std::uint32_t x_color = faded(gui::is_item_hovered() ? 0xffffffffu : 0xa0ffffffu);
+            f32_t inset = close * 0.28f;
+            list->AddLine(x_at + fan::vec2(inset, inset), x_at + fan::vec2(close - inset, close - inset), x_color, 1.5f);
+            list->AddLine(x_at + fan::vec2(close - inset, inset), x_at + fan::vec2(inset, close - inset), x_color, 1.5f);
+          }
         }
 
         if (rt->network_frame.get_image() == engine.default_texture) {

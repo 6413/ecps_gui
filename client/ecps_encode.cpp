@@ -74,13 +74,13 @@ void run_encode_thread() {
   };
 
   // The graphics card's memory nearly full while sharing (a game took it): what doesn't fit spills to the computer's
-  // memory, the encoder slows down and the stream chokes. The picture is made smaller a step at a time (75%, 50%),
+  // memory, the encoder slows down and the stream chokes. The picture is made smaller a step at a time (90, 80, 70%),
   // which takes less of the memory and less work, and goes back up when there is room again (game settings lowered).
   // Once a second; a step down needs 3 s of a full card, a step up 15 s of room, so it doesn't swing
   int gpu_memory_step = 0;
   uint64_t gpu_memory_checked = 0, gpu_memory_full_since = 0, gpu_memory_room_since = 0, gpu_memory_changed = 0;
   auto set_gpu_memory_step = [&](int step, const fan::graphics::vram_usage_t* vram) {
-    static constexpr float scales[] = {1.f, 0.75f, 0.5f};
+    static constexpr float scales[] = {1.f, 0.9f, 0.8f, 0.7f};
     gpu_memory_step = step;
     gpu_memory_changed = fan::event::now();
     rt->screen_encoder.encoder_.set_output_scale(scales[step]);
@@ -114,7 +114,7 @@ void run_encode_thread() {
     if (full) {
       gpu_memory_room_since = 0;
       gpu_memory_full_since = gpu_memory_full_since ? gpu_memory_full_since : now;
-      if (gpu_memory_step < 2 && now - gpu_memory_full_since > 3'000'000'000ull && now - gpu_memory_changed > 10'000'000'000ull) {
+      if (gpu_memory_step < 3 && now - gpu_memory_full_since > 3'000'000'000ull && now - gpu_memory_changed > 10'000'000'000ull) {
         set_gpu_memory_step(gpu_memory_step + 1, &vram);
       }
       return;
