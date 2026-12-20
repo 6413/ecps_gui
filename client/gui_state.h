@@ -8,6 +8,7 @@
 
 #include "gui/theme_shared.h"
 #include "gui/window_monitor.h"
+#include "startup_time.h"
 
 struct render_thread_t {
   render_thread_t();

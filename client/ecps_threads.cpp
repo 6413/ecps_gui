@@ -2,6 +2,7 @@
 #include "gui_std.h" // precompiled, first
 #include "app_state.h"
 #include "ecps_threads.h"
+#include "startup_time.h"
 
 
 void run_render_thread(std::promise<void>& render_thread_promise) {
@@ -15,6 +16,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     !render_thread_instance.should_stop.load()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  fan::print("startup: decoder ready, drawing starts at " + std::to_string(startup_ms()) + " ms");
   while (!render_thread_instance.engine.should_close() && !render_thread_instance.should_stop.load()) {
     {
       std::lock_guard<std::mutex> lock(render_thread_instance.screen_decoder.mutex);
@@ -203,12 +205,14 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     if (render_thread_instance.own_frame.get_size() != fan::vec2(0, 0)) {
       render_thread_instance.own_frame.set_size(fan::vec2(0, 0));
     }
-    render_thread_instance.render([] {});
-    // the first frame drawn: from the log's times, how long the start took until the window showed
     static bool first_drawn = false;
+    std::int64_t frame_began = first_drawn ? 0 : startup_ms();
+    render_thread_instance.render([] {});
+    // the first frame drawn: how long the start took until the window showed, and the first frame's own share
     if (!first_drawn) {
       first_drawn = true;
-      fan::print("window shown");
+      std::int64_t shown = startup_ms();
+      fan::print("window shown at " + std::to_string(shown) + " ms (the first frame took " + std::to_string(shown - frame_began) + " ms)");
     }
     notify_sounds.tick(render_thread_instance.ecps_gui.stream_settings.notify_volume);
     {

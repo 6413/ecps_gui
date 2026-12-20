@@ -2,6 +2,7 @@
 // module, building the class's member initializers from it crashed MSVC (C1001)
 
 render_thread_t::render_thread_t() {
+    fan::print("startup: window and graphics ready at " + std::to_string(startup_ms()) + " ms");
     window_icon = engine.image_load("icons/ecps_logo.png");
 
     request_precise_timers();
@@ -36,6 +37,7 @@ render_thread_t::render_thread_t() {
     if (!own_decoder.open()) {
       fan::print("Failed to open the own preview decoder");
     }
+    fan::print("startup: video encoder and decoders opened at " + std::to_string(startup_ms()) + " ms");
     screen_decoder.reload_codec_cb = [this]() {
       ecps_gui.request_idr_reset();
     };

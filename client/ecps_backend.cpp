@@ -257,6 +257,8 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   // frames in a row that gave no picture. A decoder fed frames whose reference is missing can keep going without
   // an error and without a picture: after a few, a keyframe is asked for, the picture comes back from it
   static int without_picture = 0;
+  // rounds of 5 frames with no picture since the last picture
+  static int no_picture_rounds = 0;
   auto decoded = ecps_expected_sync([&]() -> bool {
     auto frame = rt->screen_decoder.decode(frame_data.data(), frame_data.size(), rt->network_frame);
     // the stream changed codec: only the new codec's keyframe can start it
@@ -266,6 +268,7 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
     }
     if (frame.type == 1 && is_displayable(frame)) {
       without_picture = 0;
+      no_picture_rounds = 0;
       rt->latest_frame.publish(frame);
       rt->screen_decoder.recycle(frame);
       ecps_backend.view_frames_decoded.fetch_add(1, std::memory_order_relaxed);
@@ -273,6 +276,15 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
     }
     if (++without_picture >= 5) {
       without_picture = 0;
+      // Frames reach the decoder after a keyframe request only from the keyframe on (they are held back until
+      // one comes): 5 more with no picture after that and the decoder itself is stuck. It only asked for keyframes
+      // again and again, the picture froze until the share was restarted (that opened the decoder again). Now it is
+      // opened again here, and the keyframe asked for starts it
+      if (++no_picture_rounds >= 2) {
+        no_picture_rounds = 0;
+        fan::print("video: no picture even from a keyframe, opening the decoder again");
+        ecps_backend.view_decoder_reopen.store(true, std::memory_order_relaxed);
+      }
       // said once every 5 s at most, a stream that stays broken would fill the log
       static auto told_at = std::chrono::steady_clock::time_point {};
       if (std::chrono::steady_clock::now() - told_at > std::chrono::seconds(5)) {
