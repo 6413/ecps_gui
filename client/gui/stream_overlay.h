@@ -39,6 +39,8 @@
     std::uint64_t share_frames = 0;
     f32_t share_fps = 0;
     history_t view_kbps_history, decoded_fps_history, share_kbps_history, share_fps_history, ping_history;
+    // ECPS's GPU memory in MB (fan::graphics::get_vram_usage), 0 while the driver can't tell
+    history_t vram_mb_history;
   }debug_sample;
 
   // The rates need two samples, so they are worked out once a second from counters the stream threads already

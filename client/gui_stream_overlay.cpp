@@ -474,6 +474,10 @@ void render_thread_t::ecps_gui_t::update_debug_sample() {
         debug_sample.share_kbps_history.push(debug_sample.share_kbps);
         debug_sample.share_fps_history.push(debug_sample.share_fps);
         debug_sample.ping_history.push(ecps_backend.ping_ms);
+        {
+          fan::graphics::vram_usage_t vram;
+          debug_sample.vram_mb_history.push(fan::graphics::get_vram_usage(vram) ? (f32_t)(vram.used / 1048576.0) : 0.f);
+        }
         perf_log_tick();
       }
       debug_sample.view_packets = view_packets;
@@ -736,6 +740,13 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           std::to_string(p.bucket_stops) + " at the bitrate budget, longest stall " + fan::number_text(p.max_gap_us / 1000.0, 1) + " ms");
       }
       reset_sums();
+      {
+        fan::graphics::vram_usage_t vram;
+        if (fan::graphics::get_vram_usage(vram)) {
+          fan::print("perf: GPU memory " + fan::number_text(vram.used / 1048576.0, 0) + " MB used by ECPS, the card has " +
+            fan::number_text(vram.total / 1048576.0, 0) + " MB, ECPS may use " + fan::number_text(vram.budget / 1048576.0, 0) + " MB");
+        }
+      }
       if (watching) {
         // "fps" is what arrives whole. Lower than the sharer sends: lost on the way. Decoded lower than that: this computer
         fan::print("perf: receiving " + fan::size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y) + " " +
@@ -815,7 +826,19 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
     row(fan::tr("Session id"), std::to_string((long long)ecps_backend.session_id.i));
     row(fan::tr("Window"), size_text(owner->engine.window.get_size().x, owner->engine.window.get_size().y));
     row(fan::tr("UI frame rate"), number(io.Framerate, 0) + " fps");
+    // this program's share of the graphics card's memory (the driver's figure, Vulkan's memory budget)
+    {
+      fan::graphics::vram_usage_t vram;
+      if (fan::graphics::get_vram_usage(vram)) {
+        row(fan::tr("GPU memory"), fan::trf("{} MB of {} MB (may use {} MB)", number(vram.used / 1048576.0, 0),
+          number(vram.total / 1048576.0, 0), number(vram.budget / 1048576.0, 0)));
+      }
+      else {
+        row(fan::tr("GPU memory"), fan::tr("the driver does not tell"));
+      }
+    }
     graph("Ping", debug_sample.ping_history, "ms");
+    graph("GPU memory", debug_sample.vram_mb_history, "MB");
 
     if (rt) {
       gui::simple_section(fan::tr("Capture and encoder (this computer shares)"));
