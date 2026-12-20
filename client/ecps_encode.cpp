@@ -63,13 +63,29 @@ void run_encode_thread() {
     int chosen = rt->screen_encoder.config_.bitrate;
     int wanted = std::max(500'000, (int)(chosen * scale));
     int active = encoder.active_bitrate();
-    if (active > 0 && std::abs(active - wanted) > wanted / 50 && encoder.set_active_bitrate(wanted)) {
-      static float told_scale = 1.f;
-      if (std::abs(scale - told_scale) >= 0.1f || (scale == 1.f && told_scale != 1.f)) {
-        told_scale = scale;
-        fan::print("share: viewers " + std::string(scale < 1.f ? "lose packets" : "lose no more packets") + ", sending at " +
-          fan::number_text(wanted / 1e6, 1) + " of " + fan::number_text(chosen / 1e6, 1) + " Mb/s");
-      }
+    if (active > 0 && std::abs(active - wanted) > wanted / 50) {
+      encoder.set_active_bitrate(wanted);
+    }
+    // the log: a cut, a burst that was let pass, and being back at the full bitrate. Not every step back up
+    static uint32_t told_cuts = 0, told_bursts = 0;
+    static bool told_lowered = false;
+    uint32_t cuts = congestion.cuts.load(std::memory_order_relaxed);
+    uint32_t bursts = congestion.bursts.load(std::memory_order_relaxed);
+    auto mbps = [](int bits) { return fan::number_text(bits / 1e6, 1); };
+    if (cuts != told_cuts) {
+      told_cuts = cuts;
+      told_lowered = true;
+      fan::print("share: viewers keep losing packets (" + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
+        "%), sending at " + mbps(wanted) + " of " + mbps(chosen) + " Mb/s until it stops");
+    }
+    if (bursts != told_bursts) {
+      told_bursts = bursts;
+      fan::print("share: viewers lost " + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
+        "% of packets for a moment, the bitrate stays (a short burst, " + std::to_string(bursts) + " so far)");
+    }
+    if (told_lowered && scale >= 1.f) {
+      told_lowered = false;
+      fan::print("share: back at the full " + mbps(chosen) + " Mb/s, viewers lose no packets");
     }
   };
 

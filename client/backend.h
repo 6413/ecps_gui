@@ -261,22 +261,36 @@ inline struct ecps_backend_t {
   // the shared picture's size while the graphics card's memory is full (ecps_encode.cpp follow_gpu_memory):
   // 100 = as chosen, 75 or 50 = that percent of it. Shown as a note over the stream view
   std::atomic<int> share_gpu_memory_percent{100};
-  // Sharing: viewers that lose packets report it (ChannelFlag::LossReport), the bitrate goes down for a while.
-  // scale is the part of the chosen bitrate sent now; it comes back up step by step once the reports stop
+  // Sharing: viewers that lose packets report it (ChannelFlag::LossReport, once a second while they lose), the
+  // bitrate goes down for a while. scale is the part of the chosen bitrate sent now; it comes back up step by step
+  // once the reports stop. Only loss that goes on (reports in two seconds in a row) lowers it: a one second burst
+  // every 10-30 s came back just as often at half the bitrate (logs of v1.2.26), so it is not a too full line and
+  // lowering only made the picture worse. Those bursts are counted and logged instead
   struct share_congestion_t {
     std::atomic<float> scale{1.f};
     std::atomic<uint64_t> last_report{0};   // fan::event::now time
-    std::atomic<uint64_t> last_cut{0};
+    std::atomic<uint64_t> last_loss_second{0};
+    std::atomic<uint32_t> bursts{0};        // single seconds of loss that did not lower the bitrate
+    std::atomic<uint32_t> cuts{0};
+    std::atomic<int> last_percent{0};
     void on_report(int percent) {
       uint64_t now = fan::event::now();
       last_report.store(now, std::memory_order_relaxed);
-      // one cut per 700 ms: every viewer reports, and the lower bitrate takes a moment to show in their reports
-      if (now - last_cut.load(std::memory_order_relaxed) < 700'000'000ull) {
+      last_percent.store(std::max(percent, now - last_loss_second.load(std::memory_order_relaxed) < 700'000'000ull ?
+        last_percent.load(std::memory_order_relaxed) : 0), std::memory_order_relaxed);
+      // every viewer reports: the reports within 700 ms are the same second of loss
+      uint64_t previous = last_loss_second.load(std::memory_order_relaxed);
+      if (now - previous < 700'000'000ull) {
         return;
       }
-      last_cut.store(now, std::memory_order_relaxed);
+      last_loss_second.store(now, std::memory_order_relaxed);
+      if (now - previous > 2'500'000'000ull) {
+        bursts.fetch_add(1, std::memory_order_relaxed);
+        return;
+      }
       float factor = percent >= 10 ? 0.6f : percent >= 4 ? 0.75f : 0.85f;
       scale.store(std::max(0.25f, scale.load(std::memory_order_relaxed) * factor), std::memory_order_relaxed);
+      cuts.fetch_add(1, std::memory_order_relaxed);
     }
   } share_congestion;
   std::atomic<uint64_t> view_keyframe_waits{0};
