@@ -485,10 +485,10 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
 }
 
 void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& frame) {
-  if (frame.size < 32 || frame.size > 0x1000000) {
+  if (frame.size == 0 || frame.size > 0x1000000) {
     this->m_stats.Frame_Drop++;
   #if ecps_debug_prints >= 1
-    ecps_print_throttled("NETWORK: Frame dropped - invalid size: {} bytes (valid range: 32 - 16MB)", frame.size);
+    ecps_print_throttled("NETWORK: Frame dropped - invalid size: {} bytes (valid range: 1 byte - 16MB)", frame.size);
   #endif
     return;
   }
