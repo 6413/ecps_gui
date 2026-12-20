@@ -1129,6 +1129,11 @@ void render_thread_t::ecps_gui_t::update_stream_state() {
       for (const auto& other : ecps_backend.channel_info) {
         streaming |= other.channel_id.i == channel.channel_id.i && other.is_streaming;
       }
+      // watchers are told only once the screen is open: on Wayland the share dialog is still asking which screen,
+      // and they would wait on "Loading the stream" for nothing. Video arriving tells the server too
+      if (auto* rt = get_render_thread(); streaming && rt && !rt->screen_encoder.capture_ready()) {
+        continue;
+      }
       auto sent = stream_state_sent.find(key);
       if (sent == stream_state_sent.end() && !streaming) {
         stream_state_sent[key] = false; // nothing to say yet

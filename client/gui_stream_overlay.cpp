@@ -607,7 +607,18 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
         std::string why;
         // one frame is captured, then encoded, before the next is asked for: the two together are what has to fit
         // (capture 7 + encode 15 ms came out as 42 fps, though neither alone was over the 16.7 ms)
-        if (capture_ms + encode_ms > budget * 0.9f && capture_ms > 2.f && encode_ms > 2.f) {
+      #if !defined(_WIN32)
+        // the desktop sends a frame only when something on it changed: a still screen gives few, and the capture's
+        // time (it includes the wait) grows with it. That is not a slow desktop
+        bool still_screen = perf_log.screen_fps < target * 0.5f;
+      #else
+        bool still_screen = false;
+      #endif
+        if (still_screen) {
+          why = "the screen gave only " + fan::number_text(perf_log.screen_fps, 0) +
+            " new frames: the desktop sends one only when something on it changes, a still screen sends few";
+        }
+        else if (capture_ms + encode_ms > budget * 0.9f && capture_ms > 2.f && encode_ms > 2.f) {
           bool cpu_frames = encoder_name.find("nvenc") != std::string::npos && !rt->screen_encoder.encoder_.uses_gpu_frames();
           why = "capturing (" + fan::number_text(capture_ms, 1) + " ms) and encoding (" + fan::number_text(encode_ms, 1) +
             " ms) take " + fan::number_text(capture_ms + encode_ms, 1) + " ms together, more than the " + fan::number_text(budget, 1) +
