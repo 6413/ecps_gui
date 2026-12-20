@@ -779,7 +779,10 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           fan::number_text(draw_rate.fps.load(std::memory_order_relaxed), 0) + "/s (slowest " +
           fan::number_text(draw_rate.slowest_ms.load(std::memory_order_relaxed), 0) + " ms)");
         // uneven on arrival but even at the sharer: the network. Even on arrival, uneven shown: this computer
-        fan::print("perf: frame spacing arrived " + pacing_arrived.take() + ", shown " + pacing_shown.take());
+        float playout_ms = ecps_backend.view_playout_ms.load(std::memory_order_relaxed);
+        fan::print("perf: frame spacing arrived " + pacing_arrived.take() + ", shown " + pacing_shown.take() +
+          (playout_ms >= 0.f ? ", held " + fan::number_text(playout_ms, 1) + " ms to even out the network" :
+          ", not evened out (the sharer's version doesn't stamp its frames)"));
       }
     }
   }

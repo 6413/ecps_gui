@@ -31,9 +31,13 @@
 // what a repair packet carries, shared by the sharer that makes it and the viewer that uses it. Its number (the
 // "current" of the header) is the frame's packet count + its group, past the frame's own packets. It is 10 bytes
 // longer than a full packet: viewers before it skip packets over 1 KB, the server relays it like any other
+//
+// With flag_timestamp the repair packet ends with 8 more bytes after the parity: when the sharer's encoder gave the
+// frame (its own clock, ns). Viewers before it read the parity at the same place and leave the rest
 struct stream_fec_t {
   static constexpr std::uint8_t magic = 0xfe;
   static constexpr std::uint8_t flag_keyframe = 1;
+  static constexpr std::uint8_t flag_timestamp = 2;
   static constexpr std::size_t packet_bytes = 0x400;
   static constexpr std::uint16_t max_parity = 64;
 #pragma pack(push, 1)
@@ -87,6 +91,8 @@ struct frame_assembler_t {
     bool keyframe;
     bool after_loss;   // a frame before it was dropped: it refers to something missing
     bool recovered;    // whole only because lost packets came again
+    bool timed;                  // the sharer said when it made the frame
+    std::uint64_t sender_ns;     // that time, on the sharer's clock
   };
 
   struct stats_t {
@@ -118,11 +124,13 @@ struct frame_assembler_t {
     for (auto& slot : slots) {
       slot.clear();
     }
+    timed_stream = false;
     started = false;
     loss_pending = true;
   }
 
   void on_packet(const packet_t& p, std::uint64_t now) {
+    clock_now = now;
     std::uint16_t sequence = p.sequence & sequence_mask;
     if (!started) {
       started = true;
@@ -204,9 +212,12 @@ struct frame_assembler_t {
 
   // call often (every few ms): asks for lost packets and gives up on frames that waited too long
   void poll(std::uint64_t now) {
+    clock_now = now;
     if (!started) {
       return;
     }
+    // a whole frame held for its repair packet (the time it was made is in it) that didn't come
+    deliver();
     // the learned extra wait fades when resends come in time again: a busy moment shouldn't slow losses for good
     if (extra_ns && now - extra_since > 10'000'000'000ull) {
       extra_ns /= 2;
@@ -286,6 +297,9 @@ private:
     std::array<std::uint8_t, stream_fec_t::max_parity> parity_got {};
     std::vector<std::uint8_t> parity;   // fec_count x 1 KB
     bool rebuilt = false;
+    bool timed = false;
+    std::uint64_t sender_ns = 0;
+    std::uint64_t complete_at = 0;      // when it was first seen whole, 0 = not yet
 
     void clear() {
       if (used) {
@@ -299,6 +313,9 @@ private:
       fec_bytes = 0;
       fec_flags = 0;
       rebuilt = false;
+      timed = false;
+      sender_ns = 0;
+      complete_at = 0;
       used = false;
       received = 0;
       count = -1;
@@ -324,6 +341,11 @@ private:
   std::uint16_t newest = 0;   // the newest frame a packet came for
   std::uint64_t rtt_ns = 50'000'000ull;
   std::vector<std::uint16_t> missing;
+  // The sharer stamps its frames in the repair packets, which go right after a frame's own: a whole frame waits a
+  // moment for the first of them, so it is handed on with its time. Only once the stream has shown it stamps
+  std::uint64_t clock_now = 0;
+  bool timed_stream = false;
+  static constexpr std::uint64_t stamp_wait_ns = 4'000'000ull;
 
   static std::uint16_t distance(std::uint16_t from, std::uint16_t to) { return (to - from) & sequence_mask; }
 
@@ -405,6 +427,11 @@ private:
     }
     stream_fec_t::header_t h;
     std::memcpy(&h, p.data, sizeof(h));
+    std::uint64_t stamp = 0;
+    bool stamped = (h.flags & stream_fec_t::flag_timestamp) && p.size >= sizeof(h) + packet_bytes + sizeof(stamp);
+    if (stamped) {
+      std::memcpy(&stamp, p.data + sizeof(h) + packet_bytes, sizeof(stamp));
+    }
     if (h.magic != stream_fec_t::magic || h.parity_count == 0 || h.parity_count > stream_fec_t::max_parity ||
       h.packet_count == 0 || h.packet_count > max_packets || p.index < h.packet_count ||
       p.index - h.packet_count >= h.parity_count ||
@@ -418,6 +445,11 @@ private:
     }
     std::uint16_t group = p.index - h.packet_count;
     ++stats.repair_packets;
+    if (stamped) {
+      timed_stream = true;
+      slot.timed = true;
+      slot.sender_ns = stamp;
+    }
     if (!slot.fec_count) {
       slot.fec_count = h.parity_count;
       slot.fec_packets = h.packet_count;
@@ -497,6 +529,12 @@ private:
       if (!slot.used || slot.sequence != next || !slot.complete()) {
         return;
       }
+      if (!slot.complete_at) {
+        slot.complete_at = clock_now ? clock_now : 1;
+      }
+      if (timed_stream && !slot.timed && clock_now - slot.complete_at < stamp_wait_ns) {
+        return;
+      }
       ++stats.frames;
       bool recovered = slot.resent_arrived;
       if (recovered) {
@@ -506,7 +544,7 @@ private:
         ++stats.rebuilt_frames;
       }
       if (on_frame) {
-        on_frame(frame_t{next, slot.data.data(), slot.bytes, slot.keyframe, loss_pending, recovered});
+        on_frame(frame_t{next, slot.data.data(), slot.bytes, slot.keyframe, loss_pending, recovered, slot.timed, slot.sender_ns});
       }
       loss_pending = false;
       slot.clear();
@@ -534,4 +572,69 @@ private:
     next = (next + 1) & sequence_mask;
     deliver();
   }
+};
+
+// When to show a frame the sharer stamped: at its time on the sharer's clock plus the usual delay to here plus a
+// margin for the jitter, so frames that left evenly spaced are shown evenly spaced even when the network bunches
+// them. The two clocks differ by an unknown constant, it is part of the delay. The delay is the shortest of the last
+// two seconds (a frame that took the fastest way), the margin covers 95 of 100 frames; the rest are shown when they
+// come. The margin grows at once and shrinks slowly, a sudden shorter delay would show two frames at once.
+struct playout_t {
+  static constexpr std::size_t window = 128;
+  static constexpr std::int64_t max_margin_ns = 80'000'000;
+
+  void reset() {
+    count = 0;
+    at = 0;
+    have = false;
+    last_due = 0;
+  }
+
+  // arrival on this clock, sender_ns on the sharer's: when to show it, on this clock
+  std::uint64_t due(std::uint64_t sender_ns, std::uint64_t arrival) {
+    std::int64_t delay = (std::int64_t)(arrival - sender_ns);
+    // another sharer or a restarted one: its clock has nothing to do with the last one's
+    if (have && (delay - last_delay > 1'000'000'000 || last_delay - delay > 1'000'000'000)) {
+      reset();
+    }
+    last_delay = delay;
+    delays[at++ % window] = delay;
+    count = std::min(count + 1, window);
+    if (!have || count < 16 || arrival - updated_at > 250'000'000ull) {
+      std::array<std::int64_t, window> sorted;
+      std::copy(delays.begin(), delays.begin() + count, sorted.begin());
+      std::sort(sorted.begin(), sorted.begin() + count);
+      std::int64_t fastest = sorted[0];
+      std::int64_t want = std::clamp<std::int64_t>(sorted[count * 95 / 100] - fastest + 1'000'000, 0, max_margin_ns);
+      if (!have) {
+        base = fastest;
+        margin = want;
+        have = true;
+      }
+      else {
+        // a quarter ms each 250 ms: 1 ms a second, a frame shown 1/16 ms early each frame isn't seen
+        std::int64_t step = 250'000;
+        base = fastest < base ? std::max(fastest, base - step) : std::min(fastest, base + step);
+        margin = want > margin ? want : std::max(want, margin - step);
+      }
+      updated_at = arrival;
+    }
+    std::uint64_t when = sender_ns + (std::uint64_t)(base + margin);
+    // in order, never before the one before it
+    if (when < last_due) {
+      when = last_due;
+    }
+    last_due = when;
+    return when;
+  }
+
+  // how far behind the sharer the picture is held beyond the fastest delay, for the log
+  double margin_ms() const { return have ? margin / 1e6 : 0.0; }
+
+private:
+  std::array<std::int64_t, window> delays {};
+  std::size_t count = 0, at = 0;
+  bool have = false;
+  std::int64_t base = 0, margin = 0, last_delay = 0;
+  std::uint64_t updated_at = 0, last_due = 0;
 };

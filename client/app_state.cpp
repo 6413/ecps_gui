@@ -46,15 +46,21 @@
 }
 
 
-bool decode_queue_t::push(std::vector<uint8_t> frame, bool own) {
+bool decode_queue_t::push(std::vector<uint8_t> frame, bool own, std::uint64_t due) {
     {
       std::lock_guard<std::mutex> lock(mutex);
       auto& queue = own ? own_frames : frames;
       if (queue.size() >= max_size) {
         queue.clear();
+        if (!own) {
+          frames_due.clear();
+        }
         return false;
       }
       queue.push_back(std::move(frame));
+      if (!own) {
+        frames_due.push_back(due);
+      }
     }
     cv.notify_one();
     return true;
@@ -63,16 +69,35 @@ bool decode_queue_t::push(std::vector<uint8_t> frame, bool own) {
 
 bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
     std::unique_lock<std::mutex> lock(mutex);
-    cv.wait_for(lock, std::chrono::milliseconds(100), [this] { return !frames.empty() || !own_frames.empty(); });
-    // the watched stream first, the corner preview may wait a frame
-    own = frames.empty();
-    auto& queue = own ? own_frames : frames;
-    if (queue.empty()) {
-      return false;
+    auto give_up = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    while (true) {
+      // the watched stream first when one is due, the corner preview may wait a frame
+      std::uint64_t wait_ns = 0;
+      if (!frames.empty()) {
+        std::uint64_t due = frames_due.front(), now = fan::event::now();
+        // never more than 200 ms: a due time that far is a clock that changed, not a wait
+        if (due <= now || due - now > 200'000'000ull || frames.size() >= pile_up) {
+          own = false;
+          frame = std::move(frames.front());
+          frames.pop_front();
+          frames_due.pop_front();
+          return true;
+        }
+        wait_ns = due - now;
+      }
+      if (!own_frames.empty()) {
+        own = true;
+        frame = std::move(own_frames.front());
+        own_frames.pop_front();
+        return true;
+      }
+      if (std::chrono::steady_clock::now() >= give_up) {
+        return false;
+      }
+      std::size_t had = frames.size() + own_frames.size();
+      auto until = wait_ns ? std::min(give_up, std::chrono::steady_clock::now() + std::chrono::nanoseconds(wait_ns)) : give_up;
+      cv.wait_until(lock, until, [&] { return frames.size() + own_frames.size() != had; });
     }
-    frame = std::move(queue.front());
-    queue.pop_front();
-    return true;
   }
 
 

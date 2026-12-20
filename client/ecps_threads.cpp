@@ -583,7 +583,7 @@ fan::event::runv_t<bool> network_tick() {
         blocked = true;
         break;
       }
-      if (co_await ecps_backend.write_stream_parity((uint16_t)f->ParitySent, parity_count, Possible, f->keyframe, f->vec)) {
+      if (co_await ecps_backend.write_stream_parity((uint16_t)f->ParitySent, parity_count, Possible, f->keyframe, f->vec, f->MadeAt)) {
         blocked = true;
         break;
       }

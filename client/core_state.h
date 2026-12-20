@@ -45,13 +45,17 @@ struct decode_queue_t {
   // though decoding takes about a millisecond and would have caught up at once
   static constexpr size_t max_size = 30;
 
-  // own: your own frames for the corner preview, beside the watched ones so the one decode thread waits for both
-  bool push(std::vector<uint8_t> frame, bool own = false);
+  // own: your own frames for the corner preview, beside the watched ones so the one decode thread waits for both.
+  // due: a watched frame is taken out no sooner than this (fan::event::now time), 0 at once. Frames that pile up
+  // (the wait grew too long) come out at once
+  bool push(std::vector<uint8_t> frame, bool own = false, std::uint64_t due = 0);
   bool pop(std::vector<uint8_t>& frame, bool& own);
+  static constexpr size_t pile_up = 4;
 
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::vector<uint8_t>> frames;
+  std::deque<std::uint64_t> frames_due;
   std::deque<std::vector<uint8_t>> own_frames;
 };
 extern decode_queue_t decode_queue;

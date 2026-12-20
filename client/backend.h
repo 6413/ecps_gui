@@ -123,6 +123,8 @@ inline struct ecps_backend_t {
 
     // frames back together from their packets, in order; lost packets are asked for again (see frame_assembler.h)
     frame_assembler_t assembler;
+    // when each stamped frame is shown (network thread, beside the assembler)
+    playout_t playout;
     std::function<void(std::vector<uint8_t>)> recovery_callback;
 
     struct {
@@ -221,6 +223,9 @@ inline struct ecps_backend_t {
         uintptr_t SentOffset;
         // repair packets sent after the frame's own (stream_fec_t)
         uintptr_t ParitySent = 0;
+        // when the encoder gave it (fan::event::now), sent in the repair packets: viewers show the frames as evenly
+        // spaced as they were made
+        uint64_t MadeAt = 0;
         bool keyframe = false;
       };
 #include <fan/memory/fan_bll_preset.h>
@@ -296,6 +301,8 @@ inline struct ecps_backend_t {
     }
   } share_congestion;
   std::atomic<uint64_t> view_keyframe_waits{0};
+  // how long the watched frames wait to come out evenly (playout_t's margin), -1 when the sharer doesn't stamp them
+  std::atomic<float> view_playout_ms{-1.f};
   // a keyframe wait timed out: the decode thread opens the decoder again on its next frame
   std::atomic<bool> view_decoder_reopen{false};
   // when the last own frame went to the decoder for "Preview own stream", 0 never (fan::event::now time)
@@ -303,19 +310,21 @@ inline struct ecps_backend_t {
 
   // one repair packet of the frame being sent (stream_fec_t): group parity_index of parity_count, the XOR of its packets
   fan::event::runv_t<bool> write_stream_parity(uint16_t parity_index, uint16_t parity_count, uint16_t possible, bool keyframe,
-    const std::vector<uint8_t>& frame) {
-    uint8_t buffer[sizeof(ScreenShare_StreamHeader_Body_t) + sizeof(stream_fec_t::header_t) + stream_fec_t::packet_bytes] {};
+    const std::vector<uint8_t>& frame, uint64_t made_at) {
+    uint8_t buffer[sizeof(ScreenShare_StreamHeader_Body_t) + sizeof(stream_fec_t::header_t) + stream_fec_t::packet_bytes +
+      sizeof(uint64_t)] {};
     auto Body = (ScreenShare_StreamHeader_Body_t*)buffer;
     Body->SetSequence(share.frame_index);
     Body->SetCurrent(possible + parity_index);
     stream_fec_t::header_t header {};
     header.magic = stream_fec_t::magic;
-    header.flags = keyframe ? stream_fec_t::flag_keyframe : 0;
+    header.flags = (keyframe ? stream_fec_t::flag_keyframe : 0) | stream_fec_t::flag_timestamp;
     header.parity_count = parity_count;
     header.packet_count = possible;
     header.frame_bytes = (uint32_t)frame.size();
     std::memcpy(&Body[1], &header, sizeof(header));
     uint8_t* parity = buffer + sizeof(ScreenShare_StreamHeader_Body_t) + sizeof(header);
+    std::memcpy(parity + stream_fec_t::packet_bytes, &made_at, sizeof(made_at));
     for (uint32_t i = parity_index; i < possible; i += parity_count) {
       const uint8_t* in = frame.data() + (size_t)i * stream_fec_t::packet_bytes;
       size_t length = stream_fec_t::packet_length(i, possible, frame.size());
@@ -508,6 +517,7 @@ inline struct ecps_backend_t {
           if (view_resync.exchange(false)) {
             ecps_flick("watch changed: the frames being put together are dropped, starting over");
             view.assembler.reset();
+            view.playout.reset();
           }
 
           frame_assembler_t::packet_t p;

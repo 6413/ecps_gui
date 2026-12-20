@@ -565,7 +565,10 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
     }
     told = false;
   }
-  if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size))) {
+  // a stamped frame waits for its time before decoding, so the network's bunching isn't shown (playout_t)
+  std::uint64_t due = frame.timed ? playout.due(frame.sender_ns, fan::event::now()) : 0;
+  ecps_backend.view_playout_ms.store(frame.timed ? (float)playout.margin_ms() : -1.f, std::memory_order_relaxed);
+  if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size), false, due)) {
     this->m_stats.Frame_Drop++;
     ecps_backend.view_queue_full.fetch_add(1, std::memory_order_relaxed);
     ecps_flick("decode queue full, frame {} thrown away", frame.sequence);

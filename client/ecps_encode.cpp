@@ -327,6 +327,7 @@ void run_encode_thread() {
           f->vec = std::move(rt->screen_encoder.current_packet_.data);
           f->SentOffset = 0;
           f->ParitySent = 0;
+          f->MadeAt = fan::event::now();
           f->keyframe = is_keyframe;
           send_debug.queued.fetch_add(1, std::memory_order_relaxed);
           pacing_encoded.mark(fan::event::now());
