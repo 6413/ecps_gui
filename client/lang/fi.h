@@ -385,7 +385,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"the driver does not tell", "ajuri ei kerro"},
   {"Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", "Näytönohjaimen muisti on melkein täynnä: striimisi lähetetään {} %:n koossa. Laske pelin asetuksia, niin se palaa ylös"},
   {"Stream size", "Striimin koko"},
-  {"Show beside the stream", "Näytä striimin vieressä"},
+  {"Debug panel", "Vianetsintäpaneeli"},
   {"Whole card", "Koko kortti"},
   {"{} of {} used by all programs", "{} / {} kaikkien ohjelmien käytössä"},
   {"GPU memory, whole card", "Näytönohjaimen muisti, koko kortti"},

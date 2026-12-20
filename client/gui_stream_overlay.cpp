@@ -775,11 +775,6 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       rt->network_frame.set_size(0);
     }
     owner->engine.viewport_set(owner->engine.orthographic_render_view.viewport, 0, owner->engine.window.get_size());
-    // the same beside the stream, in a panel of the main view
-    if (gui::button(fan::tr("Show beside the stream"))) {
-      open_side_panel(side_debug);
-      window_handler.current_tab = 1;
-    }
     render_debug_content(false);
 }
 

@@ -37,6 +37,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
             gui.open_side_panel(side_channels);
             main_tab = 1;
           }
+          // 2 was the Debug tab: now the Debug panel
+          if (main_tab == 2) {
+            gui.open_side_panel(side_debug);
+            main_tab = 1;
+          }
           current_tab = main_tab;
           main_tab = -1;
         }
@@ -70,7 +75,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
         // the bar above holds the tabs, the one chosen fills the rest. The channels are a panel of the main view
         switch (current_tab) {
           case 1: render_stream_view_content(); break;
-          case 2: gui.render_debug_tab(); break;
           default: current_tab = 1; break;
         }
         }

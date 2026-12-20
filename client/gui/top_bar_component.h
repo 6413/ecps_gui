@@ -24,15 +24,11 @@ struct top_bar_t {
     f32_t row_y = (bar_height - frame_height) * 0.5f + y_offset;
     f32_t text_y = (bar_height - gui::get_font_size()) * 0.5f + y_offset;
 
-    // the tabs, as words: the one you are on is white and underlined
+    // no tabs: the main view (the stream with its panels) is all there is, Debug is one of the panels
+    // (Settings > Theme > Debug panel). What goes out and comes in is written from the left
     gui::set_cursor_pos(fan::vec2(6.f, row_y));
-    // Home is the stream with the channels, chat and settings panels around it
-    gui::nav_tabs(list, {fan::tr("Home"), fan::tr("Debug")}, gui.window_handler.current_tab - 1,
-      frame_height, y_offset, Gui::accent_u32, faded,
-      [this](int index) { gui.window_handler.main_tab = index + 1; });
-
-    // what goes out and comes in is written after the tabs, once the right side is placed and the room is known
-    gui::same_line(0, 22.f);
+    gui::dummy(fan::vec2(0, frame_height));
+    gui::same_line(0, 6.f);
     fan::vec2 after_tabs = gui::get_cursor_pos();
 
     // at the right, from the edge in: the pin, your name, the version, then notes about updates and the name

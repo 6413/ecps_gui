@@ -385,7 +385,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"the driver does not tell", "驱动未提供"},
   {"Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", "显存快满了：你的直播以 {}% 尺寸发送。降低游戏设置后会自动恢复"},
   {"Stream size", "直播尺寸"},
-  {"Show beside the stream", "在直播旁显示"},
+  {"Debug panel", "调试面板"},
   {"Whole card", "整张显卡"},
   {"{} of {} used by all programs", "所有程序共用 {} / {}"},
   {"GPU memory, whole card", "显存（整张显卡）"},

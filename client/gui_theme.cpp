@@ -489,6 +489,18 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     bool changed = false;
 
     render_language_row();
+    // the Debug panel (numbers and graphs) beside the stream, like Chat or Channels: its X closes it too
+    gui::settings_row(fan::tr("Debug panel"), [&] {
+      bool open = side_open[side_debug];
+      if (gui::checkbox("##debug_panel_open", &open)) {
+        if (open) {
+          open_side_panel(side_debug);
+        }
+        else {
+          close_side_panel(side_debug);
+        }
+      }
+    });
     settings_section_icon(icon_e::palette, fan::tr("THEMES"));
     gui::indent(settings_space(2.f));
     f32_t swatch = std::round(gui::get_frame_height() * 1.15f);
