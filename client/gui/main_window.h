@@ -45,7 +45,8 @@
 
 
     // the selected channel: its name, the users in it and its tabs
-    void render_channel_details(fan::vec2 size);
+    // joined_header: the back and leave buttons and the voice buttons on the channel's title line
+    void render_channel_details(fan::vec2 size, bool joined_header = false);
 
 
     // The panel beside the stream. Sections for what you share, what you watch and how it shows, then the details

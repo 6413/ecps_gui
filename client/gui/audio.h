@@ -68,6 +68,9 @@
 
 
   bool render_voice_switch(ecps_backend_t::Protocol_ChannelID_t channel_id);
+  // the voice chat's buttons for a channel's title line: join/leave, and Mute others while in it. How many it draws
+  int voice_button_count(ecps_backend_t::Protocol_ChannelID_t channel_id);
+  void render_voice_buttons(ecps_backend_t::Protocol_ChannelID_t channel_id, f32_t size);
 
 
   // the microphone, speakers and filters: the Audio tab of the settings panel

@@ -201,22 +201,21 @@ bool render_thread_t::ecps_gui_t::channel_list_window_t::render_back_button(f32_
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
-      const char* text = fan::tr("Channels");
+      // just the arrow: the panel's tab says Channels already
       f32_t chevron = height * 0.22f;
-      fan::vec2 size(gui::calc_text_size(text).x + chevron * 2.f + 26.f, height);
+      fan::vec2 size(height, height);
       fan::vec2 at = gui::get_cursor_screen_pos();
       bool clicked = gui::invisible_button("##channels_back", size);
       bool hovered = gui::is_item_hovered();
       if (hovered) {
-        gui::set_tooltip(fan::tr("Back to all the channels of the server"));
+        gui::set_tooltip(fan::tr("All channels"));
       }
       auto* list = gui::get_window_draw_list();
       list->AddRectFilled(at, at + size, hovered ? gui::widget_palette.surface_hover : gui::widget_palette.surface, height * 0.3f);
       std::uint32_t ink = hovered ? 0xffffffffu : 0xffc8c8c8u;
-      fan::vec2 c = at + fan::vec2(10.f + chevron * 0.5f, height * 0.5f);
+      fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
       list->AddLine(c + fan::vec2(chevron * 0.5f, -chevron), c + fan::vec2(-chevron * 0.5f, 0), ink, 2.f);
       list->AddLine(c + fan::vec2(-chevron * 0.5f, 0), c + fan::vec2(chevron * 0.5f, chevron), ink, 2.f);
-      list->AddText(at + fan::vec2(chevron * 2.f + 16.f, (height - gui::get_font_size()) * 0.5f), ink, text);
       return clicked;
     
 }
@@ -314,23 +313,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_joined_channel_v
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
-      f32_t button = gui::get_frame_height();
-      if (render_back_button(button)) {
-        channels_browsing = true;
-      }
-      // your own channel too: the server keeps it for the others, and you are its host again when you come back
-      {
-        bool own = ecps_backend.is_current_user_host_of_channel(gui_ptr->selected_channel_id);
-        gui::same_line();
-        gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(gui::get_content_region_avail().x - button, 0.f));
-        if (icon_button("##leave_joined_channel", icon_e::leave,
-          own ? fan::tr("Leave your channel. It stays for the others, join it again to host") : fan::tr("Leave this channel"), button, icon_style_e::danger)) {
-          leave_channel(gui_ptr->selected_channel_id);
-          channels_browsing = true;
-        }
-      }
-      gui::spacing();
-      render_channel_details(gui::get_content_region_avail());
+      // the back and leave buttons are on the channel's title line
+      render_channel_details(gui::get_content_region_avail(), true);
     
 }
 
@@ -471,7 +455,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
     
 }
 
-void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(fan::vec2 size) {
+void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(fan::vec2 size, bool joined_header) {
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
@@ -492,28 +476,59 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               break;
             }
           }
+          // one line: back, the name (and yours), and at the right the voice buttons and leave
+          f32_t header_button = gui::get_frame_height();
+          f32_t header_y = gui::get_cursor_pos_y();
+          if (joined_header) {
+            if (render_back_button(header_button)) {
+              channels_browsing = true;
+            }
+            gui::same_line(0, 6.f);
+            gui::set_cursor_pos_y(header_y + (header_button - gui::get_font_size() * 1.15f) * 0.5f);
+          }
+          int right_buttons = joined_header ? 1 + (already_in_selected ? gui_ptr->voice_button_count(gui_ptr->selected_channel_id) : 0) : 0;
+          f32_t right_width = right_buttons ? right_buttons * (header_button + 4.f) : 0.f;
+          f32_t name_room = gui::get_content_region_avail().x - right_width - 8.f;
+          bool yours = ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id);
+          if (yours) {
+            name_room -= gui::badge_width(fan::tr("yours")) + 10.f;
+          }
           {
             gui::font_scope_t title(gui::get_font_size() * 1.15f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
-            gui::text(channel_name);
+            std::string shown_name = gui::fit_title(channel_name, std::max(name_room, 20.f));
+            gui::text(shown_name);
+            if (shown_name != channel_name && gui::is_item_hovered()) {
+              gui::set_tooltip(channel_name);
+            }
           }
-          if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
+          if (yours) {
             gui::same_line(0, 10.f);
             gui::badge(fan::tr("yours"), badge_fill(), badge_ink());
+          }
+          if (joined_header) {
+            gui::same_line(0, 0);
+            gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(gui::get_content_region_avail().x - right_width + 4.f, 0.f));
+            gui::set_cursor_pos_y(header_y);
+            if (already_in_selected) {
+              gui_ptr->render_voice_buttons(gui_ptr->selected_channel_id, header_button);
+              if (gui_ptr->voice_button_count(gui_ptr->selected_channel_id)) {
+                gui::same_line(0, 4.f);
+              }
+            }
+            // your own channel too: the server keeps it for the others, and you are its host again when you come back
+            bool own = ecps_backend.is_current_user_host_of_channel(gui_ptr->selected_channel_id);
+            if (icon_button("##leave_joined_channel", icon_e::leave,
+              own ? fan::tr("Leave your channel. It stays for the others, join it again to host") : fan::tr("Leave this channel"),
+              header_button, icon_style_e::danger)) {
+              leave_channel(gui_ptr->selected_channel_id);
+              channels_browsing = true;
+            }
           }
           if (!ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id) && !channel_name.empty()) {
             bool auto_join_on = gui_ptr->auto_join_host == channel_name;
             if (gui::settings_switch(fan::tr("Join automatically"), &auto_join_on,
               fan::tr("Joins this channel by itself whenever its host is online, also after a restart"))) {
               gui_ptr->set_auto_join(auto_join_on ? channel_name : std::string());
-            }
-          }
-          else if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
-            // your own channel: opened by itself whenever you connect
-            bool auto_host_on = gui_ptr->auto_host_is(channel_name);
-            if (gui::settings_switch(fan::tr("Open automatically"), &auto_host_on,
-              fan::tr("Opens your channel by itself whenever you connect, also after a restart: joined back if the server "
-              "still has it, made again if not"))) {
-              gui_ptr->set_auto_host(channel_name, auto_host_on);
             }
           }
 
@@ -560,7 +575,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     if (s.session_id.i == ecps_backend.session_id.i) {
                       w += 6.f + gui::calc_text_size(fan::tr("(you)")).x;
                     }
-                    if (s.is_host) {
+                    if (s.is_host && !is_host_of_selected) {
                       w += 8.f + gui::badge_width(fan::tr("host"));
                     }
                     list_name_width = std::max(list_name_width, w);
@@ -584,8 +599,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     // live and voice sit in columns at the right, voice last, each as wide as its widest text, so
                     // they line up on every row. A column is there only when someone in the list needs it
                     f32_t column_gap = 6.f;
-                    f32_t voice_width = std::max({ gui::badge_width(fan::tr("voice")), gui::badge_width(fan::tr("mic off")), gui::badge_width(fan::tr("muted")) });
-                    f32_t live_width = gui::badge_width(fan::tr("live"));
+                    // voice: a microphone that lights up while they speak, crossed out when muted. live: a red dot.
+                    // Small, so a row stays one line (the tooltips say what they mean)
+                    f32_t voice_width = gui::get_font_size() * 1.5f;
+                    f32_t live_width = gui::get_font_size() * 0.75f;
                     f32_t midi_width = gui::get_font_size() * 1.6f;
                     f32_t midi_gap = sharing_now.empty() && in_voice.empty() ? 0.f : column_gap;
                     f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
@@ -597,7 +614,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     // when even that line is too narrow they turn into a small dot and meter (tooltips say which)
                     bool two_lines = text_columns > 0.f &&
                       columns_room - text_columns < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
-                    bool compact = two_lines && columns_room + name_start - 10.f < text_columns;
                     if (two_lines) {
                       row_height += gui::get_font_size() + 6.f;
                     }
@@ -610,7 +626,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
                       gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::widget_palette.surface, 6.f);
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
-                        gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click for their profile, right-click for volume, mute, watch and send a file"))
+                        gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click: profile. Right-click: volume, mute"))
                           + "\n#" + std::to_string(session.session_id.i));
                         if (fan::window::is_mouse_clicked(0)) {
                           gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username, is_me);
@@ -660,10 +676,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     f32_t text_y = row_at.y + (line_height - gui::get_font_size()) * 0.5f;
                     f32_t columns_y = two_lines ? row_at.y + line_height : text_y;
                     f32_t columns_end = row_at.x + std::max(row_width - list_buttons_width, 0.f) - 8.f;
-                    if (compact) {
-                      live_width = gui::get_font_size() + 2.f; // as wide as tall: a dot
-                      voice_width = gui::get_font_size() * 1.6f;
-                    }
                     f32_t voice_x = columns_end - (in_voice.empty() ? 0.f : voice_width);
                     f32_t live_x = voice_x - (sharing_now.empty() ? 0.f : live_width + (in_voice.empty() ? 0.f : column_gap));
                     f32_t midi_x = live_x - (any_midi ? midi_width + midi_gap : 0.f);
@@ -676,7 +688,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       gui::same_line(0, 6.f);
                       gui::text(fan::color(0.4f, 0.4f, 0.45f, 1.f), fan::tr("(you)"));
                     }
-                    if (session.is_host) {
+                    // in your own channel "yours" at the top says it already
+                    if (session.is_host && !is_host_of_selected) {
                       gui::same_line(0, 8.f);
                       gui::badge(fan::tr("host"), badge_fill(), badge_ink());
                     }
@@ -708,10 +721,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       }
                     }
                     if (is_sharing) {
-                      gui::set_cursor_screen_pos(fan::vec2(live_x, columns_y));
-                      gui::badge(compact ? "" : fan::tr("live"), 0x600a0affu, 0xff6a6affu, live_width);
-                      if (compact && gui::is_item_hovered()) {
-                        gui::set_tooltip(fan::tr("live"));
+                      f32_t radius = live_width * 0.4f;
+                      fan::vec2 center(live_x + live_width * 0.5f, columns_y + gui::get_font_size() * 0.5f);
+                      gui::get_window_draw_list()->AddCircleFilled(center, radius, 0xff5050ffu, 16);
+                      if (gui::is_mouse_hovering_rect(center - live_width * 0.5f, center + live_width * 0.5f)) {
+                        gui::set_tooltip(fan::tr("Sharing their screen"));
                       }
                     }
                     if (std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
@@ -729,11 +743,25 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       // Mute others drops everyone's voice before it is even measured: their meters would just stay grey
                       bool all_muted = !is_me && voice_chat.deafened.load();
                       bool badge_muted = self_muted || locally_muted || all_muted;
-                      if (badge_muted) {
-                        gui::badge(compact ? "" : (all_muted || locally_muted ? fan::tr("muted") : fan::tr("mic off")), 0x600a0affu, 0xff8080ffu, voice_width);
-                      }
-                      else {
-                        gui::level_badge(compact ? "" : fan::tr("voice"), shown, lantern_style ? 0xe0161616u : 0x40909090u, 0xa030c040u, shown > 0.01f ? 0xffb0ffb0u : 0xffb0b0b0u, voice_width);
+                      {
+                        f32_t box = voice_width;
+                        fan::vec2 at = fan::vec2(voice_x, columns_y + (gui::get_font_size() - box) * 0.5f);
+                        gui::set_cursor_screen_pos(at);
+                        gui::invisible_button("##voice", fan::vec2(box, box));
+                        auto* list = gui::get_window_draw_list();
+                        fan::vec2 c = at + fan::vec2(box * 0.5f);
+                        if (badge_muted) {
+                          list->AddCircleFilled(c, box * 0.5f, 0x500a0affu, 20);
+                          draw_icon(list, icon_e::mic_muted, c, box * 0.62f, 0xff8080ffu);
+                        }
+                        else {
+                          // the circle behind fills green with how loud they are
+                          list->AddCircleFilled(c, box * 0.5f, lantern_style ? 0xe0161616u : 0x40909090u, 20);
+                          if (shown > 0.01f) {
+                            list->AddCircleFilled(c, box * 0.5f * (0.45f + 0.55f * std::min(shown, 1.f)), 0xa030c040u, 20);
+                          }
+                          draw_icon(list, icon_e::mic, c, box * 0.62f, shown > 0.01f ? 0xffe0ffe0u : 0xffb0b0b0u);
+                        }
                       }
                       if (gui::is_item_hovered()) {
                         gui::set_mouse_cursor(gui::mouse_cursor_hand);
@@ -762,7 +790,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       f32_t x = row_at.x + row_width - 8.f - button_size;
                       f32_t button_y = row_at.y + (row_height - button_size) * 0.5f;
                       gui::set_cursor_screen_pos(fan::vec2(x, button_y));
-                      if (icon_button("##send_file", icon_e::send_file, fan::tr("Send a file"), button_size)) {
+                      // send a file: only while the mouse is over the row, the list stays calm otherwise. Watch stays,
+                      // it is what a sharer's row is for
+                      if (gui::is_mouse_hovering_rect(row_at, row_at + fan::vec2(row_width, row_height)) &&
+                        icon_button("##send_file", icon_e::send_file, fan::tr("Send a file"), button_size)) {
                         gui_ptr->send_file_dialog(gui_ptr->selected_channel_id, session.session_id);
                       }
                       if (is_sharing) {
@@ -796,6 +827,15 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::spacing();
               if (gui::begin_child("HostControls", fan::vec2(0, 0), gui::child_flags_always_use_window_padding)) {
                 gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 10.f));
+                // your own channel: opened by itself whenever you connect. Set once, so here and not at the top
+                {
+                  bool auto_host_on = gui_ptr->auto_host_is(channel_name);
+                  if (gui::settings_switch(fan::tr("Open automatically"), &auto_host_on,
+                    fan::tr("Opens your channel by itself whenever you connect, also after a restart: joined back if the server "
+                    "still has it, made again if not"))) {
+                    gui_ptr->set_auto_host(channel_name, auto_host_on);
+                  }
+                }
                 if (gui::settings_switch(fan::tr("Preview own stream"), &gui_ptr->show_own_stream, fan::tr("Shows your own shared screen here"))) {
                   gui_ptr->set_own_stream_shown(gui_ptr->show_own_stream);
                   gui_ptr->save_ui_config();
@@ -810,7 +850,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::end_tab_item();
             }
 
-            if (detail_tab_item(fan::tr("MIDI"), 0)) {
+            if (gui_ptr->midi_tab_wanted(gui_ptr->selected_channel_id) && detail_tab_item(fan::tr("MIDI"), 0)) {
               gui_ptr->render_midi_tab();
               gui::end_tab_item();
             }

@@ -168,6 +168,28 @@
     });
   }
 
+  // the MIDI tab is shown only when MIDI is in use here: a keyboard on this computer, sending or letting viewers
+  // play, or someone in the channel playing. The keyboards are looked for in the background meanwhile
+  bool midi_tab_wanted(ecps_backend_t::Protocol_ChannelID_t channel_id) {
+    auto now = std::chrono::steady_clock::now();
+    if (now >= midi_scan_at) {
+      midi_scan_at = now + std::chrono::seconds(3);
+      midi_io.request_scan();
+    }
+    if (send_midi || send_midi_viewers || allow_midi || !midi_io.devices().empty()) {
+      return true;
+    }
+    auto it = ecps_backend.channel_sessions.find(channel_id.i);
+    if (it != ecps_backend.channel_sessions.end()) {
+      for (const auto& s : it->second) {
+        if (ecps_backend.midi_level((std::uint32_t)s.session_id.i) >= 0.f) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   void render_midi_tab() {
     // the keyboards are listed and opened on a worker thread, a busy driver must not stop the window
     auto now = std::chrono::steady_clock::now();

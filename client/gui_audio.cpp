@@ -132,20 +132,48 @@ void render_thread_t::ecps_gui_t::render_play_audio_controls() {
     }
   }
 
+int render_thread_t::ecps_gui_t::voice_button_count(ecps_backend_t::Protocol_ChannelID_t channel_id) {
+    if (!ecps_backend.voice_known(channel_id)) {
+      return 0;
+    }
+    return voice_chat.is_wanted(channel_id) ? 2 : 1;
+  }
+
+void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_ChannelID_t channel_id, f32_t size) {
+    if (!ecps_backend.voice_known(channel_id)) {
+      return;
+    }
+    bool in_voice = voice_chat.is_wanted(channel_id);
+    if (in_voice) {
+      bool deafened = voice_chat.deafened.load();
+      if (icon_button("##mute_others", deafened ? icon_e::speaker_muted : icon_e::speaker,
+        deafened ? fan::trf("You hear no one. Click to hear everyone (key: {})", voice_key_text(action_toggle_deafen))
+          : fan::trf("Mute everyone (key: {})", voice_key_text(action_toggle_deafen)),
+        size, deafened ? icon_style_e::danger : icon_style_e::plain)) {
+        voice_chat.deafened.store(!deafened);
+        save_server_voice(true);
+      }
+      gui::same_line(0, 4.f);
+    }
+    if (icon_button("##voice_chat", icon_e::phone, in_voice ? fan::tr("Leave the voice chat") : fan::tr("Join the voice chat (your mic starts muted)"),
+      size, in_voice ? icon_style_e::accent : icon_style_e::plain)) {
+      if (in_voice) {
+        voice_chat.leave();
+      }
+      else {
+        voice_chat.join(channel_id);
+      }
+      save_server_voice(!in_voice);
+    }
+  }
+
 bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_ChannelID_t channel_id) {
+    // the voice chat and Mute others are buttons on the channel's title line (render_voice_buttons): here only what
+    // must not be missed, that voice is off, the mic muted or everyone muted
     if (!ecps_backend.voice_known(channel_id)) {
       return false;
     }
     bool in_voice = voice_chat.is_wanted(channel_id);
-    if (gui::settings_switch(fan::tr("Voice chat"), &in_voice, fan::tr("Talk in this channel; your mic starts muted"))) {
-      if (in_voice) {
-        voice_chat.join(channel_id);
-      }
-      else {
-        voice_chat.leave();
-      }
-      save_server_voice(in_voice);
-    }
     if (!in_voice && !gui::settings_filtering()) {
       // off, it is easy to miss that nobody hears you and you hear nobody: a red box with a warning sign, a click
       // on it turns the voice chat on
@@ -178,12 +206,7 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
       }
     }
     if (in_voice) {
-      // the microphone is muted by clicking your own voice badge in the list, or with its key
-      bool deafened = voice_chat.deafened.load();
-      if (gui::settings_switch(fan::tr("Mute others"), &deafened, fan::trf("Mute the voice chat. Key: {}", voice_key_text(action_toggle_deafen)).c_str())) {
-        voice_chat.deafened.store(deafened);
-        save_server_voice(true);
-      }
+      // the microphone is muted by clicking your own microphone in the list, or with its key
       // both kept per server (and the mic starts muted), so they can still be on from last time with nothing else
       // saying why it's quiet
       if (voice_chat.muted.load()) {
