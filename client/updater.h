@@ -30,6 +30,8 @@
 #include <thread>
 #include <vector>
 
+#include "update_package.h"
+
 #if !defined(_WIN32)
   #include <unistd.h>
 #else
@@ -382,6 +384,13 @@ struct updater_t {
         latest_version = tag;
         asset_url = url;
         asset_size = size;
+        // only what changed, when the release has a package from the version running now (update_package.h)
+        patch_url.clear();
+        patch_size = 0;
+        std::uint64_t small_size = 0;
+        if (find_update_package(body, ecps_version, tag, patch_url, small_size)) {
+          patch_size = small_size;
+        }
         upcoming_changes = parse_changes(body, ecps_version, tag);
         state = is_newer(tag, ecps_version) ? state_e::available : state_e::up_to_date;
         return;
@@ -658,6 +667,9 @@ struct updater_t {
   // how big the download of the update found is, empty when not known (the Nix one is known only once it runs)
   std::string download_size() {
 #if defined(_WIN32)
+    if (patch_size) {
+      return size_text(patch_size);
+    }
     if (asset_size) {
       return size_text(asset_size);
     }
@@ -669,7 +681,7 @@ struct updater_t {
   std::string progress() {
 #if defined(_WIN32)
     if (phase == 1) {
-      std::uint64_t total = asset_size;
+      std::uint64_t total = download_total ? download_total.load() : asset_size.load();
       std::uint64_t done = downloaded;
       if (total) {
         return "Downloading " + size_text(done) + " / " + size_text(total) + " (" +
@@ -892,6 +904,10 @@ private:
 
   std::string asset_url;
   std::atomic<std::uint64_t> asset_size{0};
+  // the release's package of what changed from this version (empty: none, the full package is downloaded)
+  std::string patch_url;
+  std::atomic<std::uint64_t> patch_size{0};
+  std::atomic<std::uint64_t> download_total{0}; // of the download going on: the small package or the full one
   std::atomic<std::uint64_t> downloaded{0};
   std::atomic<int> phase{0};
 
@@ -932,6 +948,31 @@ private:
   // the newest release: its tag (without the "v") and its client archive. A release also carries the server
   // (ecps_server_v*.7z) and the piano recordings (ecps_piano.7z): the one named ecps_v* is taken, else the first
   // .7z/.zip that is neither of those
+  // the release's "ecps_update_<from>_to_<to>.bin": what changed from the version running now
+  static bool find_update_package(const std::string& body, const std::string& from, const std::string& to, std::string& url, std::uint64_t& size) {
+    std::string name = "ecps_update_" + from + "_to_" + to + ".bin";
+    for (std::size_t u = body.find("\"browser_download_url\""); u != std::string::npos; u = body.find("\"browser_download_url\"", u + 1)) {
+      std::size_t open = body.find('"', body.find(':', u + 22) + 1);
+      std::size_t close = open == std::string::npos ? open : body.find('"', open + 1);
+      if (close == std::string::npos) {
+        break;
+      }
+      std::string candidate = body.substr(open + 1, close - open - 1);
+      if (candidate.size() > name.size() && candidate.compare(candidate.size() - name.size(), name.size(), name) == 0 &&
+        candidate[candidate.size() - name.size() - 1] == '/') {
+        url = candidate;
+        std::size_t s = body.rfind("\"size\":", u);
+        size = s != std::string::npos ? std::strtoull(body.c_str() + s + 7, nullptr, 10) : 0;
+        return true;
+      }
+      // only the newest release's assets (the first tag in the list)
+      if (body.find("\"tag_name\"", u) < body.find("\"browser_download_url\"", u + 1)) {
+        break;
+      }
+    }
+    return false;
+  }
+
   static bool parse_release(const std::string& body, std::string& tag, std::string& url, std::uint64_t& size) {
     auto value_at = [&](std::size_t key_end) -> std::string {
       std::size_t colon = body.find(':', key_end);
@@ -994,11 +1035,40 @@ private:
     fs::path work = dir / "ecps_update";
     fs::remove_all(work, ec);
     fs::create_directories(work / "unpacked", ec);
-    std::string url;
+    std::string url, small_url;
     {
       std::lock_guard<std::mutex> lock(mutex);
       url = asset_url;
+      small_url = patch_url;
     }
+    // what changed only, when the release has it from this version: a few hundred KB. Anything that does not fit
+    // (no package, a file changed by hand) and it is the full package as before
+    fs::path source, new_exe;
+    if (!small_url.empty()) {
+      download_total = patch_size.load();
+      fs::path package_path = work / "update.bin";
+      bool got = run_hidden(system_tool(L"curl.exe"),
+        L"-fsSL --max-time 600 -o \"" + package_path.wstring() + L"\" \"" + fs::path(small_url).wstring() + L"\"",
+        [&] { std::error_code e; auto n = fs::file_size(package_path, e); if (!e) downloaded = n; });
+      fan::bytes_t package;
+      fs::path changed = work / "changed";
+      if (got && update_package::read_file(package_path, package) && update_package::apply(package, dir, exe, changed)) {
+        fan::print("update: downloaded only what changed (" + size_text(package.size()) + ")");
+        source = changed;
+        for (auto it = fs::directory_iterator(changed, ec); it != fs::directory_iterator(); it.increment(ec)) {
+          if (update_package::is_client_exe(fs::relative(it->path(), changed, ec))) {
+            new_exe = it->path();
+          }
+        }
+      }
+      else {
+        fan::print("update: the small update did not fit, downloading the full package");
+        fs::remove_all(changed, ec);
+      }
+    }
+    if (source.empty()) {
+    download_total = asset_size.load();
+    downloaded = 0;
     fs::path archive = work / (url.size() > 3 && url.compare(url.size() - 3, 3, ".7z") == 0 ? "release.7z" : "release.zip");
     bool ok = run_hidden(system_tool(L"curl.exe"),
       L"-fsSL --max-time 1800 -o \"" + archive.wstring() + L"\" \"" + fs::path(url).wstring() + L"\"",
@@ -1014,7 +1084,6 @@ private:
       return;
     }
     // the client folder: the one with the client exe in it, a folder named "client" preferred
-    fs::path source, new_exe;
     for (auto it = fs::recursive_directory_iterator(work / "unpacked", ec); it != fs::recursive_directory_iterator(); it.increment(ec)) {
       const fs::path& p = it->path();
       std::string name = p.filename().string();
@@ -1028,6 +1097,7 @@ private:
     if (source.empty()) {
       fail_install("the update has no ecps exe in it");
       return;
+    }
     }
     // a file in use (this exe, a loaded dll) can't be overwritten but can be renamed
     auto replace = [&](const fs::path& from, const fs::path& to) -> bool {

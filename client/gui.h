@@ -465,6 +465,9 @@ struct ecps_gui_t {
   void render() {
 #if defined(_WIN32)
     updater.refocus_after_update((std::uintptr_t)engine.window.get_win32_handle());
+    // back on the monitor it was on when that monitor turns on again (window_monitor.h)
+    static window_monitor_keeper_t monitor_keeper;
+    monitor_keeper.tick((HWND)engine.window.get_win32_handle());
 #else
     updater.refocus_after_update(0);
 #endif

@@ -469,13 +469,14 @@
       fan::vec2 limit(std::max(0.f, half.x - available_area.x * 0.5f), std::max(0.f, half.y - available_area.y * 0.5f));
       offset = fan::vec2(std::clamp(offset.x, -limit.x, limit.x), std::clamp(offset.y, -limit.y, limit.y));
 
-      // Close to its own size (an area up to 12% bigger than the stream): pixel for pixel instead,
-      // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft
+      // Close to its own size (an area up to 4% bigger than the stream): pixel for pixel instead,
+      // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft. Up to
+      // 12% left a wide empty border around a 1080p stream in a 1440p window: past 4% it fills the area
       fan::vec2 position = center + offset;
       fan::vec2 native = fan::vec2(rt->screen_decoder.decoded_size) * 0.5f;
       if (zoom <= 1.f && native.x > 0.f && native.y > 0.f) {
         f32_t scale = half.x / native.x;
-        if (scale >= 0.93f && scale <= 1.12f && native.x * 2.f <= available_area.x + 1.f && native.y * 2.f <= available_area.y + 1.f) {
+        if (scale >= 0.97f && scale <= 1.04f && native.x * 2.f <= available_area.x + 1.f && native.y * 2.f <= available_area.y + 1.f) {
           half = native;
         }
       }

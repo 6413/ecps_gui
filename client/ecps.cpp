@@ -5,7 +5,24 @@
 #include "app_state.h"
 #include "ecps_threads.h"
 
-int main() {
+// make_release.bat: "ecps.exe --make-update old_dir new_dir out" writes the update package from one release's client
+// folder to the next (update_package.h; every patch in it is checked to give the new file back) and exits: 0 when
+// written, 1 when not (then that version updates with the full package). No window
+static int make_update_command(int argc, char** argv) {
+  if (argc != 5) {
+    return 1;
+  }
+  fan::bytes_t package = update_package::build(argv[2], argv[3]);
+  if (package.empty() || !update_package::write_file(argv[4], package)) {
+    return 1;
+  }
+  return 0;
+}
+
+int main(int argc, char** argv) {
+  if (argc >= 2 && std::string_view(argv[1]) == "--make-update") {
+    return make_update_command(argc, argv);
+  }
 #if defined(_WIN32)
   // config.json, the settings, known_hosts, fonts and chats are found next to the exe. Started from the Start menu
   // search or a shortcut, Windows can give another working folder and the app would read and write somewhere else
