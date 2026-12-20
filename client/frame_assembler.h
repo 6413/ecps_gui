@@ -13,6 +13,11 @@
 //   the first packet         it holds the packet count and the keyframe flag: asked for like any other
 //   a whole frame            a newer frame started: its first packet is asked for, which gives the count
 //
+// Repair packets (stream_fec_t): after a frame's packets the sharer sends about a tenth more, each the XOR of every
+// Pth packet of the frame (P of them). A packet lost from a group is rebuilt here at once from the others and the
+// group's repair packet, without the round trip of a resend; a burst of up to P packets in a row is spread over P
+// groups, one each, and comes back whole. Resends still cover what that can't.
+//
 // No sockets or clocks here: on_packet and poll get the time, requests and frames go out through the callbacks.
 // Not thread safe, call it from one thread.
 
@@ -22,6 +27,37 @@
 #include <cstring>
 #include <functional>
 #include <vector>
+
+// what a repair packet carries, shared by the sharer that makes it and the viewer that uses it. Its number (the
+// "current" of the header) is the frame's packet count + its group, past the frame's own packets. It is 10 bytes
+// longer than a full packet: viewers before it skip packets over 1 KB, the server relays it like any other
+struct stream_fec_t {
+  static constexpr std::uint8_t magic = 0xfe;
+  static constexpr std::uint8_t flag_keyframe = 1;
+  static constexpr std::size_t packet_bytes = 0x400;
+  static constexpr std::uint16_t max_parity = 64;
+#pragma pack(push, 1)
+  struct header_t {
+    std::uint8_t magic;
+    std::uint8_t flags;            // flag_keyframe: what the frame's first packet says, for when that one is rebuilt
+    std::uint16_t parity_count;    // P: the groups, a packet i is in group i % P
+    std::uint16_t packet_count;    // the frame's packets
+    std::uint32_t frame_bytes;     // the frame's size, which gives the length of its last packet
+  };
+#pragma pack(pop)
+  // about a tenth, at least one. 0 for a frame whose repair packets wouldn't fit in the 12 bit packet number
+  static std::uint16_t parity_count(std::uint32_t packets) {
+    if (packets == 0) {
+      return 0;
+    }
+    std::uint32_t p = std::min<std::uint32_t>((packets + 9) / 10, max_parity);
+    return packets + p > 0xfff ? 0 : (std::uint16_t)p;
+  }
+  // packet i's bytes: full ones, the last one what is left. The repair XOR counts the rest of it as zeros
+  static std::size_t packet_length(std::uint32_t index, std::uint32_t packets, std::size_t frame_bytes) {
+    return index + 1 < packets ? packet_bytes : frame_bytes - (std::size_t)(packets - 1) * packet_bytes;
+  }
+};
 
 struct frame_assembler_t {
   static constexpr std::uint16_t sequence_mask = 0xfff;   // frames are numbered in 12 bits
@@ -39,6 +75,7 @@ struct frame_assembler_t {
     bool head = false;            // index 0 carries the packet count and the keyframe flag
     std::uint16_t possible = 0;   // packets in the frame, from the head
     bool keyframe = false;
+    bool parity = false;          // a repair packet (stream_fec_t): data starts with its header
     const std::uint8_t* data = nullptr;
     std::size_t size = 0;
   };
@@ -64,6 +101,9 @@ struct frame_assembler_t {
     std::uint64_t requests = 0;         // resend requests sent
     std::uint64_t requested_packets = 0;
     std::uint64_t restarts = 0;
+    std::uint64_t repair_packets = 0;   // repair packets that arrived
+    std::uint64_t rebuilt = 0;          // lost packets rebuilt from them
+    std::uint64_t rebuilt_frames = 0;   // frames whole only thanks to that (without waiting for a resend)
   };
 
   std::function<void(const frame_t&)> on_frame;
@@ -112,6 +152,10 @@ struct frame_assembler_t {
     if (distance(newest, sequence) <= sequence_mask / 2) {
       newest = sequence;
     }
+    if (p.parity) {
+      on_parity(sequence, p, now);
+      return;
+    }
     if (p.index >= max_packets || (p.size != packet_bytes && p.size > packet_bytes)) {
       return;
     }
@@ -153,6 +197,7 @@ struct frame_assembler_t {
     }
     slot.highest = std::max(slot.highest, p.index);
     slot.last_packet_at = now;
+    repair(slot);
     deliver();
     poll(now);
   }
@@ -233,11 +278,27 @@ private:
     std::uint64_t requested_at = 0;
     int requests = 0;
     bool resent_arrived = false;
+    // repair packets: their header (fec_count 0 until one came), which of them came, and their bytes
+    std::uint16_t fec_count = 0;
+    std::uint16_t fec_packets = 0;
+    std::uint32_t fec_bytes = 0;
+    std::uint8_t fec_flags = 0;
+    std::array<std::uint8_t, stream_fec_t::max_parity> parity_got {};
+    std::vector<std::uint8_t> parity;   // fec_count x 1 KB
+    bool rebuilt = false;
 
     void clear() {
       if (used) {
         std::fill(got.begin(), got.end(), 0);
       }
+      if (fec_count) {
+        parity_got.fill(0);
+      }
+      fec_count = 0;
+      fec_packets = 0;
+      fec_bytes = 0;
+      fec_flags = 0;
+      rebuilt = false;
       used = false;
       received = 0;
       count = -1;
@@ -321,7 +382,8 @@ private:
       }
       return;
     }
-    bool tail_lost = newer_exists || now - slot.last_packet_at >= quiet_ns;
+    // a repair packet goes after all of the frame's own: one came, the frame's tail was sent too
+    bool tail_lost = newer_exists || now - slot.last_packet_at >= quiet_ns || slot.fec_count != 0;
     std::uint32_t end = slot.highest;
     if (slot.count > 0 && tail_lost) {
       end = (std::uint32_t)slot.count - 1;
@@ -337,6 +399,98 @@ private:
     }
   }
 
+  void on_parity(std::uint16_t sequence, const packet_t& p, std::uint64_t now) {
+    if (p.size < sizeof(stream_fec_t::header_t) + packet_bytes) {
+      return;
+    }
+    stream_fec_t::header_t h;
+    std::memcpy(&h, p.data, sizeof(h));
+    if (h.magic != stream_fec_t::magic || h.parity_count == 0 || h.parity_count > stream_fec_t::max_parity ||
+      h.packet_count == 0 || h.packet_count > max_packets || p.index < h.packet_count ||
+      p.index - h.packet_count >= h.parity_count ||
+      h.frame_bytes <= (std::uint32_t)(h.packet_count - 1) * packet_bytes || h.frame_bytes > (std::uint32_t)h.packet_count * packet_bytes) {
+      return;
+    }
+    slot_t& slot = slot_for(sequence, now);
+    // the frame's own packets say otherwise: not this frame's (a restart), left alone
+    if ((slot.count > 0 && slot.count != h.packet_count) || (slot.fec_count && slot.fec_count != h.parity_count)) {
+      return;
+    }
+    std::uint16_t group = p.index - h.packet_count;
+    ++stats.repair_packets;
+    if (!slot.fec_count) {
+      slot.fec_count = h.parity_count;
+      slot.fec_packets = h.packet_count;
+      slot.fec_bytes = h.frame_bytes;
+      slot.fec_flags = h.flags;
+      if (slot.parity.size() < (std::size_t)h.parity_count * packet_bytes) {
+        slot.parity.resize((std::size_t)h.parity_count * packet_bytes);
+      }
+      // what the head and the last packet would say, they may be the lost ones
+      slot.count = h.packet_count;
+      slot.bytes = h.frame_bytes;
+      if (!slot.got[0]) {
+        slot.keyframe = (h.flags & stream_fec_t::flag_keyframe) != 0;
+      }
+    }
+    if (!slot.parity_got[group]) {
+      std::memcpy(slot.parity.data() + (std::size_t)group * packet_bytes, p.data + sizeof(h), packet_bytes);
+      slot.parity_got[group] = 1;
+    }
+    slot.last_packet_at = now;
+    repair(slot);
+    deliver();
+    poll(now);
+  }
+
+  // every group missing exactly one packet whose repair packet is here: that packet rebuilt
+  void repair(slot_t& slot) {
+    if (!slot.fec_count || slot.complete()) {
+      return;
+    }
+    std::uint32_t n = slot.fec_packets, groups = slot.fec_count;
+    if (slot.data.size() < (std::size_t)n * packet_bytes) {
+      slot.data.resize((std::size_t)n * packet_bytes);
+    }
+    for (std::uint32_t g = 0; g < groups && g < n; ++g) {
+      if (!slot.parity_got[g]) {
+        continue;
+      }
+      std::int64_t lost = -1;
+      for (std::uint32_t i = g; i < n; i += groups) {
+        if (!slot.got[i]) {
+          if (lost >= 0) {
+            lost = -2;
+            break;
+          }
+          lost = i;
+        }
+      }
+      if (lost < 0) {
+        continue;
+      }
+      std::array<std::uint8_t, packet_bytes> out;
+      std::memcpy(out.data(), slot.parity.data() + (std::size_t)g * packet_bytes, packet_bytes);
+      for (std::uint32_t i = g; i < n; i += groups) {
+        if ((std::int64_t)i == lost) {
+          continue;
+        }
+        const std::uint8_t* in = slot.data.data() + (std::size_t)i * packet_bytes;
+        std::size_t length = stream_fec_t::packet_length(i, n, slot.fec_bytes);
+        for (std::size_t b = 0; b < length; ++b) {
+          out[b] ^= in[b];
+        }
+      }
+      std::size_t length = stream_fec_t::packet_length((std::uint32_t)lost, n, slot.fec_bytes);
+      std::memcpy(slot.data.data() + (std::size_t)lost * packet_bytes, out.data(), length);
+      slot.got[(std::size_t)lost] = 1;
+      ++slot.received;
+      ++stats.rebuilt;
+      slot.rebuilt = true;
+      slot.highest = std::max<std::uint16_t>(slot.highest, (std::uint16_t)lost);
+    }
+  }
+
   void deliver() {
     while (started) {
       slot_t& slot = slots[next % slot_count];
@@ -347,6 +501,9 @@ private:
       bool recovered = slot.resent_arrived;
       if (recovered) {
         ++stats.recovered;
+      }
+      else if (slot.rebuilt) {
+        ++stats.rebuilt_frames;
       }
       if (on_frame) {
         on_frame(frame_t{next, slot.data.data(), slot.bytes, slot.keyframe, loss_pending, recovered});

@@ -326,6 +326,7 @@ void run_encode_thread() {
           // current_packet_ is only read above, its buffer goes to the queue without a copy
           f->vec = std::move(rt->screen_encoder.current_packet_.data);
           f->SentOffset = 0;
+          f->ParitySent = 0;
           f->keyframe = is_keyframe;
           send_debug.queued.fetch_add(1, std::memory_order_relaxed);
           send_debug.queued_bytes_total.fetch_add(f->vec.size(), std::memory_order_relaxed);

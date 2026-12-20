@@ -502,7 +502,8 @@ fan::event::runv_t<bool> network_tick() {
     rate_window_bytes = total;
     rate_window_start = ctime;
   }
-  double pace_bps = std::max<double>((double)rt->screen_encoder.config_.bitrate, encoder_bps);
+  // and a tenth more for the repair packets sent after each frame (stream_fec_t)
+  double pace_bps = std::max<double>((double)rt->screen_encoder.config_.bitrate, encoder_bps) * 1.12;
 
   double seconds_elapsed = static_cast<double>(DeltaTime) / 1000000000.0;
   double bits_to_add = seconds_elapsed * pace_bps * bucket_multiplier;
@@ -570,6 +571,25 @@ fan::event::runv_t<bool> network_tick() {
     f->SentOffset = sent_offset;
 
     if (blocked || sent_offset < Possible) {
+      break;
+    }
+    // the repair packets after the frame's own: a viewer rebuilds a lost packet from them without waiting for a resend
+    uint16_t parity_count = stream_fec_t::parity_count(Possible);
+    for (; f->ParitySent < parity_count && chunks_left > 0; f->ParitySent++, chunks_left--) {
+      int64_t bits = (int64_t)(stream_fec_t::packet_bytes + sizeof(stream_fec_t::header_t)) * 8;
+      if (flow.Bucket - bits < min_bucket) {
+        bucket_stop = true;
+        blocked = true;
+        break;
+      }
+      if (co_await ecps_backend.write_stream_parity((uint16_t)f->ParitySent, parity_count, Possible, f->keyframe, f->vec)) {
+        blocked = true;
+        break;
+      }
+      flow.Bucket -= bits;
+      ++pass_chunks;
+    }
+    if (blocked || f->ParitySent < parity_count) {
       break;
     }
     flow.FrameList.unlrec(flnr);

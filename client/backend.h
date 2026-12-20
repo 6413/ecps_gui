@@ -219,6 +219,8 @@ inline struct ecps_backend_t {
 #endif
         std::vector<uint8_t> vec;
         uintptr_t SentOffset;
+        // repair packets sent after the frame's own (stream_fec_t)
+        uintptr_t ParitySent = 0;
         bool keyframe = false;
       };
 #include <fan/memory/fan_bll_preset.h>
@@ -298,6 +300,41 @@ inline struct ecps_backend_t {
   std::atomic<bool> view_decoder_reopen{false};
   // when the last own frame went to the decoder for "Preview own stream", 0 never (fan::event::now time)
   std::atomic<uint64_t> own_preview_pushed_at{0};
+
+  // one repair packet of the frame being sent (stream_fec_t): group parity_index of parity_count, the XOR of its packets
+  fan::event::runv_t<bool> write_stream_parity(uint16_t parity_index, uint16_t parity_count, uint16_t possible, bool keyframe,
+    const std::vector<uint8_t>& frame) {
+    uint8_t buffer[sizeof(ScreenShare_StreamHeader_Body_t) + sizeof(stream_fec_t::header_t) + stream_fec_t::packet_bytes] {};
+    auto Body = (ScreenShare_StreamHeader_Body_t*)buffer;
+    Body->SetSequence(share.frame_index);
+    Body->SetCurrent(possible + parity_index);
+    stream_fec_t::header_t header {};
+    header.magic = stream_fec_t::magic;
+    header.flags = keyframe ? stream_fec_t::flag_keyframe : 0;
+    header.parity_count = parity_count;
+    header.packet_count = possible;
+    header.frame_bytes = (uint32_t)frame.size();
+    std::memcpy(&Body[1], &header, sizeof(header));
+    uint8_t* parity = buffer + sizeof(ScreenShare_StreamHeader_Body_t) + sizeof(header);
+    for (uint32_t i = parity_index; i < possible; i += parity_count) {
+      const uint8_t* in = frame.data() + (size_t)i * stream_fec_t::packet_bytes;
+      size_t length = stream_fec_t::packet_length(i, possible, frame.size());
+      for (size_t b = 0; b < length; ++b) {
+        parity[b] ^= in[b];
+      }
+    }
+    auto* channel = streaming_channel();
+    if (!channel) {
+      co_return 1;
+    }
+    ProtocolUDP::C2S_t::Channel_ScreenShare_Host_StreamData_t rest;
+    rest.ChannelID = channel->channel_id;
+    rest.ChannelSessionID = channel->session_id;
+    co_await udp_write(0, ProtocolUDP::C2S_t::Channel_ScreenShare_Host_StreamData, rest, buffer, sizeof(buffer));
+    stream_udp_packets.fetch_add(1, std::memory_order_relaxed);
+    stream_udp_bytes.fetch_add(sizeof(buffer), std::memory_order_relaxed);
+    co_return 0;
+  }
 
   fan::event::runv_t<bool> write_stream(
     uint16_t Current,
@@ -477,6 +514,11 @@ inline struct ecps_backend_t {
           p.sequence = body->GetSequence();
           p.index = body->GetCurrent();
           std::size_t header_size = sizeof(ScreenShare_StreamHeader_Body_t);
+          // a repair packet: past the frame's own packets, longer than a full one, its header first
+          if (p.index != 0 && relative_size - header_size > frame_assembler_t::packet_bytes &&
+            stream_data[header_size] == stream_fec_t::magic) {
+            p.parity = true;
+          }
           if (p.index == 0) {
             if (relative_size < sizeof(ScreenShare_StreamHeader_Head_t)) {
               co_return;

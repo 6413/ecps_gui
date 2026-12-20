@@ -181,10 +181,8 @@
       }
     });
     shown = std::clamp(stream_settings.preset, 0, stream_preset_count - 1);
-    if (shown == 0) {
-      settings_hint(fan::tr("Custom: the rows below are used as they are"));
-    }
-    else if (stream_presets[shown].sharp_text && !has_444) {
+    // Custom needs no words: the rows below are what it is
+    if (shown != 0 && stream_presets[shown].sharp_text && !has_444) {
       settings_warning(fan::tr("4:4:4 needs an NVIDIA card with GPU encoding: sent in normal colour"));
     }
     else {

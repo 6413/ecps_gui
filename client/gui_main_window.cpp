@@ -503,6 +503,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           if (yours) {
             gui::same_line(0, 10.f);
+            // centred on the row like the name, the pill is smaller text than the title
+            if (joined_header) {
+              gui::set_cursor_pos_y(header_y + (header_button - gui::get_font_size()) * 0.5f);
+            }
             gui::badge(fan::tr("yours"), badge_fill(), badge_ink());
           }
           if (joined_header) {
@@ -523,6 +527,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               leave_channel(gui_ptr->selected_channel_id);
               channels_browsing = true;
             }
+            // the title line's own height, then a little room before what follows
+            gui::set_cursor_pos_y(header_y + header_button + gui::get_font_size() * 0.45f);
           }
           if (!ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id) && !channel_name.empty()) {
             bool auto_join_on = gui_ptr->auto_join_host == channel_name;
@@ -551,7 +557,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
 
               gui::spacing();
 
-              if (gui::begin_child("SessionList", fan::vec2(0, 0), true)) {
+              // no border of its own: it sits in the channel's box already, two lines around it looked crowded
+              if (gui::begin_child("SessionList", fan::vec2(0, 0), false)) {
                 bool open_user_volume = false;
                 auto it = ecps_backend.channel_sessions.find(gui_ptr->selected_channel_id.i);
                 if (it != ecps_backend.channel_sessions.end()) {
@@ -592,7 +599,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     gui::push_id((int)session.session_id.i);
 
                     f32_t button_size = gui::get_frame_height() * 0.8f;
-                    f32_t line_height = button_size + 6.f;
+                    // some air above and below the name, the rows don't touch
+                    f32_t line_height = button_size + gui::get_font_size() * 0.6f;
                     f32_t row_height = line_height;
                     f32_t row_width = gui::get_content_region_avail().x;
                     fan::vec2 row_at = gui::get_cursor_screen_pos();
@@ -805,7 +813,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         }
                       }
                     }
-                    gui::set_cursor_screen_pos(row_at + fan::vec2(0, row_height + 1.f));
+                    gui::set_cursor_screen_pos(row_at + fan::vec2(0, row_height + gui::get_font_size() * 0.2f));
                     gui::dummy(fan::vec2(0, 0));
                     gui::pop_id();
                   }

@@ -155,7 +155,7 @@ void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_
       }
       gui::same_line(0, 4.f);
     }
-    if (icon_button("##voice_chat", icon_e::phone, in_voice ? fan::tr("Leave the voice chat") : fan::tr("Join the voice chat (your mic starts muted)"),
+    if (icon_button("##voice_chat", icon_e::headset, in_voice ? fan::tr("Leave the voice chat") : fan::tr("Join the voice chat (your mic starts muted)"),
       size, in_voice ? icon_style_e::accent : icon_style_e::plain)) {
       if (in_voice) {
         voice_chat.leave();

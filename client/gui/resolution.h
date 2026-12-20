@@ -57,11 +57,24 @@
         res_cstrings.push_back(str.c_str());
       }
 
+      // closed it shows just the size ("1280x720"), the open list also says what it is ("HD/720p"): the whole text
+      // was cut off in a narrow settings panel
       gui::settings_row(fan::tr("Resolution"), [&] {
-        if (gui::combo("##resolution", &selected_resolution, res_cstrings.data(), res_cstrings.size())) {
-          if (selected_resolution >= 0 && selected_resolution < available_resolutions.size()) {
-            apply_resolution(available_resolutions[selected_resolution]);
+        bool valid = selected_resolution >= 0 && selected_resolution < (int)available_resolutions.size();
+        std::string preview = valid ? available_resolutions[selected_resolution].name : std::string();
+        if (gui::begin_combo("##resolution", preview.c_str())) {
+          for (int i = 0; i < (int)res_cstrings.size(); ++i) {
+            gui::push_id(i);
+            if (gui::selectable(res_cstrings[i], i == selected_resolution)) {
+              selected_resolution = i;
+              apply_resolution(available_resolutions[i]);
+            }
+            if (i == selected_resolution) {
+              gui::set_item_default_focus();
+            }
+            gui::pop_id();
           }
+          gui::end_combo();
         }
       });
     }
