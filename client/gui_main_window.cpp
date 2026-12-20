@@ -304,9 +304,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_menu(con
       gui_ptr->set_auto_join(auto_join_on ? std::string() : channel.name);
     }
   }
-  else if (gui::menu_item(fan::tr("Open automatically"), {}, gui_ptr->auto_host)) {
-    gui_ptr->auto_host = !gui_ptr->auto_host;
-    gui_ptr->write_to_config("auto_host", gui_ptr->auto_host);
+  else if (bool on = gui_ptr->auto_host_is(channel.name); gui::menu_item(fan::tr("Open automatically"), {}, on)) {
+    gui_ptr->set_auto_host(channel.name, !on);
   }
   gui::end_popup();
 }
@@ -510,10 +509,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           else if (ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id)) {
             // your own channel: opened by itself whenever you connect
-            if (gui::settings_switch(fan::tr("Open automatically"), &gui_ptr->auto_host,
+            bool auto_host_on = gui_ptr->auto_host_is(channel_name);
+            if (gui::settings_switch(fan::tr("Open automatically"), &auto_host_on,
               fan::tr("Opens your channel by itself whenever you connect, also after a restart: joined back if the server "
               "still has it, made again if not"))) {
-              gui_ptr->write_to_config("auto_host", gui_ptr->auto_host);
+              gui_ptr->set_auto_host(channel_name, auto_host_on);
             }
           }
 
@@ -522,31 +522,18 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           gui::spacing();
 
+          // the panel is narrow: the tabs' side padding a little under the usual, so all four names fit whole at a
+          // larger text size instead of "Use..", "Ma.."
+          auto detail_tab_item = [](const char* label, int flags) {
+            gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_font_size() * 0.45f, gui::get_style().FramePadding.y));
+            bool open = gui::begin_tab_item(label, nullptr, flags);
+            gui::pop_style_var();
+            return open;
+          };
           if (gui::begin_tab_bar("ChannelDetailTabs")) {
-            if (gui::begin_tab_item(fan::tr("Users"), nullptr, detail_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
+            if (detail_tab_item(fan::tr("Users"), detail_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
               if (detail_tab == 0) detail_tab = -1;
 
-              gui::spacing();
-
-              // the list's own controls, out of the channel's title line
-              {
-                f32_t button = gui::get_frame_height() * 0.9f;
-                f32_t row = gui::get_content_region_avail().x;
-                gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(row - button * 2.f - 8.f, 0.f));
-                if (icon_button("##toggle_stream_users", icon_e::users,
-                  gui_ptr->show_stream_users ? fan::tr("Hide the users over the stream") : fan::tr("Show the users over the stream"), button,
-                  gui_ptr->show_stream_users ? icon_style_e::accent : icon_style_e::plain)) {
-                  gui_ptr->show_stream_users = !gui_ptr->show_stream_users;
-                }
-                gui::same_line(0, 6.f);
-                if (icon_button("##refresh_users", icon_e::refresh, fan::tr("Refresh the users"), button)) {
-                  gui_ptr->backend_queue([channel_id = gui_ptr->selected_channel_id]() -> fan::event::task_t {
-                    if (auto sessions = co_await ecps_expected(ecps_backend.request_channel_session_list(channel_id)); !sessions) {
-                      fan::print("Failed to refresh session list: " + sessions.error());
-                    }
-                  });
-                }
-              }
               gui::spacing();
 
               if (gui::begin_child("SessionList", fan::vec2(0, 0), true)) {
@@ -805,7 +792,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::end_tab_item();
             }
 
-            if (is_host_of_selected && gui::begin_tab_item(fan::tr("Manage"), nullptr, 0)) {
+            if (is_host_of_selected && detail_tab_item(fan::tr("Manage"), 0)) {
               gui::spacing();
               if (gui::begin_child("HostControls", fan::vec2(0, 0), gui::child_flags_always_use_window_padding)) {
                 gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 10.f));
@@ -823,12 +810,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               gui::end_tab_item();
             }
 
-            if (gui::begin_tab_item(fan::tr("MIDI"), nullptr, 0)) {
+            if (detail_tab_item(fan::tr("MIDI"), 0)) {
               gui_ptr->render_midi_tab();
               gui::end_tab_item();
             }
 
-            if (gui::begin_tab_item(fan::tr("Logs"), nullptr, 0)) {
+            if (detail_tab_item(fan::tr("Logs"), 0)) {
               gui_ptr->render_logs_tab();
               gui::end_tab_item();
             }

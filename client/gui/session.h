@@ -76,6 +76,10 @@
   // ---- joining channels by themselves --------------------------------------------------------------------------
 
   void set_auto_join(const std::string& host_name);
+  // "Open automatically" for one of our own channels: on opens that one (its name is what is looked for), off for none
+  void set_auto_host(const std::string& channel_name, bool on);
+  bool auto_host_is(const std::string& channel_name) const;
+  std::string auto_host_target() const;
 
 
   // Channels are named after their host, and names are unique. A channel that is ticked "Join automatically",
@@ -139,6 +143,8 @@
   bool own_channel_waits() const;
   // our own channel opened by itself on connecting: joined back when the server still has it, made again when not
   bool auto_host = false;
+  // the one own channel "Open automatically" opens, by name. Empty (a config from before): the new-channel name
+  std::string auto_host_name;
   std::chrono::steady_clock::time_point auto_host_next_try;
   std::vector<std::string> resume_join;
   std::string resume_select;

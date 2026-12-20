@@ -258,6 +258,11 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
     if (gui::button(fan::tr("Rename")) || rename_enter) {
       std::string name = channel_manage_rename_input;
       write_to_config("channel_title", name);
+      // the channel "Open automatically" opens was renamed: it keeps opening it under the new name
+      if (!auto_host_name.empty() && ecps_backend_t::trim_password(current_name).substr(0, 31) == auto_host_name) {
+        auto_host_name = ecps_backend_t::trim_password(name).substr(0, 31);
+        write_to_config("auto_host_name", auto_host_name);
+      }
       // the list shows the trimmed, shortened name the backend sends; do not let the old one replace the box while
       // the rename is on its way
       std::string sent = ecps_backend_t::trim_password(name);
@@ -411,6 +416,32 @@ void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
     write_to_config("auto_join", host_name);
   }
 
+void render_thread_t::ecps_gui_t::set_auto_host(const std::string& channel_name, bool on) {
+    auto_host = on;
+    write_to_config("auto_host", on);
+    // one channel only: the one this was turned on in replaces the one before. Kept apart from the name new channels
+    // get, so making or renaming another channel doesn't move it
+    if (on && !channel_name.empty()) {
+      auto_host_name = ecps_backend_t::trim_password(channel_name).substr(0, 31);
+      write_to_config("auto_host_name", auto_host_name);
+    }
+  }
+
+std::string render_thread_t::ecps_gui_t::auto_host_target() const {
+    if (!auto_host_name.empty()) {
+      return auto_host_name;
+    }
+    return channel_rename_input.empty() ? ecps_backend.get_current_username() :
+      ecps_backend_t::trim_password(channel_rename_input).substr(0, 31);
+  }
+
+bool render_thread_t::ecps_gui_t::auto_host_is(const std::string& channel_name) const {
+    if (!auto_host) {
+      return false;
+    }
+    return ecps_backend_t::trim_password(channel_name).substr(0, 31) == auto_host_target();
+  }
+
 bool render_thread_t::ecps_gui_t::own_channel_waits() const {
     // our own channel opened by itself does not take the view from the channel we are in or are going back to
     if (!resume_select.empty() || !resume_join.empty()) {
@@ -523,7 +554,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       for (const auto& channel : ecps_backend.channel_info) {
         have_own |= ecps_backend.is_hosting_channel(channel.channel_id);
       }
-      std::string own_name = ecps_backend.own_channel_title.empty() ? ecps_backend.get_current_username() : ecps_backend.own_channel_title;
+      std::string own_name = auto_host_target();
       if (!have_own && !left_channels.count(own_name)) {
         auto_host_next_try = now + std::chrono::seconds(6);
         const ecps_backend_t::channel_list_info_t* kept = nullptr;
@@ -547,7 +578,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
           });
         }
         else {
-          backend_queue([this]() -> fan::event::task_t {
+          // made again under the name it had (the new-channel name may be another channel's)
+          backend_queue([this, own_name]() -> fan::event::task_t {
+            ecps_backend.own_channel_title = own_name;
             auto created = co_await ecps_expected(ecps_backend.channel_create());
             if (!created) {
               fan::print("Could not open your channel: " + created.error());

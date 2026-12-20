@@ -83,6 +83,9 @@ struct ecps_gui_t {
       if (config.contains("auto_host")) {
         auto_host = config.value("auto_host", false);
       }
+      if (config.contains("auto_host_name") && config["auto_host_name"].is_string()) {
+        auto_host_name = config["auto_host_name"].get<std::string>();
+      }
       if (config.contains("auto_join") && config["auto_join"].is_string()) {
         auto_join_host = config["auto_join"].get<std::string>();
       }

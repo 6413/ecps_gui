@@ -1266,12 +1266,16 @@
     }
   }
 
-  // the tabs at the top of a panel, and an X that closes the one shown. Dragging a tab moves that panel
+  // the tabs at the top of a panel. Dragging a tab moves that panel, dragging the panel's edge to the side closes it,
+  // the toolbar under the stream opens it again: no close button of its own
   void render_side_panel_header(const std::vector<int>& panels, int shown) {
+    if (panels.empty()) {
+      return;
+    }
     f32_t height = gui::get_frame_height();
-    f32_t close_width = height;
-    f32_t width = (gui::get_content_region_avail().x - close_width - 4.f * panels.size()) / panels.size();
-    for (int panel : panels) {
+    f32_t width = (gui::get_content_region_avail().x - 4.f * (panels.size() - 1)) / panels.size();
+    for (std::size_t panel_index = 0; panel_index < panels.size(); ++panel_index) {
+      int panel = panels[panel_index];
       bool selected = panel == shown;
       const char* text = side_panel_name(panel);
       fan::vec2 at = gui::get_cursor_screen_pos();
@@ -1323,11 +1327,9 @@
       if (panel == side_chat && chat_unread()) {
         list->AddCircleFilled(start + fan::vec2(content + 7.f, height * 0.3f), 3.5f, 0xff4040ffu, 12);
       }
-      gui::same_line(0, 4.f);
-    }
-    if (icon_button("##side_panel_close", icon_e::close,
-      fan::trf("Close {}. The toolbar under the stream opens it again", side_panel_name(shown)), close_width)) {
-      close_side_panel(shown);
+      if (panel_index + 1 < panels.size()) {
+        gui::same_line(0, 4.f);
+      }
     }
     gui::spacing();
   }
