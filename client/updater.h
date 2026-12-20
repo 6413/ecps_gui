@@ -543,8 +543,9 @@ struct updater_t {
     }
   }
 
-  // the pause between a finished update and the restart into it: time for the toast's "Later"
-  static constexpr std::chrono::milliseconds restart_delay{8000};
+  // the pause between a finished update and the restart into it: time for the toast's "Later". It was 8 s, the
+  // biggest part of the time the window was away for an update
+  static constexpr std::chrono::milliseconds restart_delay{3000};
   // "Later" on the update toast: no restart until Restart now (or the next start, which is the new build anyway)
   std::atomic<bool> held{false};
   bool told_waiting_focus = false;
@@ -1132,7 +1133,7 @@ private:
       }
     }
     fs::remove_all(work, ec);
-    fan::print("update: installed, restarting in 8 s");
+    fan::print("update: installed, restarting in 3 s");
     std::lock_guard<std::mutex> lock(mutex);
     phase = 0;
     restart_at = std::chrono::steady_clock::now() + restart_delay;
