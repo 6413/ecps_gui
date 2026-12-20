@@ -101,6 +101,16 @@ void latest_frame_t::publish(frame_t& frame) {
 
 bool latest_frame_t::take(frame_t& frame, bool pace) {
     std::lock_guard<std::mutex> lock(mutex);
+    {
+      auto at = std::chrono::steady_clock::now();
+      auto gap = at - last_draw;
+      last_draw = at;
+      if (gap < std::chrono::milliseconds(200)) {
+        draw_interval = draw_interval.count() ?
+          std::chrono::duration_cast<std::chrono::nanoseconds>(draw_interval * 0.95 + gap * 0.05) :
+          std::chrono::duration_cast<std::chrono::nanoseconds>(gap);
+      }
+    }
     least_waiting = std::min(least_waiting, count);
     if (++window_draws >= backlog_window) {
       // three or more waited at every draw for a second: two frames of delay that never go away, one is skipped and
@@ -117,7 +127,8 @@ bool latest_frame_t::take(frame_t& frame, bool pace) {
       return false;
     }
     auto now = std::chrono::steady_clock::now();
-    if (pace && count == 1 && interval.count() && now - last_take < interval * 0.7) {
+    if (pace && count == 1 && interval.count() && draw_interval.count() && draw_interval * 2 < interval &&
+      now - last_take < interval * 0.7) {
       return false;
     }
     last_take = now;

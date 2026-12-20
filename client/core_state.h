@@ -79,8 +79,11 @@ struct latest_frame_t {
   std::size_t least_waiting = slot_count;
   // the stream's frame interval, smoothed, and when the last frame was taken: a window drawing faster than the
   // stream (a 144 Hz screen) holds a frame that came right after the previous one, so a pair shows evenly
-  std::chrono::steady_clock::time_point last_publish{}, last_take{};
+  std::chrono::steady_clock::time_point last_publish{}, last_take{}, last_draw{};
   std::chrono::nanoseconds interval{0};
+  // how often the window draws, smoothed: the holding is only for a window drawing much faster than the stream. On
+  // a screen as fast as the stream (60 on 60 Hz) a held frame waited a whole refresh, a stutter of its own
+  std::chrono::nanoseconds draw_interval{0};
 
   void publish(frame_t& frame);
   // pace: hold a frame that came too soon after the previous one (in front; behind a game every frame shows at once)
