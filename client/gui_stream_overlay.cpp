@@ -609,7 +609,13 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           bool cpu_frames = encoder_name.find("nvenc") != std::string::npos && !rt->screen_encoder.encoder_.uses_gpu_frames();
           why = "capturing (" + fan::number_text(capture_ms, 1) + " ms) and encoding (" + fan::number_text(encode_ms, 1) +
             " ms) take " + fan::number_text(capture_ms + encode_ms, 1) + " ms together, more than the " + fan::number_text(budget, 1) +
-            " ms a frame has" + (cpu_frames ? ": the frames go through the CPU, GPU input could not start (see the gpu input line)" :
+            " ms a frame has" + (cpu_frames ?
+#if defined(_WIN32)
+            ": the frames go through the CPU, GPU input could not start (see the gpu input line)" :
+#else
+            // Linux: the capture time includes waiting for the desktop's next frame, a slow desktop shows here
+            ": the desktop gives its frames slowly (the capture line says if they come through memory or the GPU)" :
+#endif
             ": the GPU is busy (a game)");
         }
         else if (encode_ms > budget * 0.8f) {
@@ -801,7 +807,7 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       std::size_t count = history.values.size();
       for (std::size_t i = 0; i < count; ++i) {
         f32_t value = history.values[(history.head + i) % count];
-        list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / peak));
+        list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
       }
       list->PathStroke(fan::color(0.45f, 0.85f, 0.55f, 1.f).get_gui_color(), 0, 1.5f);
       std::string text = fan::trf("{}  now {}, peak {} {}", fan::tr(label), number(history.values[(history.head + count - 1) % count], 0),
