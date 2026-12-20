@@ -78,6 +78,13 @@ bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
 
 void latest_frame_t::publish(frame_t& frame) {
     std::lock_guard<std::mutex> lock(mutex);
+    auto now = std::chrono::steady_clock::now();
+    auto gap = now - last_publish;
+    last_publish = now;
+    if (gap < std::chrono::milliseconds(200)) {
+      interval = interval.count() ? std::chrono::duration_cast<std::chrono::nanoseconds>(interval * 0.9 + gap * 0.1) :
+        std::chrono::duration_cast<std::chrono::nanoseconds>(gap);
+    }
     if (count == slot_count) {
       // the oldest goes back to the caller to be reused, the new one takes its place as the newest
       std::swap(slots[head], frame);
@@ -92,20 +99,28 @@ void latest_frame_t::publish(frame_t& frame) {
   }
 
 
-bool latest_frame_t::take(frame_t& frame) {
+bool latest_frame_t::take(frame_t& frame, bool pace) {
     std::lock_guard<std::mutex> lock(mutex);
+    least_waiting = std::min(least_waiting, count);
+    if (++window_draws >= backlog_window) {
+      // three or more waited at every draw for a second: two frames of delay that never go away, one is skipped and
+      // the one left over stays as the buffer
+      if (least_waiting >= 3) {
+        head = (head + 1) % slot_count;
+        --count;
+        ++dropped;
+      }
+      window_draws = 0;
+      least_waiting = slot_count;
+    }
     if (count == 0) {
-      backlog_draws = 0;
       return false;
     }
-    backlog_draws = count > 1 ? backlog_draws + 1 : 0;
-    if (backlog_draws >= backlog_draws_limit) {
-      // the oldest is a frame of delay kept for a second: skipped, the shown picture catches up by one
-      head = (head + 1) % slot_count;
-      --count;
-      ++dropped;
-      backlog_draws = 0;
+    auto now = std::chrono::steady_clock::now();
+    if (pace && count == 1 && interval.count() && now - last_take < interval * 0.7) {
+      return false;
     }
+    last_take = now;
     std::swap(slots[head], frame);
     head = (head + 1) % slot_count;
     --count;

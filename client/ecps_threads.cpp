@@ -39,13 +39,13 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       static fan::graphics::screen_decode_t::decode_data_t own_shown;
       if (!rti.ecps_gui.own_in_corner()) {
         // frames still waiting are dropped with the picture, the next corner starts from a keyframe
-        while (rti.own_latest_frame.take(own_shown)) {}
+        while (rti.own_latest_frame.take(own_shown, false)) {}
         if (rti.own_frame.get_image() != rti.engine.default_texture) {
           rti.own_frame.set_image(rti.engine.default_texture);
           rti.own_frame.set_size(fan::vec2(0, 0));
         }
       }
-      else if (rti.own_latest_frame.take(own_shown)) {
+      else if (rti.own_latest_frame.take(own_shown, rti.engine.window.is_focused())) {
         auto uploaded = ecps_expected_sync([&] {
           if (own_shown.gpu_slot >= 0) {
             bool shown = rti.own_decoder.show_gpu_frame(own_shown, rti.own_frame);
@@ -131,7 +131,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
 
     // uploaded outside the lock, the decoder doesn't wait for the gpu
     static fan::graphics::screen_decode_t::decode_data_t shown_frame;
-    if (render_thread_instance.latest_frame.take(shown_frame)) {
+    if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused())) {
       static fan::time::timer display_fps_timer(1e+9, true);
       static int display_frame_count = 0;
 

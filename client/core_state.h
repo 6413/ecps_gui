@@ -63,21 +63,28 @@ void lower_thread_priority();
 // behind a fullscreen game windows would also throttle the process, so opt out of that
 void request_precise_timers();
 
-// the decoded frames waiting to be shown, oldest first. Frames often arrive in pairs (network, the sharer's timing):
-// with one slot the first of a pair was overwritten before a draw took it, so 60 decoded showed as ~50. Three fit,
-// since a window that draws exactly as often as the stream sends (60 frames on a 60 Hz screen) meets the frames with
-// jitter and a late draw can find three waiting. When full, the oldest is dropped so the delay can't grow, and a
-// queue that stays backed up (delay that never goes away at equal rates) has one frame skipped after a while.
+// the decoded frames waiting to be shown, oldest first, one taken per draw. Frames arrive a few ms early or late:
+// a window that draws as often as the stream sends (60 frames on a 60 Hz screen) then finds none at one draw and two
+// at the next. The second one waiting is the buffer that keeps the picture smooth from then on, a frame later; it
+// was thrown away after 30 draws to catch up, so the next late frame showed the picture stand and then jump, about
+// every half second. Now a frame is skipped only when more than that one has waited at every draw for a second.
+// When full, the oldest is dropped so the delay can't grow.
 // Frames swap in and out so the plane buffers get reused, a new 1080p frame would page fault 3 mb
 struct latest_frame_t {
   using frame_t = fan::graphics::screen_decode_t::decode_data_t;
-  static constexpr std::size_t slot_count = 3;
-  // draws in a row that found more than one frame waiting before one is skipped to catch up
-  static constexpr int backlog_draws_limit = 30;
-  int backlog_draws = 0;
+  static constexpr std::size_t slot_count = 4;
+  // draws looked over before a frame is skipped, and the fewest frames found waiting at one of them
+  static constexpr int backlog_window = 60;
+  int window_draws = 0;
+  std::size_t least_waiting = slot_count;
+  // the stream's frame interval, smoothed, and when the last frame was taken: a window drawing faster than the
+  // stream (a 144 Hz screen) holds a frame that came right after the previous one, so a pair shows evenly
+  std::chrono::steady_clock::time_point last_publish{}, last_take{};
+  std::chrono::nanoseconds interval{0};
 
   void publish(frame_t& frame);
-  bool take(frame_t& frame);
+  // pace: hold a frame that came too soon after the previous one (in front; behind a game every frame shows at once)
+  bool take(frame_t& frame, bool pace);
   // until a frame is waiting or the time comes, whichever is first: the window draws when a frame arrives
   void wait(std::chrono::steady_clock::time_point until) {
     std::unique_lock<std::mutex> lock(mutex);

@@ -481,6 +481,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Drag to resize", "Vedä muuttaaksesi kokoa"},
   {"Update {} is ready", "Päivitys {} on valmis"},
   {"Restarting in {} s", "Käynnistyy uudelleen {} s kuluttua"},
+  {"Restarts when you come back to this window", "Käynnistyy uudelleen, kun palaat tähän ikkunaan"},
   {"Restart now", "Käynnistä nyt"},
   {"Later", "Myöhemmin"},
   {"Shortcuts", "Pikanäppäimet"},

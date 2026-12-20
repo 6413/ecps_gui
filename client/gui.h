@@ -312,7 +312,14 @@ struct ecps_gui_t {
       // above the panels and the stream, it ended up behind them and the restart came unannounced
       gui::window_flags_topmost)) {
       gui::text(fan::trf("Update {} is ready", updater.latest()));
-      gui::text_disabled(fan::trf("Restarting in {} s", updater.seconds_to_restart()));
+      int seconds = updater.seconds_to_restart();
+      // Linux: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
+      if (seconds == 0 && updater.window_focused && !updater.window_focused()) {
+        gui::text_disabled(fan::tr("Restarts when you come back to this window"));
+      }
+      else {
+        gui::text_disabled(fan::trf("Restarting in {} s", seconds));
+      }
       if (gui::button(fan::tr("Restart now##update_toast"))) {
         updater.restart();
       }

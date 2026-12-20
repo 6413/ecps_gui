@@ -481,6 +481,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Drag to resize", "拖动调整大小"},
   {"Update {} is ready", "更新 {} 已就绪"},
   {"Restarting in {} s", "{} 秒后重启"},
+  {"Restarts when you come back to this window", "回到此窗口时重启"},
   {"Restart now", "立即重启"},
   {"Later", "稍后"},
   {"Shortcuts", "快捷键"},
