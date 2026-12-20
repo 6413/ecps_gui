@@ -422,8 +422,13 @@ fan::event::runv_t<bool> network_tick() {
   ecps_backend.view.assembler.poll(fan::event::now());
   ecps_backend.view.SyncStats();
   co_await audio_share.send_pending();
-  if (voice_chat.has_work()) {
-    co_await voice_chat.sync();
+  // voice's joins and probes wait on the server's answers over the connection. Awaited here they held up everything
+  // after them in the tick, the video sending too: after a reconnect on a slow link the voice rejoin hung, and the
+  // shared screen stopped going out (no packets sent, every frame thrown away). So voice runs as its own task, one
+  // at a time, next to the tick
+  static std::optional<fan::event::task_t> voice_task;
+  if (voice_chat.has_work() && (!voice_task || voice_task->done())) {
+    voice_task.emplace(voice_chat.sync());
   }
   auto* rt = render_thread_ptr.load(std::memory_order_acquire);
   if (rt) {
