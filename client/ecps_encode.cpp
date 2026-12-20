@@ -73,6 +73,63 @@ void run_encode_thread() {
     }
   };
 
+  // The graphics card's memory nearly full while sharing (a game took it): what doesn't fit spills to the computer's
+  // memory, the encoder slows down and the stream chokes. The picture is made smaller a step at a time (75%, 50%),
+  // which takes less of the memory and less work, and goes back up when there is room again (game settings lowered).
+  // Once a second; a step down needs 3 s of a full card, a step up 15 s of room, so it doesn't swing
+  int gpu_memory_step = 0;
+  uint64_t gpu_memory_checked = 0, gpu_memory_full_since = 0, gpu_memory_room_since = 0, gpu_memory_changed = 0;
+  auto set_gpu_memory_step = [&](int step, const fan::graphics::vram_usage_t* vram) {
+    static constexpr float scales[] = {1.f, 0.75f, 0.5f};
+    gpu_memory_step = step;
+    gpu_memory_changed = fan::event::now();
+    rt->screen_encoder.encoder_.set_output_scale(scales[step]);
+    ecps_backend.share_gpu_memory_percent.store((int)(scales[step] * 100.f), std::memory_order_relaxed);
+    if (vram) {
+      fan::print("share: graphics card memory " + std::string(step ? "almost full" : "has room again") + " (ECPS " +
+        fan::number_text(vram->used / 1048576.0, 0) + " MB, may use " + fan::number_text(vram->budget / 1048576.0, 0) +
+        " MB), sending the picture at " + std::to_string((int)(scales[step] * 100.f)) + "% size");
+    }
+  };
+  auto follow_gpu_memory = [&] {
+    uint64_t now = fan::event::now();
+    if (now - gpu_memory_checked < 1'000'000'000ull) {
+      return;
+    }
+    gpu_memory_checked = now;
+    fan::graphics::vram_usage_t vram;
+    if (!fan::graphics::get_vram_usage(vram) || vram.budget == 0) {
+      return;
+    }
+    // "may use" is what the system leaves this program: it shrinks as other programs (the game) take more
+    double used = (double)vram.used, budget = (double)vram.budget, mb = 1048576.0;
+    bool full = used > budget * 0.92 || budget - used < 256 * mb;
+    bool room = used < budget * 0.8 && budget - used > 768 * mb;
+    // the whole card's use too, when the driver tells it (NVIDIA): the game's memory shows there directly
+    if (vram.card_used) {
+      double card = (double)vram.card_used, total = (double)vram.total;
+      full = full || card > total * 0.95 || total - card < 300 * mb;
+      room = room && card < total * 0.85 && total - card > 1024 * mb;
+    }
+    if (full) {
+      gpu_memory_room_since = 0;
+      gpu_memory_full_since = gpu_memory_full_since ? gpu_memory_full_since : now;
+      if (gpu_memory_step < 2 && now - gpu_memory_full_since > 3'000'000'000ull && now - gpu_memory_changed > 10'000'000'000ull) {
+        set_gpu_memory_step(gpu_memory_step + 1, &vram);
+      }
+      return;
+    }
+    gpu_memory_full_since = 0;
+    if (!room) {
+      gpu_memory_room_since = 0;
+      return;
+    }
+    gpu_memory_room_since = gpu_memory_room_since ? gpu_memory_room_since : now;
+    if (gpu_memory_step > 0 && now - gpu_memory_room_since > 15'000'000'000ull && now - gpu_memory_changed > 20'000'000'000ull) {
+      set_gpu_memory_step(gpu_memory_step - 1, &vram);
+    }
+  };
+
   bool was_streaming = false;
   while (!app_stopping.load()) {
     rt = render_thread_ptr.load(std::memory_order_acquire);
@@ -81,6 +138,7 @@ void run_encode_thread() {
     if (ecps_backend.is_streaming_to_any_channel()) {
       was_streaming = true;
       follow_congestion();
+      follow_gpu_memory();
     #if ecps_debug_prints >= 1
       report_stats();
     #endif
@@ -270,6 +328,11 @@ void run_encode_thread() {
         // stopped: let go of the capture, so the next Start asks which screen or window to share again.
         // A source chosen with "Choose..." is kept, it is what the next share uses
         was_streaming = false;
+        // the next share starts at the full size, the memory is checked again from there
+        if (gpu_memory_step != 0) {
+          set_gpu_memory_step(0, nullptr);
+        }
+        gpu_memory_full_since = gpu_memory_room_since = 0;
       #if !defined(_WIN32)
         if (!rt->ecps_gui.capture_armed.load() || rt->screen_encoder.is_camera())
       #endif

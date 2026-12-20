@@ -476,7 +476,9 @@ void render_thread_t::ecps_gui_t::update_debug_sample() {
         debug_sample.ping_history.push(ecps_backend.ping_ms);
         {
           fan::graphics::vram_usage_t vram;
-          debug_sample.vram_mb_history.push(fan::graphics::get_vram_usage(vram) ? (f32_t)(vram.used / 1048576.0) : 0.f);
+          bool known = fan::graphics::get_vram_usage(vram);
+          debug_sample.vram_mb_history.push(known ? (f32_t)(vram.used / 1048576.0) : 0.f);
+          debug_sample.card_vram_mb_history.push(known ? (f32_t)(vram.card_used / 1048576.0) : 0.f);
         }
         perf_log_tick();
       }
@@ -795,8 +797,13 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
     };
 
     // the last 90 seconds as a line scaled to its own highest value, nothing is drawn for a value that stayed 0
-    auto graph = [&](const char* label, const debug_sample_t::history_t& history, const char* unit) {
+    // second: a dimmer line under the main one, on the same scale (ECPS's part of the whole card's memory)
+    auto graph = [&](const char* label, const debug_sample_t::history_t& history, const char* unit,
+      const debug_sample_t::history_t* second = nullptr, const char* second_label = nullptr) {
       f32_t peak = *std::max_element(history.values.begin(), history.values.end());
+      if (second) {
+        peak = std::max(peak, *std::max_element(second->values.begin(), second->values.end()));
+      }
       if (peak <= 0.f) {
         return;
       }
@@ -805,6 +812,13 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       auto* list = gui::get_window_draw_list();
       list->AddRectFilled(min, min + size, fan::color(1, 1, 1, 0.05f).get_gui_color(), 4.f);
       std::size_t count = history.values.size();
+      if (second) {
+        for (std::size_t i = 0; i < count; ++i) {
+          f32_t value = second->values[(second->head + i) % count];
+          list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
+        }
+        list->PathStroke(fan::color(0.45f, 0.7f, 1.f, 0.8f).get_gui_color(), 0, 1.5f);
+      }
       for (std::size_t i = 0; i < count; ++i) {
         f32_t value = history.values[(history.head + i) % count];
         list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
@@ -812,6 +826,9 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       list->PathStroke(fan::color(0.45f, 0.85f, 0.55f, 1.f).get_gui_color(), 0, 1.5f);
       std::string text = fan::trf("{}  now {}, peak {} {}", fan::tr(label), number(history.values[(history.head + count - 1) % count], 0),
         number(peak, 0), unit);
+      if (second && second_label) {
+        text += fan::trf(",  {} {} {}", fan::tr(second_label), number(second->values[(second->head + count - 1) % count], 0), unit);
+      }
       list->AddText(min + fan::vec2(6.f, 3.f), fan::color(1, 1, 1, 0.6f).get_gui_color(), text.c_str());
       gui::dummy(size);
     };
@@ -838,13 +855,27 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
       if (fan::graphics::get_vram_usage(vram)) {
         row(fan::tr("GPU memory"), fan::trf("{} MB of {} MB (may use {} MB)", number(vram.used / 1048576.0, 0),
           number(vram.total / 1048576.0, 0), number(vram.budget / 1048576.0, 0)));
+        if (vram.card_used) {
+          row(fan::tr("Whole card"), fan::trf("{} MB of {} MB used by all programs", number(vram.card_used / 1048576.0, 0),
+            number(vram.total / 1048576.0, 0)));
+        }
+        if (int percent = ecps_backend.share_gpu_memory_percent.load(std::memory_order_relaxed); percent < 100) {
+          row(fan::tr("Stream size"), fan::trf("{}% (the graphics card's memory is almost full)", percent));
+        }
       }
       else {
         row(fan::tr("GPU memory"), fan::tr("the driver does not tell"));
       }
     }
     graph("Ping", debug_sample.ping_history, "ms");
-    graph("GPU memory", debug_sample.vram_mb_history, "MB");
+    // the whole card (green) with ECPS's part (blue) when the driver tells the card's use, ECPS alone otherwise
+    if (debug_sample.card_vram_mb_history.values[(debug_sample.card_vram_mb_history.head + debug_sample.card_vram_mb_history.values.size() - 1) %
+      debug_sample.card_vram_mb_history.values.size()] > 0.f) {
+      graph("GPU memory, whole card", debug_sample.card_vram_mb_history, "MB", &debug_sample.vram_mb_history, "ECPS");
+    }
+    else {
+      graph("GPU memory", debug_sample.vram_mb_history, "MB");
+    }
 
     if (rt) {
       gui::simple_section(fan::tr("Capture and encoder (this computer shares)"));

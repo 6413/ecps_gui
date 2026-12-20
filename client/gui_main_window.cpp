@@ -1402,6 +1402,17 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
         gui_ptr->draw_host_cursor();
         gui_ptr->draw_pen();
 
+        // sharing at a smaller size because the graphics card's memory is full: said at the bottom of the stream view
+        if (int percent = ecps_backend.share_gpu_memory_percent.load(std::memory_order_relaxed);
+          percent < 100 && ecps_backend.is_streaming_to_any_channel()) {
+          std::string note = fan::trf("Graphics card memory is almost full: your stream is sent at {}% size. Lower the game's settings and it goes back up", percent);
+          fan::vec2 text = gui::calc_text_size(note);
+          fan::vec2 at(gui::get_window_pos().x + (stream_area.x - text.x) * 0.5f, gui::get_window_pos().y + stream_area.y - text.y - 18.f);
+          auto* list = gui::get_window_draw_list();
+          list->AddRectFilled(at - fan::vec2(12.f, 6.f), at + text + fan::vec2(12.f, 6.f), 0xd0102040u, (text.y + 12.f) * 0.5f);
+          list->AddText(at, 0xff80d0ffu, note.c_str());
+        }
+
         if (rt->network_frame.get_image() == engine.default_texture) {
           gui_ptr->render_stream_empty_hint(stream_area);
         }

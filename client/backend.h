@@ -258,6 +258,9 @@ inline struct ecps_backend_t {
   std::atomic<bool> view_intra_refresh{false};
   // this computer's encoder uses intra refresh: its frames get the mark
   std::atomic<bool> share_intra_refresh{false};
+  // the shared picture's size while the graphics card's memory is full (ecps_encode.cpp follow_gpu_memory):
+  // 100 = as chosen, 75 or 50 = that percent of it. Shown as a note over the stream view
+  std::atomic<int> share_gpu_memory_percent{100};
   // Sharing: viewers that lose packets report it (ChannelFlag::LossReport), the bitrate goes down for a while.
   // scale is the part of the chosen bitrate sent now; it comes back up step by step once the reports stop
   struct share_congestion_t {
