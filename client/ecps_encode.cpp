@@ -90,13 +90,18 @@ void run_encode_thread() {
   };
 
   // The graphics card's memory nearly full while sharing (a game took it): what doesn't fit spills to the computer's
-  // memory, the encoder slows down and the stream chokes. The picture is made smaller a step at a time (90, 80, 70%),
-  // which takes less of the memory and less work, and goes back up when there is room again (game settings lowered).
-  // Once a second; a step down needs 3 s of a full card, a step up 15 s of room, so it doesn't swing
+  // memory, the encoder slows down and the stream chokes. The picture is made smaller once (75%), which takes less of
+  // the memory and less work, and goes back up when there is room again (game settings lowered). Once a second; the
+  // step down needs 3 s of a full card, the step up 15 s of room, so it doesn't swing.
+  // It went down 90, 80, 70% before, each step opening the encoder again: every step was a hitch, the opening needed
+  // more memory than the smaller picture saved (619 MB grew to 987), on a full card NVENC failed to open and the
+  // stream went on with the CPU encoder. And when ECPS takes little of the memory (under 1 GB, the game the rest)
+  // a smaller picture frees next to nothing: then nothing is changed
   int gpu_memory_step = 0;
+  bool gpu_memory_told_small = false;
   uint64_t gpu_memory_checked = 0, gpu_memory_full_since = 0, gpu_memory_room_since = 0, gpu_memory_changed = 0;
   auto set_gpu_memory_step = [&](int step, const fan::graphics::vram_usage_t* vram) {
-    static constexpr float scales[] = {1.f, 0.9f, 0.8f, 0.7f};
+    static constexpr float scales[] = {1.f, 0.75f};
     gpu_memory_step = step;
     gpu_memory_changed = fan::event::now();
     rt->screen_encoder.encoder_.set_output_scale(scales[step]);
@@ -130,8 +135,16 @@ void run_encode_thread() {
     if (full) {
       gpu_memory_room_since = 0;
       gpu_memory_full_since = gpu_memory_full_since ? gpu_memory_full_since : now;
-      if (gpu_memory_step < 3 && now - gpu_memory_full_since > 3'000'000'000ull && now - gpu_memory_changed > 10'000'000'000ull) {
-        set_gpu_memory_step(gpu_memory_step + 1, &vram);
+      if (gpu_memory_step < 1 && now - gpu_memory_full_since > 3'000'000'000ull && now - gpu_memory_changed > 10'000'000'000ull) {
+        if (used >= 1024 * mb) {
+          set_gpu_memory_step(gpu_memory_step + 1, &vram);
+        }
+        else if (!gpu_memory_told_small) {
+          gpu_memory_told_small = true;
+          fan::print("share: graphics card memory almost full (ECPS " + fan::number_text(used / mb, 0) + " MB, may use " +
+            fan::number_text(budget / mb, 0) + " MB), but ECPS takes little of it: a smaller picture wouldn't free "
+            "enough, the size stays");
+        }
       }
       return;
     }
@@ -348,6 +361,7 @@ void run_encode_thread() {
         // A source chosen with "Choose..." is kept, it is what the next share uses
         was_streaming = false;
         // the next share starts at the full size, the memory is checked again from there
+        gpu_memory_told_small = false;
         if (gpu_memory_step != 0) {
           set_gpu_memory_step(0, nullptr);
         }
