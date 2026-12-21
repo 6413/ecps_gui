@@ -313,8 +313,8 @@ struct ecps_gui_t {
       gui::window_flags_topmost)) {
       gui::text(fan::trf("Update {} is ready", updater.latest()));
       int seconds = updater.seconds_to_restart();
-      // Linux: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
-      if (seconds == 0 && updater.window_focused && !updater.window_focused()) {
+      // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
+      if (seconds == 0 && updater.waits_for_focus()) {
         gui::text_disabled(fan::tr("Restarts when you come back to this window"));
       }
       else {

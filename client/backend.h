@@ -303,6 +303,8 @@ inline struct ecps_backend_t {
   std::atomic<uint64_t> view_keyframe_waits{0};
   // how long the watched frames wait to come out evenly (playout_t's margin), -1 when the sharer doesn't stamp them
   std::atomic<float> view_playout_ms{-1.f};
+  // stamped frames that came, for the log: none in its 30 s means the sharer doesn't stamp them
+  std::atomic<uint64_t> view_timed_frames{0};
   // a keyframe wait timed out: the decode thread opens the decoder again on its next frame
   std::atomic<bool> view_decoder_reopen{false};
   // when the last own frame went to the decoder for "Preview own stream", 0 never (fan::event::now time)

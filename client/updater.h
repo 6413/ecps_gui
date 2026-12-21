@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <cstdlib>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -556,14 +557,23 @@ struct updater_t {
     return left > 0 ? (int)((left + 999) / 1000) : 0;
   }
 
+  // Linux X11: a new window takes the focus from what is in front, a game, so the restart waits for the window to be
+  // in front again. Wayland compositors don't give a new window the focus unless asked to: there the countdown just
+  // runs out (waiting there left it at 0 for as long as a game was played)
+  bool waits_for_focus() const {
+#if defined(_WIN32)
+    return false;
+#else
+    const char* wayland = std::getenv("WAYLAND_DISPLAY");
+    return !(wayland && *wayland) && window_focused && !window_focused();
+#endif
+  }
+
   // GUI thread, every frame: a finished build restarts the program into itself after a short pause
   void tick_restart() {
 #if !defined(_WIN32)
-    // Linux: a new window gets the focus (Wayland gives no way to refuse it, and some compositors can't minimize), so
-    // the restart waits while something else is in front, a game. The countdown keeps going meanwhile: run out, the
-    // restart comes as soon as the window is back in front, it doesn't start over
-    if (state.load() == state_e::ready && window_focused && !window_focused() &&
-      std::chrono::steady_clock::now() >= restart_at) {
+    // the countdown keeps going meanwhile: run out, the restart comes as soon as the window is back in front
+    if (state.load() == state_e::ready && waits_for_focus() && std::chrono::steady_clock::now() >= restart_at) {
       if (!told_waiting_focus) {
         told_waiting_focus = true;
         fan::print("update: ready, restarting once the window has the focus again (the new one would take it from what is in front)");
