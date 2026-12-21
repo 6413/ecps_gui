@@ -74,16 +74,32 @@ bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
       // the watched stream first when one is due, the corner preview may wait a frame
       std::uint64_t wait_ns = 0;
       if (!frames.empty()) {
-        std::uint64_t due = frames_due.front(), now = fan::event::now();
+        std::uint64_t due = frames_due.front(), now = precise_now_ns();
         // never more than 200 ms: a due time that far is a clock that changed, not a wait
         if (due <= now || due - now > 200'000'000ull || frames.size() >= pile_up) {
           own = false;
+          popped_due = due;
+          // marked here and not when queued: a trace starting with frames already waiting paired each put out with
+          // the due time of a frame 100 ms later
+          frame_trace.mark(frame_trace_t::due, due);
+          frame_trace.mark(frame_trace_t::decoding, now);
           frame = std::move(frames.front());
           frames.pop_front();
           frames_due.pop_front();
           return true;
         }
         wait_ns = due - now;
+        // the last ms is spun: a timed wait on Windows wakes up to a ms or two late, the frame then came out late by
+        // an uneven amount
+        if (wait_ns < 1'500'000ull) {
+          lock.unlock();
+          while (precise_now_ns() < due) {
+            std::this_thread::yield();
+          }
+          lock.lock();
+          continue;
+        }
+        wait_ns -= 1'000'000ull;
       }
       if (!own_frames.empty()) {
         own = true;
@@ -148,15 +164,37 @@ bool latest_frame_t::take(frame_t& frame, bool pace) {
       window_draws = 0;
       least_waiting = slot_count;
     }
+    ++draws_since_take;
+    auto now = std::chrono::steady_clock::now();
+    // The window draws a whole number of times per frame (60 fps on 120 Hz: two draws a frame). A new frame is taken
+    // only every that many draws, and as soon as one is there when a turn found none. Taken whenever one was there
+    // (and not too soon), frames that came out right at a draw went to that draw or the next by a ms: some were shown
+    // for one refresh and some for three, the steady stutter. Now a frame that just misses its draw is shown at the
+    // next one and the frames after it wait in turn, one frame further back, the timing no longer decides
+    if (pace && interval.count() && draw_interval.count()) {
+      double per_frame = (double)interval.count() / (double)draw_interval.count();
+      int draws = (int)(per_frame + 0.5);
+      if (draws >= 2 && std::abs(per_frame - draws) < 0.15) {
+        if (draws_since_take < draws || count == 0) {
+          return false;
+        }
+        draws_since_take = 0;
+        last_take = now;
+        std::swap(slots[head], frame);
+        head = (head + 1) % slot_count;
+        --count;
+        return true;
+      }
+    }
     if (count == 0) {
       return false;
     }
-    auto now = std::chrono::steady_clock::now();
     if (pace && count == 1 && interval.count() && draw_interval.count() && draw_interval * 2 < interval &&
       now - last_take < interval * 0.7) {
       return false;
     }
     last_take = now;
+    draws_since_take = 0;
     std::swap(slots[head], frame);
     head = (head + 1) % slot_count;
     --count;
@@ -315,6 +353,35 @@ remote_logs_t remote_logs;
 updater_t updater;
 send_debug_t send_debug;
 frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;
+display_phase_t display_phase;
+frame_trace_t frame_trace;
+
+void frame_trace_t::write() {
+  static const char* names[stage_count] = {
+    "made by the sharer", "arrived", "due", "decode started", "put out for drawing", "taken by the window", "window draws" };
+  fan::print("trace: 2 s of watched frames, the ms between one and the next at each step (" +
+    std::to_string(times[arrived].size()) + " frames)");
+  for (int i = 0; i < stage_count; ++i) {
+    std::string line = std::string("trace: ") + names[i] + ":";
+    auto& s = times[i];
+    for (std::size_t k = 1; k < s.size(); ++k) {
+      char buffer[16];
+      std::snprintf(buffer, sizeof(buffer), " %.1f", (double)(std::int64_t)(s[k] - s[k - 1]) / 1e6);
+      line += buffer;
+    }
+    fan::print(line);
+  }
+  // how late each frame came out after its time (same frames in the same order)
+  std::string line = "trace: put out after its time:";
+  for (std::size_t k = 0; k < times[due].size() && k < times[published].size(); ++k) {
+    char buffer[16];
+    std::snprintf(buffer, sizeof(buffer), " %.1f", (double)(std::int64_t)(times[published][k] - times[due][k]) / 1e6);
+    line += buffer;
+  }
+  fan::print(line);
+}
+
+
 
 std::string frame_pacing_t::take() {
   std::uint64_t n = count.exchange(0), sum = sum_us.exchange(0), sq = sum_sq.exchange(0), longest = max_us.exchange(0),

@@ -270,6 +270,8 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
       without_picture = 0;
       no_picture_rounds = 0;
       rt->latest_frame.publish(frame);
+      display_phase.on_published(precise_now_ns(), decode_queue.popped_due);
+      frame_trace.mark(frame_trace_t::published, precise_now_ns());
       rt->screen_decoder.recycle(frame);
       ecps_backend.view_frames_decoded.fetch_add(1, std::memory_order_relaxed);
       return true;
@@ -498,7 +500,7 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
 #endif
 
   ecps_backend.view_frames_assembled.fetch_add(1, std::memory_order_relaxed);
-  pacing_arrived.mark(fan::event::now());
+  pacing_arrived.mark(precise_now_ns());
 
   // a frame before this one was dropped (its resends never came): decoding this one would show blocks until intra
   // refresh swept over them. A keyframe needs nothing before it
@@ -566,10 +568,13 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
     told = false;
   }
   // a stamped frame waits for its time before decoding, so the network's bunching isn't shown (playout_t)
-  std::uint64_t due = frame.timed ? playout.due(frame.sender_ns, fan::event::now()) : 0;
+  std::uint64_t due = frame.timed ?
+    playout.due(frame.sender_ns, precise_now_ns()) + (std::uint64_t)display_phase.offset_ns.load(std::memory_order_relaxed) : 0;
   if (frame.timed) {
     ecps_backend.view_playout_ms.store((float)playout.margin_ms(), std::memory_order_relaxed);
-    ecps_backend.view_timed_frames.fetch_add(1, std::memory_order_relaxed);
+    frame_trace.maybe_start(ecps_backend.view_timed_frames.fetch_add(1, std::memory_order_relaxed) + 1);
+    frame_trace.mark(frame_trace_t::made, frame.sender_ns);
+    frame_trace.mark(frame_trace_t::arrived, precise_now_ns());
   }
   if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size), false, due)) {
     this->m_stats.Frame_Drop++;

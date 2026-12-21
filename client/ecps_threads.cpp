@@ -131,12 +131,20 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
 
     // uploaded outside the lock, the decoder doesn't wait for the gpu
     static fan::graphics::screen_decode_t::decode_data_t shown_frame;
+  #if defined(_WIN32)
+    if (render_thread_instance.engine.window.is_focused() && render_thread_instance.engine.get_vsync() &&
+      render_thread_instance.engine.target_fps <= 0) {
+      display_phase.on_draw(precise_now_ns());
+    }
+  #endif
+    frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
     if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused())) {
+      frame_trace.mark(frame_trace_t::taken, precise_now_ns());
       static fan::time::timer display_fps_timer(1e+9, true);
       static int display_frame_count = 0;
 
       display_frame_count++;
-      pacing_shown.mark(fan::event::now());
+      pacing_shown.mark(precise_now_ns());
       if (display_fps_timer.elapsed() >= 1e+9) {
         render_thread_instance.displayed_fps = static_cast<float>(display_frame_count) * 1e+9 / display_fps_timer.elapsed();
         display_frame_count = 0;
@@ -596,7 +604,7 @@ fan::event::runv_t<bool> network_tick() {
     flow.FrameList.unlrec(flnr);
     ++ecps_backend.share.frame_index;
     send_debug.sent.fetch_add(1, std::memory_order_relaxed);
-    pacing_sent.mark(fan::event::now());
+    pacing_sent.mark(precise_now_ns());
   }
 
   if (pass_chunks || bucket_stop) {

@@ -612,8 +612,11 @@ private:
 // two seconds (a frame that took the fastest way), the margin covers 95 of 100 frames; the rest are shown when they
 // come. The margin grows at once and shrinks slowly, a sudden shorter delay would show two frames at once.
 struct playout_t {
-  static constexpr std::size_t window = 128;
-  static constexpr std::int64_t max_margin_ns = 80'000'000;
+  // about 8 s at 60 fps. The delays were taken over 2 s and frames held for the 95th of 100: 5 frames in 100 came
+  // too late by design, a stutter every 2 s, more with much motion (big frames, slower on the way). Now all but the
+  // slowest 1 in 200 of the last 8 s are waited for
+  static constexpr std::size_t window = 512;
+  static constexpr std::int64_t max_margin_ns = 120'000'000;
 
   void reset() {
     count = 0;
@@ -637,17 +640,18 @@ struct playout_t {
       std::copy(delays.begin(), delays.begin() + count, sorted.begin());
       std::sort(sorted.begin(), sorted.begin() + count);
       std::int64_t fastest = sorted[0];
-      std::int64_t want = std::clamp<std::int64_t>(sorted[count * 95 / 100] - fastest + 1'000'000, 0, max_margin_ns);
+      std::int64_t want = std::clamp<std::int64_t>(sorted[count * 995 / 1000] - fastest + 2'000'000, 0, max_margin_ns);
       if (!have) {
         base = fastest;
         margin = want;
         have = true;
       }
       else {
-        // a quarter ms each 250 ms: 1 ms a second, a frame shown 1/16 ms early each frame isn't seen
+        // a quarter ms each 250 ms: 1 ms a second, a frame shown 1/16 ms early each frame isn't seen. The margin comes
+        // down four times slower: motion comes and goes, the next burst of big frames shouldn't find it gone
         std::int64_t step = 250'000;
         base = fastest < base ? std::max(fastest, base - step) : std::min(fastest, base + step);
-        margin = want > margin ? want : std::max(want, margin - step);
+        margin = want > margin ? want : std::max(want, margin - step / 4);
       }
       updated_at = arrival;
     }

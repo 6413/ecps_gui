@@ -1,6 +1,144 @@
 // Stream overlay implementation, out of line.
 #include "gui_std.h" // precompiled, first
 #include "ecps_app.h"
+#include <cmath>
+#if defined(_WIN32)
+  #include <xtimec.h>
+#endif
+
+// here and not in app_state.cpp: the compositor's timing needs dwmapi.h, which the core module can't include
+void display_phase_t::on_draw(std::uint64_t now) {
+  std::uint64_t gap = last_draw_ns ? now - last_draw_ns : 0;
+  last_draw_ns = now;
+  if (!gap || gap > 50'000'000ull) {
+    draw_period_ns = 0.0;
+    anchor_ns = 0;
+    steady_draws = 0;
+    return;
+  }
+  // a missed refresh is a gap of two, it says nothing of the refresh
+  if (!draw_period_ns) {
+    draw_period_ns = (double)gap;
+  }
+  else if (std::abs((double)gap - draw_period_ns) < draw_period_ns / 4) {
+    draw_period_ns = draw_period_ns * 0.98 + (double)gap * 0.02;
+  }
+  std::uint64_t period = (std::uint64_t)draw_period_ns;
+  if (!anchor_ns) {
+    anchor_ns = now;
+    return;
+  }
+  // where this draw should be on the grid: the next refresh after the last one, skipping missed ones. The grid moves
+  // only an eighth of the way to each draw, a draw that woke late doesn't move it
+  std::uint64_t predicted = anchor_ns + period;
+  while (predicted + period / 2 < now) {
+    predicted += period;
+  }
+  std::int64_t error = (std::int64_t)(now - predicted);
+  if (error > (std::int64_t)period / 3 || -error > (std::int64_t)period / 3) {
+    anchor_ns = now;
+    steady_draws = 0;
+    return;
+  }
+  anchor_ns = predicted + error / 8;
+  if (++steady_draws > 60) {
+    steady_draws = 60;
+    grid_anchor_ns.store(anchor_ns, std::memory_order_relaxed);
+    grid_period_ns.store(period, std::memory_order_relaxed);
+    grid_at_ns.store(now, std::memory_order_relaxed);
+  }
+}
+
+void display_phase_t::on_published(std::uint64_t now, std::uint64_t due) {
+#if defined(_WIN32)
+  bool timed = due && now >= due && now - due < 50'000'000ull;
+  if (!timed) {
+    seen = 0;
+    c = s = 0.0;
+    locked_hz.store(0.f, std::memory_order_relaxed);
+    return;
+  }
+  lag_ns = seen ? lag_ns * 0.95 + (double)(now - due) * 0.05 : (double)(now - due);
+  std::uint64_t ready = due + (std::uint64_t)lag_ns;
+  // In front: the window's draws, a frame ready before a draw is shown at the refresh after it, so frames should be
+  // ready half a refresh away from the draws. Behind other windows the window draws when a frame is ready: the
+  // compositor's refreshes, frames ready about 1.5 ms before the middle of a refresh (the draw and the compositor
+  // take that) are furthest from going to the neighbouring one
+  std::uint64_t period_ns_now = 0, grid_ns = 0;
+  double target = 0.0;
+  bool draws = false;
+  if (std::uint64_t at = grid_at_ns.load(std::memory_order_relaxed); at && now - at < 200'000'000ull) {
+    period_ns_now = grid_period_ns.load(std::memory_order_relaxed);
+    grid_ns = grid_anchor_ns.load(std::memory_order_relaxed);
+    target = (double)period_ns_now / 2.0;
+    draws = true;
+  }
+  else {
+    // the compositor's timing, asked again twice a second (it is a system call)
+    if (!period_ns || now - timing_at > 500'000'000ull) {
+      timing_at = now;
+      period_ns = 0;
+      DWM_TIMING_INFO info{};
+      info.cbSize = sizeof(info);
+      // the timer's ticks per second, as steady_clock reads them (it is the same timer)
+      std::uint64_t f = (std::uint64_t)_Query_perf_frequency();
+      if (DwmGetCompositionTimingInfo(nullptr, &info) >= 0 && f) {
+        auto to_ns = [f](std::uint64_t q) { return q / f * 1'000'000'000ull + q % f * 1'000'000'000ull / f; };
+        std::uint64_t p = to_ns(info.qpcRefreshPeriod);
+        if (p >= 2'000'000ull && p <= 50'000'000ull) {
+          period_ns = p;
+          vblank_ns = to_ns(info.qpcVBlank);
+        }
+      }
+    }
+    period_ns_now = period_ns;
+    grid_ns = vblank_ns;
+    target = (double)period_ns_now / 2.0 - 1'500'000.0;
+  }
+  if (!period_ns_now) {
+    return;
+  }
+  // a change of source (window brought to front or sent back) starts the measuring over
+  if (draws != by_draws.load(std::memory_order_relaxed)) {
+    by_draws.store(draws, std::memory_order_relaxed);
+    seen = 0;
+    c = s = 0.0;
+  }
+  std::int64_t period = (std::int64_t)period_ns_now;
+  std::int64_t phase = ((std::int64_t)(ready - grid_ns)) % period;
+  if (phase < 0) {
+    phase += period;
+  }
+  constexpr double tau = 6.283185307179586;
+  double angle = tau * (double)phase / (double)period;
+  c = c * 0.97 + std::cos(angle) * 0.03;
+  s = s * 0.97 + std::sin(angle) * 0.03;
+  if (++seen < 90) {
+    return;
+  }
+  seen = 90;
+  // the frames' place among the refreshes moves about: the stream and the screen don't divide evenly
+  if (std::hypot(c, s) < 0.4) {
+    locked_hz.store(0.f, std::memory_order_relaxed);
+    return;
+  }
+  double mean = std::atan2(s, c) / tau * (double)period;
+  double error = std::remainder(target - mean, (double)period);
+  std::int64_t offset = offset_ns.load(std::memory_order_relaxed) + (std::int64_t)(error * 0.02);
+  // within a refresh and a half (a delay that small); moving past it skips or repeats one frame, once
+  if (offset < 0) {
+    offset += period;
+  }
+  else if (offset > period * 3 / 2) {
+    offset -= period;
+  }
+  offset_ns.store(offset, std::memory_order_relaxed);
+  locked_hz.store((float)(1e9 / (double)period), std::memory_order_relaxed);
+#else
+  (void)now;
+  (void)due;
+#endif
+}
 
 void render_thread_t::ecps_gui_t::render_stream_users_overlay() {
     if (!show_stream_users) {
@@ -810,7 +948,11 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           seen[i] = now_counts[i];
         }
         fan::print("perf: frame spacing arrived " + pacing_arrived.take() + ", shown " + pacing_shown.take() +
-          (stamped ? ", held " + fan::number_text(playout_ms, 1) + " ms to even out the network" :
+          (stamped ? ", held " + fan::number_text(playout_ms, 1) + " ms to even out the network" +
+            (display_phase.locked_hz.load() > 0.f ? ", in step with the screen's " + fan::number_text(display_phase.locked_hz.load(), 0) +
+              " Hz (" + (display_phase.by_draws.load() ? "the window's draws, " : "the compositor's timing, ") +
+              fan::number_text(display_phase.offset_ns.load() / 1e6, 1) + " ms later)" :
+              ", not in step with the screen (its refresh and the stream don't divide evenly)") :
           ", not evened out") + ". Timed " + std::to_string(d[1]) + " of " + std::to_string(d[0]) + " frames, " +
           std::to_string(d[2]) + " shown without their time (it came over 4 ms after the frame), repair packets " +
           std::to_string(d[4]) + " (" + std::to_string(d[3]) + " with the time), " + std::to_string(d[5]) +

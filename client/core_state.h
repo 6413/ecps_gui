@@ -50,7 +50,12 @@ struct decode_queue_t {
   // (the wait grew too long) come out at once
   bool push(std::vector<uint8_t> frame, bool own = false, std::uint64_t due = 0);
   bool pop(std::vector<uint8_t>& frame, bool& own);
-  static constexpr size_t pile_up = 4;
+  // the due time of the watched frame pop gave last, 0 none (decode thread only)
+  std::uint64_t popped_due = 0;
+  // Frames held for their time come out at once past this many. It was 4: holding 50 ms is 3 frames waiting at
+  // 60 fps, a burst of big frames (much motion) made it 4 and they came out at once instead of at their times, the
+  // stutter with motion. Now only a real pile up (0.4 s at 60 fps) skips the waiting (below max_size, which throws all away)
+  static constexpr size_t pile_up = 24;
 
   std::mutex mutex;
   std::condition_variable cv;
@@ -84,6 +89,7 @@ struct latest_frame_t {
   // the stream's frame interval, smoothed, and when the last frame was taken: a window drawing faster than the
   // stream (a 144 Hz screen) holds a frame that came right after the previous one, so a pair shows evenly
   std::chrono::steady_clock::time_point last_publish{}, last_take{}, last_draw{};
+  int draws_since_take = 0;
   std::chrono::nanoseconds interval{0};
   // how often the window draws, smoothed: the holding is only for a window drawing much faster than the stream. On
   // a screen as fast as the stream (60 on 60 Hz) a held frame waited a whole refresh, a stutter of its own
@@ -593,3 +599,79 @@ struct frame_pacing_t {
   std::string take();
 };
 extern frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;
+
+// The clock for frame timing (steady, ns). fan::event::now() is the network loop's time in whole ms, kept from when the
+// loop last woke: the sharer's frame times were rounded to the ms, and the decode thread waiting for a frame's time read
+// a clock that stood still while the loop slept, frames came out a few ms off
+inline std::uint64_t precise_now_ns() {
+  return (std::uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Windows: the watched frames come out at their times (playout_t), the window draws them and the screen shows each at
+// its next refresh. Frames timed close to a refresh went to that one or the next by a ms of jitter: 60 fps on a 120 Hz
+// screen showed some frames for 1 refresh and some for 3, a steady stutter though the frames came out evenly. The
+// frames are shifted (offset_ns, added to their times) so they come out half a refresh from where they would go to the
+// next refresh. When the stream and the screen don't divide evenly (60 fps on 165 Hz) there is no such place, nothing
+// is shifted then
+struct display_phase_t {
+  // decode thread, a watched frame put out for drawing at now_ns. due_ns: the time it was given (playout_t, with the
+  // offset), 0 none. Its place among the refreshes is measured from that time plus the usual delay to now, not from
+  // now: waking and decoding move now by a ms or two, enough to hide a steady place at 120 Hz
+  void on_published(std::uint64_t now_ns, std::uint64_t due_ns);
+  // render thread, before taking a frame, in front with vsync: the draws then follow the refreshes of the window's own
+  // screen. The compositor's timing is the main screen's, another screen's refresh can differ (240 Hz there, 120 Hz
+  // where the window is)
+  void on_draw(std::uint64_t now_ns);
+  std::atomic<std::int64_t> offset_ns{0};
+  std::atomic<float> locked_hz{0.f};   // the screen's refresh while locked to it, 0 not locked (for the log)
+  std::atomic<bool> by_draws{false};   // locked to the window's draws, not the compositor's timing (for the log)
+  // the draws' grid: a recent draw, the time between draws, when last confirmed (0 none)
+  std::atomic<std::uint64_t> grid_anchor_ns{0}, grid_period_ns{0}, grid_at_ns{0};
+private:
+  std::uint64_t last_draw_ns = 0, anchor_ns = 0;
+  double draw_period_ns = 0.0;
+  int steady_draws = 0;
+  double c = 0.0, s = 0.0;
+  double lag_ns = 0.0;   // from the due time to put out, smoothed
+  int seen = 0;
+  std::uint64_t period_ns = 0, vblank_ns = 0, timing_at = 0;
+};
+extern display_phase_t display_phase;
+
+// Two seconds of every watched frame's times, written once to the log, 30 s into watching and every 2 minutes after:
+// each step's gaps one after the other, so the step where the frames get uneven can be seen
+struct frame_trace_t {
+  enum stage_e { made, arrived, due, decoding, published, taken, drawn, stage_count };
+  // starts a trace (decode site, with the watched frame count)
+  void maybe_start(std::uint64_t timed_frames) {
+    if (timed_frames % 7200 == 1800 && !active.load(std::memory_order_relaxed)) {
+      std::lock_guard<std::mutex> lock(mutex);
+      for (auto& s : times) {
+        s.clear();
+      }
+      active.store(true, std::memory_order_relaxed);
+    }
+  }
+  void mark(stage_e stage, std::uint64_t ns) {
+    if (!active.load(std::memory_order_relaxed)) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& s = times[stage];
+    if (s.size() < (stage == drawn ? 2 * frames : frames)) {
+      s.push_back(ns);
+    }
+    if (stage == taken && s.size() >= frames) {
+      active.store(false, std::memory_order_relaxed);
+      write();
+    }
+  }
+private:
+  static constexpr std::size_t frames = 120;
+  void write();
+  std::atomic<bool> active{false};
+  std::mutex mutex;
+  std::vector<std::uint64_t> times[stage_count];
+};
+extern frame_trace_t frame_trace;
