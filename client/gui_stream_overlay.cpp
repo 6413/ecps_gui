@@ -757,6 +757,21 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           " packets each, " + fan::number_text(p.passes ? p.send_us / 1000.0 / p.passes : 0.0, 2) + " ms each (longest " +
           fan::number_text(p.max_send_us / 1000.0, 1) + " ms), " + std::to_string(p.cap_stops) + " stopped at the packet limit, " +
           std::to_string(p.bucket_stops) + " at the bitrate budget, longest stall " + fan::number_text(p.max_gap_us / 1000.0, 1) + " ms");
+      #if !defined(_WIN32)
+        // which screen frames were picked: thrown away ones are gaps of two frames in the stream and the own preview
+        {
+          auto& e = rt->screen_encoder;
+          static std::uint64_t seen_thrown = 0, seen_late = 0;
+          std::uint64_t thrown = e.picker_thrown.load(std::memory_order_relaxed), late = e.picker_late.load(std::memory_order_relaxed);
+          std::uint64_t refresh = e.capture_thread_.refresh_interval_ns();
+          fan::print("perf: frame picker " + (refresh ? "screen " + fan::number_text(1e9 / refresh, 0) + " Hz" : std::string("screen rate not known yet")) +
+            ", a frame each " + fan::number_text(e.picker_step_ns.load(std::memory_order_relaxed) / 1e6, 1) + " ms +-" +
+            fan::number_text(e.picker_tolerance_ns.load(std::memory_order_relaxed) / 1e6, 1) + ", " + std::to_string(thrown - seen_thrown) +
+            " frames thrown away (a newer came before it was due), " + std::to_string(late - seen_late) + " taken late");
+          seen_thrown = thrown;
+          seen_late = late;
+        }
+      #endif
         // uneven out of the encoder: the screen gives frames in bunches. Even there but not when sent: the send pacing
         fan::print("perf: frame spacing out of the encoder " + pacing_encoded.take() + ", sent " + pacing_sent.take());
       }
