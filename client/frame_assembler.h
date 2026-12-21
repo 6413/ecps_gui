@@ -150,6 +150,16 @@ struct frame_assembler_t {
         if (now > handed_at) {
           stats.late_repair_ns += now - handed_at;
         }
+        // The sharer stamps its frames: from now on a whole frame waits a moment for its repair packet. Without a
+        // loss every frame is whole before its repair packets come, and was handed on before one was ever read: the
+        // stream was never seen as stamped and nothing was evened out
+        if (p.size >= sizeof(stream_fec_t::header_t) + packet_bytes + sizeof(std::uint64_t)) {
+          stream_fec_t::header_t h;
+          std::memcpy(&h, p.data, sizeof(h));
+          if (h.magic == stream_fec_t::magic && (h.flags & stream_fec_t::flag_timestamp)) {
+            timed_stream = true;
+          }
+        }
         return;
       }
       // behind what was handed on: a resend that came too late, or a duplicate
