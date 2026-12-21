@@ -110,6 +110,11 @@ struct frame_assembler_t {
     std::uint64_t repair_packets = 0;   // repair packets that arrived
     std::uint64_t rebuilt = 0;          // lost packets rebuilt from them
     std::uint64_t rebuilt_frames = 0;   // frames whole only thanks to that (without waiting for a resend)
+    std::uint64_t stamped_repairs = 0;  // repair packets with the sharer's time in them
+    std::uint64_t timed_frames = 0;     // frames handed on with that time
+    std::uint64_t unstamped_frames = 0; // the stream is stamped but the time didn't come within stamp_wait_ns
+    std::uint64_t late_repairs = 0;     // repair packets for a frame already handed on
+    std::uint64_t late_repair_ns = 0;   // how much after it was handed on, summed
   };
 
   std::function<void(const frame_t&)> on_frame;
@@ -139,6 +144,14 @@ struct frame_assembler_t {
     }
     std::uint16_t ahead = distance(next, sequence);
     if (ahead > sequence_mask / 2) {
+      // a repair packet for a frame already handed on: not a resend, it says nothing of how late resends come
+      if (p.parity) {
+        ++stats.late_repairs;
+        if (now > handed_at) {
+          stats.late_repair_ns += now - handed_at;
+        }
+        return;
+      }
       // behind what was handed on: a resend that came too late, or a duplicate
       ++stats.late;
       learn_lateness(sequence, now);
@@ -344,6 +357,7 @@ private:
   // The sharer stamps its frames in the repair packets, which go right after a frame's own: a whole frame waits a
   // moment for the first of them, so it is handed on with its time. Only once the stream has shown it stamps
   std::uint64_t clock_now = 0;
+  std::uint64_t handed_at = 0;   // when the last frame was handed on
   bool timed_stream = false;
   static constexpr std::uint64_t stamp_wait_ns = 4'000'000ull;
 
@@ -446,6 +460,7 @@ private:
     std::uint16_t group = p.index - h.packet_count;
     ++stats.repair_packets;
     if (stamped) {
+      ++stats.stamped_repairs;
       timed_stream = true;
       slot.timed = true;
       slot.sender_ns = stamp;
@@ -536,6 +551,13 @@ private:
         return;
       }
       ++stats.frames;
+      handed_at = clock_now;
+      if (slot.timed) {
+        ++stats.timed_frames;
+      }
+      else if (timed_stream) {
+        ++stats.unstamped_frames;
+      }
       bool recovered = slot.resent_arrived;
       if (recovered) {
         ++stats.recovered;

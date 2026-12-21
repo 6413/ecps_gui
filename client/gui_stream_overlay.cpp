@@ -799,9 +799,22 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
         std::uint64_t timed = ecps_backend.view_timed_frames.load(std::memory_order_relaxed);
         bool stamped = timed != seen_timed;
         seen_timed = timed;
+        // where the sharer's frame times went: on frames shown, in repair packets, or late (after the frame was shown)
+        auto& st = ecps_backend.view.stamp_stats;
+        static std::uint64_t seen[7] = {};
+        std::uint64_t now_counts[7] = {st.frames.load(), st.timed.load(), st.unstamped.load(), st.stamped_repairs.load(),
+          st.repairs.load(), st.late_repairs.load(), st.late_repair_ns.load()};
+        std::uint64_t d[7];
+        for (int i = 0; i < 7; ++i) {
+          d[i] = now_counts[i] - seen[i];
+          seen[i] = now_counts[i];
+        }
         fan::print("perf: frame spacing arrived " + pacing_arrived.take() + ", shown " + pacing_shown.take() +
           (stamped ? ", held " + fan::number_text(playout_ms, 1) + " ms to even out the network" :
-          ", not evened out (the sharer's version doesn't stamp its frames)"));
+          ", not evened out") + ". Timed " + std::to_string(d[1]) + " of " + std::to_string(d[0]) + " frames, " +
+          std::to_string(d[2]) + " shown without their time (it came over 4 ms after the frame), repair packets " +
+          std::to_string(d[4]) + " (" + std::to_string(d[3]) + " with the time), " + std::to_string(d[5]) +
+          " after the frame was shown" + (d[5] ? " by " + fan::number_text(d[6] / 1e6 / d[5], 1) + " ms" : std::string()));
       }
     }
   }

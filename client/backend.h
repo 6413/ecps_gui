@@ -138,6 +138,11 @@ inline struct ecps_backend_t {
 
     // the assembler's counts into m_stats, which the overlay shows. Frame_Drop also counts frames the decoder lost
     uint64_t m_AssemblerDropped = 0;
+    // the stamps of the watched stream, for the log (copied from the assembler by the network thread): where the
+    // sharer's frame times go when frames are not evened out
+    struct stamp_stats_t {
+      std::atomic<uint64_t> frames{0}, timed{0}, unstamped{0}, stamped_repairs{0}, repairs{0}, late_repairs{0}, late_repair_ns{0};
+    } stamp_stats;
     void SyncStats() {
       auto& s = assembler.stats;
       m_stats.Frame_Drop += s.dropped - m_AssemblerDropped;
@@ -147,6 +152,14 @@ inline struct ecps_backend_t {
       m_stats.Packet_HeadDrop = s.dropped_head;
       m_stats.Packet_BodyDrop = s.dropped_packets;
       m_stats.Frame_Corrected = s.recovered;
+      auto& b = stamp_stats;
+      b.frames.store(s.frames, std::memory_order_relaxed);
+      b.timed.store(s.timed_frames, std::memory_order_relaxed);
+      b.unstamped.store(s.unstamped_frames, std::memory_order_relaxed);
+      b.stamped_repairs.store(s.stamped_repairs, std::memory_order_relaxed);
+      b.repairs.store(s.repair_packets, std::memory_order_relaxed);
+      b.late_repairs.store(s.late_repairs, std::memory_order_relaxed);
+      b.late_repair_ns.store(s.late_repair_ns, std::memory_order_relaxed);
     }
 
     // the packets of a frame to send again, as the server's recovery request reads them
