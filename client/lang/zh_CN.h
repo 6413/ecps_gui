@@ -249,6 +249,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"AUDIO", "音频"},
   {"Click to hide the stats over the stream", "单击隐藏画面上的统计"},
   {"Click to show the stats over the stream", "单击在画面上显示统计"},
+  {"If {} removes noise too, turn one of them off: twice makes your voice sound muffled", "如果 {} 也在降噪，请关闭其中一个：重复降噪会让声音发闷"},
   {"Sharing their screen", "正在共享屏幕"},
   {"Leave the voice chat", "离开语音聊天"},
   {"Join the voice chat (your mic starts muted)", "加入语音聊天（你的麦克风开始时为静音）"},

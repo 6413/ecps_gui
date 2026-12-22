@@ -319,6 +319,21 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       stream_settings.voice_noise_suppress = noise_suppress;
       save_voice_settings();
     }
+    // microphones made by a program that can clean the voice itself: cleaned twice it sounds thin and muffled
+    if (noise_suppress && !voice_inputs.empty()) {
+      const std::string* name = &voice_inputs.front().name;
+      for (const auto& input : voice_inputs) {
+        if (!stream_settings.voice_device.empty() && input.id == stream_settings.voice_device) {
+          name = &input.name;
+        }
+      }
+      for (const char* program : {"Sonar", "NVIDIA Broadcast", "RTX Voice", "Krisp"}) {
+        if (name->find(program) != std::string::npos) {
+          settings_hint(fan::trf("If {} removes noise too, turn one of them off: twice makes your voice sound muffled", program));
+          break;
+        }
+      }
+    }
     bool normalize = stream_settings.voice_normalize;
     if (gui::settings_switch(fan::tr("Voice normalization"), &normalize,
       fan::tr("Evens out loud and quiet voices"))) {

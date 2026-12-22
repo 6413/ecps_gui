@@ -249,6 +249,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"AUDIO", "ÄÄNI"},
   {"Click to hide the stats over the stream", "Napsauta piilottaaksesi tilastot kuvan päältä"},
   {"Click to show the stats over the stream", "Napsauta näyttääksesi tilastot kuvan päällä"},
+  {"If {} removes noise too, turn one of them off: twice makes your voice sound muffled", "Jos {} poistaa myös kohinaa, kytke toinen pois: kahdesti tehtynä äänesi kuulostaa tukkoiselta"},
   {"Sharing their screen", "Jakaa näyttöään"},
   {"Leave the voice chat", "Poistu puhekanavalta"},
   {"Join the voice chat (your mic starts muted)", "Liity puhekanavalle (mikrofonisi on aluksi mykistetty)"},

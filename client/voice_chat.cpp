@@ -38,7 +38,11 @@ void voice_chat_t::update(const settings_t& settings) {
     threshold.store(settings.threshold, std::memory_order_relaxed);
     push_to_talk.store(settings.push_to_talk, std::memory_order_relaxed);
     if (want_capture && !capture.is_running() && !capture_failed) {
-      capture_failed = !encoder.open(voice_bitrate, true) ||
+      bool opened = encoder.open(voice_bitrate, true);
+      // each packet carries whole copies of the ones before it, better than what the FEC could rebuild
+      encoder.set_fec(false);
+      expected_loss = -1; // a new encoder, it is told again
+      capture_failed = !opened ||
         !capture.start([this](const f32_t* pcm, std::uint32_t) { encode(pcm); }, device);
       if (capture_failed) {
         fan::print("voice chat:", capture.get_error().empty() ? std::string("the encoder failed to start") : capture.get_error());
@@ -103,7 +107,7 @@ bool voice_chat_t::has_work() const {
   }
 
 void voice_chat_t::encode(const f32_t* input) {
-    std::array<f32_t, fan::audio::stream_frame_size * fan::audio::stream_channels> pcm;
+    voice_frame_t pcm;
     std::copy(input, input + pcm.size(), pcm.begin());
     bool cancel = echo_cancel.load(std::memory_order_relaxed);
     if (cancel && !echo_running) {
@@ -130,6 +134,10 @@ void voice_chat_t::encode(const f32_t* input) {
     if (push_to_talk.load(std::memory_order_relaxed)) {
       if (!talk_key_down.load(std::memory_order_relaxed)) {
         loud_at_ms.store(0, std::memory_order_relaxed);
+        for (auto& b : before) {
+          b.at_ms = 0;
+        }
+        sending = false;
         return;
       }
       loud_at_ms.store(now, std::memory_order_relaxed);
@@ -138,10 +146,28 @@ void voice_chat_t::encode(const f32_t* input) {
       loud_at_ms.store(now, std::memory_order_relaxed);
     }
     if (now - loud_at_ms.load(std::memory_order_relaxed) > hold_ms) {
+      sending = false;
+      std::swap(before[0], before[1]);
+      before[1].pcm = pcm;
+      before[1].at_ms = now;
       return;
     }
-    // the listeners' reports set how many earlier packets each one carries copies of, and how much of the bitrate
-    // the FEC gets. A report older than 5 s no longer counts (that listener left, or runs an older version)
+    if (!sending) {
+      for (auto& b : before) {
+        // older ones are from before the microphone was closed for a while
+        if (b.at_ms && now - b.at_ms < 100) {
+          send_frame(b.pcm.data(), now);
+        }
+        b.at_ms = 0;
+      }
+    }
+    sending = true;
+    send_frame(pcm.data(), now);
+  }
+
+void voice_chat_t::send_frame(const f32_t* pcm, std::int64_t now) {
+    // the listeners' reports set how many earlier packets each one carries copies of, and how much
+    // loss the encoder prepares for. A report older than 5 s no longer counts (that listener left, or runs an older version)
     std::uint32_t worst = 0;
     bool reported = false;
     {
@@ -157,14 +183,14 @@ void voice_chat_t::encode(const f32_t* input) {
       }
     }
     copies = !reported || worst < 2 ? 1 : worst < 8 ? 2 : 3;
-    std::int32_t loss = reported ? (std::int32_t)std::clamp<std::uint32_t>(worst * 2, 5, 30) : 10;
+    std::int32_t loss = reported ? (std::int32_t)std::min<std::uint32_t>(worst, 30) : 1; // little of it is left after the copies
     if (loss != expected_loss) {
       encoder.set_expected_loss(loss);
       expected_loss = loss;
     }
 
     std::array<std::uint8_t, fan::audio::stream_max_packet> opus;
-    std::int32_t size = encoder.encode(pcm.data(), opus.data(), (std::int32_t)opus.size());
+    std::int32_t size = encoder.encode(pcm, opus.data(), (std::int32_t)opus.size());
     if (size <= 0) {
       return;
     }

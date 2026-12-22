@@ -398,6 +398,17 @@ struct voice_chat_t {
 
 
   void encode(const f32_t* input);
+  void send_frame(const f32_t* pcm, std::int64_t now);
+
+  using voice_frame_t = std::array<f32_t, fan::audio::stream_frame_size * fan::audio::stream_channels>;
+  // the sound just before the voice got loud enough to be sent (40 ms): words that start softly, an h or an s, lost
+  // their beginning. Newest last. Only for the voice threshold, with push to talk nothing from before the key goes out
+  struct before_t {
+    voice_frame_t pcm;
+    std::int64_t at_ms = 0;
+  };
+  std::array<before_t, 2> before;
+  bool sending = false;
 
 
   fan::event::task_t sync();
@@ -416,7 +427,8 @@ struct voice_chat_t {
   f32_t talk_level(std::uint32_t session);
 
 
-  static constexpr std::int32_t voice_bitrate = 40000;
+  // one voice at 48 kHz, all of it for the voice (no FEC, the packets carry whole copies): clean speech
+  static constexpr std::int32_t voice_bitrate = 64000;
   static constexpr std::int64_t hold_ms = 400;
   static constexpr std::size_t max_outgoing = 25;
   static constexpr std::int16_t max_concealed = 3;
