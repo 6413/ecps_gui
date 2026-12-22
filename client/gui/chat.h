@@ -501,6 +501,22 @@
     std::uint32_t revision = 0;
     bool has = false;
     fan::graphics::image_t image;
+    int side = 0;
+    // the same picture at half the size, a quarter and so on: a big one drawn small straight away looks jagged
+    std::vector<fan::graphics::image_t> smaller;
+    // the smallest one that still has every pixel for this size
+    fan::graphics::image_t& at_size(f32_t size) {
+      fan::graphics::image_t* best = &image;
+      int half = side / 2;
+      for (auto& i : smaller) {
+        if ((f32_t)half < size) {
+          break;
+        }
+        best = &i;
+        half /= 2;
+      }
+      return *best;
+    }
   };
   std::unordered_map<std::uint32_t, profile_picture_t> profile_pictures;
   // this user's own: what the settings show, saved as profile.webp and profile_bio in the config
@@ -521,6 +537,10 @@
   std::string profile_view_name;
   static constexpr const char* profile_picture_path = "profile.webp";
   void load_own_profile();
+  // the picture and this bio, kept on disk and sent
+  void save_own_profile(const std::string& bio);
+  // the bio kept, not one still being typed
+  std::string saved_profile_bio() const;
   void profile_picture_load(profile_picture_t& picture, const std::vector<std::uint8_t>& webp);
   profile_picture_t* profile_picture(std::uint32_t profile_id);
   // a round picture, or the first letter of the name on a colour of its own; true when clicked

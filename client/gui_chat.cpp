@@ -3083,8 +3083,7 @@ void render_thread_t::ecps_gui_t::load_own_profile() {
       !config["profile_set"].get<bool>()) {
       return;
     }
-    profile_bio_input = config.contains("profile_bio") && config["profile_bio"].is_string() ?
-      config["profile_bio"].get<std::string>() : std::string();
+    profile_bio_input = saved_profile_bio();
     std::string data;
     std::error_code ec;
     if (std::filesystem::is_regular_file(profile_picture_path, ec)) {
@@ -3098,9 +3097,45 @@ void render_thread_t::ecps_gui_t::load_own_profile() {
     ecps_backend.set_own_profile(profile_bio_input, own_profile_picture);
   }
 
+std::string render_thread_t::ecps_gui_t::saved_profile_bio() const {
+    if (!config.is_object() || !config.contains("profile_bio") || !config["profile_bio"].is_string()) {
+      return {};
+    }
+    return config["profile_bio"].get<std::string>();
+  }
+
+void render_thread_t::ecps_gui_t::save_own_profile(const std::string& bio) {
+    std::error_code ec;
+    bool kept = true;
+    if (own_profile_picture.empty()) {
+      std::filesystem::remove(profile_picture_path, ec);
+      kept = !ec;
+    }
+    else {
+      std::ofstream file(profile_picture_path, std::ios::binary | std::ios::trunc);
+      file.write((const char*)own_profile_picture.data(), (std::streamsize)own_profile_picture.size());
+      file.close();
+      kept = !file.fail();
+    }
+    write_to_config("profile_bio", bio);
+    write_to_config("profile_set", true);
+    ecps_backend.set_own_profile(bio, own_profile_picture);
+    if (!kept) {
+      profile_status = fan::tr("The picture could not be written to disk, it is gone after a restart");
+    }
+    else {
+      profile_status = ecps_backend.connected && !ecps_backend.profiles_supported() ?
+        fan::tr("Saved. This server is too old for profiles, others see it once it is updated") : fan::tr("Saved");
+    }
+  }
+
 void render_thread_t::ecps_gui_t::profile_picture_load(profile_picture_t& picture, const std::vector<std::uint8_t>& webp) {
     if (picture.has) {
       owner->engine.image_unload(picture.image);
+      for (auto& i : picture.smaller) {
+        owner->engine.image_unload(i);
+      }
+      picture.smaller.clear();
       picture.has = false;
     }
     if (webp.empty()) {
@@ -3117,6 +3152,32 @@ void render_thread_t::ecps_gui_t::profile_picture_load(profile_picture_t& pictur
     info.channels = decoded.channels;
     picture.image = owner->engine.image_load(info, smooth_image());
     picture.has = true;
+    picture.side = std::min((int)decoded.size.x, (int)decoded.size.y);
+    int width = (int)decoded.size.x, height = (int)decoded.size.y;
+    const int channels = decoded.channels;
+    const std::uint8_t* from = (const std::uint8_t*)decoded.data;
+    std::vector<std::uint8_t> level;
+    while (std::min(width, height) >= 32) {
+      int half_width = width / 2, half_height = height / 2;
+      std::vector<std::uint8_t> half((std::size_t)half_width * half_height * channels);
+      for (int y = 0; y < half_height; ++y) {
+        for (int x = 0; x < half_width; ++x) {
+          const std::uint8_t* p = from + ((std::size_t)y * 2 * width + x * 2) * channels;
+          const std::uint8_t* below = p + (std::size_t)width * channels;
+          for (int c = 0; c < channels; ++c) {
+            half[((std::size_t)y * half_width + x) * channels + c] =
+              (std::uint8_t)((p[c] + p[c + channels] + below[c] + below[c + channels] + 2) / 4);
+          }
+        }
+      }
+      level = std::move(half);
+      from = level.data();
+      width = half_width;
+      height = half_height;
+      info.data = level.data();
+      info.size = fan::vec2i(width, height);
+      picture.smaller.push_back(owner->engine.image_load(info, smooth_image()));
+    }
     fan::webp::free_image(decoded.data);
   }
 
@@ -3149,7 +3210,7 @@ bool render_thread_t::ecps_gui_t::render_avatar(const std::string& id, std::uint
     auto* picture = own ? &own_profile_preview : profile_picture(profile_id);
     fan::vec2 end = at + fan::vec2(size, size);
     if (picture && picture->has) {
-      gui::draw_image_rounded(list, picture->image, at, end, size * 0.5f);
+      gui::draw_image_rounded(list, picture->at_size(size), at, end, size * 0.5f);
     }
     else {
       // a colour picked by the name, so the same person keeps theirs
@@ -3239,7 +3300,7 @@ void render_thread_t::ecps_gui_t::render_profile_window() {
     gui::end_popup();
   }
 
-// the picture made square from its middle, 128 pixels a side, as WebP
+// the picture opened in the editor, where the part to keep is picked
 bool render_thread_t::ecps_gui_t::profile_pick_picture(const std::string& path) {
     auto image = ecps_load_image(path);
     if (!image || !image->valid() || (image->channels != 3 && image->channels != 4) || image->size.x <= 0 || image->size.y <= 0) {
@@ -3247,8 +3308,8 @@ bool render_thread_t::ecps_gui_t::profile_pick_picture(const std::string& path) 
       return false;
     }
     int width = image->size.x, height = image->size.y, channels = image->channels;
-    // at most 1024 pixels a side for the editor: enough for a 128 pixel picture at 8x zoom
-    int step = std::max(1, (std::max(width, height) + 1023) / 1024);
+    // at most 2048 pixels a side for the editor, so zooming in still leaves enough of them
+    int step = std::max(1, (std::max(width, height) + 2047) / 2048);
     int out_width = std::max(1, width / step), out_height = std::max(1, height / step);
     const std::uint8_t* source = (const std::uint8_t*)image->data.get();
     std::vector<std::uint8_t> rgba((std::size_t)out_width * out_height * 4);
@@ -3300,49 +3361,64 @@ void render_thread_t::ecps_gui_t::profile_crop_square(f32_t& side, fan::vec2& co
       std::clamp(middle.y - side * 0.5f, 0.f, size.y - side));
   }
 
-// the circle as the 128 pixel WebP that is sent, each pixel the average of the ones it covers
+// the circle as the WebP that is sent, each pixel the average of the ones it covers. At most 512 pixels a side,
+// and never more than the part picked really has
 bool render_thread_t::ecps_gui_t::profile_crop_apply() {
     f32_t side;
     fan::vec2 corner;
     profile_crop_square(side, corner);
-    constexpr int out = 128;
+    const int out = std::clamp((int)side, 128, 512);
     std::vector<std::uint8_t> rgba((std::size_t)out * out * 4);
+    f32_t step = side / out;
     for (int y = 0; y < out; ++y) {
-      int y0 = (int)(corner.y + y * side / out), y1 = std::max(y0 + 1, (int)(corner.y + (y + 1) * side / out));
-      y1 = std::min(y1, profile_crop.height);
+      f32_t top = corner.y + y * step, bottom = top + step;
+      int y0 = std::clamp((int)top, 0, profile_crop.height - 1);
+      int y1 = std::clamp((int)std::ceil(bottom), y0 + 1, profile_crop.height);
       for (int x = 0; x < out; ++x) {
-        int x0 = (int)(corner.x + x * side / out), x1 = std::max(x0 + 1, (int)(corner.x + (x + 1) * side / out));
-        x1 = std::min(x1, profile_crop.width);
-        std::uint32_t sum[4] = {};
-        std::uint32_t count = 0;
+        f32_t left = corner.x + x * step, right = left + step;
+        int x0 = std::clamp((int)left, 0, profile_crop.width - 1);
+        int x1 = std::clamp((int)std::ceil(right), x0 + 1, profile_crop.width);
+        f32_t sum[4] = {};
+        f32_t total = 0.f;
         for (int sy = y0; sy < y1; ++sy) {
+          // a pixel only partly covered counts that much less
+          f32_t part_y = std::max(std::min(bottom, sy + 1.f) - std::max(top, (f32_t)sy), 0.0001f);
           for (int sx = x0; sx < x1; ++sx) {
+            f32_t part = part_y * std::max(std::min(right, sx + 1.f) - std::max(left, (f32_t)sx), 0.0001f);
             const std::uint8_t* p = &profile_crop.rgba[((std::size_t)sy * profile_crop.width + sx) * 4];
             for (int c = 0; c < 4; ++c) {
-              sum[c] += p[c];
+              sum[c] += p[c] * part;
             }
-            ++count;
+            total += part;
           }
         }
         std::uint8_t* o = &rgba[((std::size_t)y * out + x) * 4];
         for (int c = 0; c < 4; ++c) {
-          o[c] = (std::uint8_t)(sum[c] / std::max(count, 1u));
+          o[c] = (std::uint8_t)std::min(sum[c] / total + 0.5f, 255.f);
         }
       }
     }
+    // the best quality that fits what the server takes
     std::uint8_t* encoded = nullptr;
-    std::size_t size = fan::webp::encode_rgba(rgba.data(), fan::vec2((f32_t)out, (f32_t)out), 85.f, &encoded);
-    if (!encoded || !size || size > ecps_backend_t::Protocol::ProfilePictureMax) {
+    std::size_t size = 0;
+    for (f32_t quality = 92.f; quality >= 30.f; quality -= 8.f) {
+      size = fan::webp::encode_rgba(rgba.data(), fan::vec2((f32_t)out, (f32_t)out), quality, &encoded);
+      if (encoded && size && size <= ecps_backend_t::Protocol::ProfilePictureMax) {
+        break;
+      }
       if (encoded) {
         fan::webp::free_image(encoded);
+        encoded = nullptr;
       }
+    }
+    if (!encoded) {
       profile_status = fan::tr("That picture could not be made into WebP");
       return false;
     }
     own_profile_picture.assign(encoded, encoded + size);
     fan::webp::free_image(encoded);
     profile_picture_load(own_profile_preview, own_profile_picture);
-    profile_status = fan::tr("Press Save profile to send it");
+    save_own_profile(saved_profile_bio());
     return true;
   }
 
@@ -3426,7 +3502,7 @@ void render_thread_t::ecps_gui_t::render_profile_settings_tab() {
     auto* list = gui::get_window_draw_list();
     gui::dummy(fan::vec2(size, size));
     if (own_profile_preview.has) {
-      gui::draw_image_rounded(list, own_profile_preview.image, at, at + fan::vec2(size, size), size * 0.5f);
+      gui::draw_image_rounded(list, own_profile_preview.at_size(size), at, at + fan::vec2(size, size), size * 0.5f);
     }
     else {
       list->AddCircle(at + fan::vec2(size, size) * 0.5f, size * 0.5f, 0x80ffffffu, 0, 1.5f);
@@ -3444,6 +3520,7 @@ void render_thread_t::ecps_gui_t::render_profile_settings_tab() {
     if (own_profile_preview.has && gui::button(fan::tr("Remove picture"))) {
       own_profile_picture.clear();
       profile_picture_load(own_profile_preview, own_profile_picture);
+      save_own_profile(saved_profile_bio());
     }
     gui::end_group();
     gui::text(fan::tr("Bio"));
@@ -3457,19 +3534,8 @@ void render_thread_t::ecps_gui_t::render_profile_settings_tab() {
       profile_bio_input.resize(cut);
     }
     gui::text_disabled(std::to_string(profile_bio_input.size()) + " / " + std::to_string(ecps_backend_t::Protocol::ProfileBioMax));
-    if (gui::primary_button(fan::tr("Save profile"))) {
-      std::error_code ec;
-      if (own_profile_picture.empty()) {
-        std::filesystem::remove(profile_picture_path, ec);
-      }
-      else {
-        fan::io::file::write(profile_picture_path, std::string(own_profile_picture.begin(), own_profile_picture.end()), std::ios_base::binary);
-      }
-      write_to_config("profile_bio", profile_bio_input);
-      write_to_config("profile_set", true);
-      ecps_backend.set_own_profile(profile_bio_input, own_profile_picture);
-      profile_status = ecps_backend.connected && !ecps_backend.profiles_supported() ?
-        fan::tr("Saved. This server is too old for profiles, others see it once it is updated") : fan::tr("Saved");
+    if (gui::primary_button(fan::tr("Save bio"))) {
+      save_own_profile(profile_bio_input);
     }
     if (!profile_status.empty()) {
       gui::same_line(0, 10.f);
