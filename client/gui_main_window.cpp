@@ -855,9 +855,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         gui::set_cursor_screen_pos(at);
                         gui::invisible_button("##voice", fan::vec2(box, box));
                         auto* list = gui::get_window_draw_list();
-                        fan::vec2 c = at + fan::vec2(box * 0.5f);
+                        fan::vec2 c = gui::icon_center(at + fan::vec2(box * 0.5f), box * 0.62f); // the circles right behind the icon
                         if (badge_muted) {
-                          list->AddCircleFilled(c, box * 0.5f, 0x500a0affu, 20);
+                          list->AddCircleFilled(c, box * 0.5f, 0x500a0affu, 0);
                           gui::draw_icon(list, icon_e::mic_muted, c, box * 0.62f, 0xff8080ffu);
                         }
                         else {
@@ -866,7 +866,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                             list->AddCircleFilled(c, box * 0.5f, gui::tone::button_hover, 0);
                           }
                           if (shown > 0.01f) {
-                            list->AddCircleFilled(c, box * 0.5f * (0.45f + 0.55f * std::min(shown, 1.f)), 0xa030c040u, 20);
+                            list->AddCircleFilled(c, box * 0.5f * (0.45f + 0.55f * std::min(shown, 1.f)), 0xa030c040u, 0);
                           }
                           gui::draw_icon(list, icon_e::mic, c, box * 0.62f, shown > 0.01f ? 0xffe0ffe0u : 0xffb0b0b0u);
                         }
