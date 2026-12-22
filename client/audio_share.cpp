@@ -15,7 +15,8 @@ void audio_share_t::update(bool share, bool play, f32_t volume, const capture_op
     capture_options = options;
     capture.set_gain(options.gain);
     if (want_capture && !capture.is_running() && !capture_failed) {
-      capture_failed = !encoder.open() || !capture.start([this](const f32_t* pcm, std::uint32_t) { encode(pcm); }, options);
+      encoder_bitrate = bitrate.load(std::memory_order_relaxed);
+      capture_failed = !encoder.open(encoder_bitrate) || !capture.start([this](const f32_t* pcm, std::uint32_t) { encode(pcm); }, options);
       exclude_failed = options.exclude_discord && !capture_failed && !capture.get_error().empty();
       if (capture_failed || exclude_failed) {
         fan::print("audio sharing:", capture.get_error());
@@ -56,6 +57,10 @@ bool audio_share_t::discord_changed(const capture_options_t& options) {
   }
 
 void audio_share_t::encode(const f32_t* pcm) {
+    if (std::int32_t wanted = bitrate.load(std::memory_order_relaxed); wanted != encoder_bitrate) {
+      encoder.set_bitrate(wanted);
+      encoder_bitrate = wanted;
+    }
     std::vector<std::uint8_t> packet(sizeof(header_t) + fan::audio::stream_max_packet);
     ((header_t*)packet.data())->Sequence = send_sequence++;
     // sent as recorded: the listener levels it (on_packet) if they want it. Leveled here too, a quiet passage was

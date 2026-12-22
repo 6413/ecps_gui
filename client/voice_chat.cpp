@@ -37,8 +37,10 @@ void voice_chat_t::update(const settings_t& settings) {
     capture.set_gain(settings.gain);
     threshold.store(settings.threshold, std::memory_order_relaxed);
     push_to_talk.store(settings.push_to_talk, std::memory_order_relaxed);
+    bitrate.store(settings.bitrate, std::memory_order_relaxed);
     if (want_capture && !capture.is_running() && !capture_failed) {
-      bool opened = encoder.open(voice_bitrate, true);
+      bool opened = encoder.open(settings.bitrate, true);
+      encoder_bitrate = settings.bitrate;
       // each packet carries whole copies of the ones before it, better than what the FEC could rebuild
       encoder.set_fec(false);
       expected_loss = -1; // a new encoder, it is told again
@@ -187,6 +189,11 @@ void voice_chat_t::send_frame(const f32_t* pcm, std::int64_t now) {
     if (loss != expected_loss) {
       encoder.set_expected_loss(loss);
       expected_loss = loss;
+    }
+
+    if (std::int32_t wanted = bitrate.load(std::memory_order_relaxed); wanted != encoder_bitrate) {
+      encoder.set_bitrate(wanted);
+      encoder_bitrate = wanted;
     }
 
     std::array<std::uint8_t, fan::audio::stream_max_packet> opus;

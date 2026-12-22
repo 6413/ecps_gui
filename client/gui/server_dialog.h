@@ -108,6 +108,9 @@
     bool voice_normalize = false;
     // the voice goes out only while the Push to talk key is held
     bool voice_push_to_talk = false;
+    // bits a second of the voice and of the shared sound
+    int voice_bitrate = voice_chat_t::default_bitrate;
+    int share_bitrate = audio_share_t::default_bitrate;
 
     bool share_camera = false;
     std::string camera_device;

@@ -191,6 +191,7 @@ struct ecps_gui_t {
       stream_settings.voice_noise_suppress = voice.value("noise_suppress", stream_settings.voice_noise_suppress);
       stream_settings.voice_normalize = voice.value("normalize", stream_settings.voice_normalize);
       stream_settings.voice_push_to_talk = voice.value("push_to_talk", stream_settings.voice_push_to_talk);
+      stream_settings.voice_bitrate = std::clamp(voice.value("bitrate", stream_settings.voice_bitrate), 16000, 128000);
       if (voice.contains("user_volumes") && voice["user_volumes"].is_object()) {
         fan::json users = voice["user_volumes"];
         for (auto it = users.begin(); it != users.end(); ++it) {
@@ -203,6 +204,7 @@ struct ecps_gui_t {
     if (config.contains("audio")) {
       fan::json audio = config["audio"];
       stream_settings.share_audio = audio.value("share", stream_settings.share_audio);
+      stream_settings.share_bitrate = std::clamp(audio.value("bitrate", stream_settings.share_bitrate), 32000, 256000);
       stream_settings.play_audio = audio.value("play", stream_settings.play_audio);
       stream_settings.audio_volume = audio.value("volume", stream_settings.audio_volume);
       stream_settings.audio_level = audio.value("level", stream_settings.audio_level);
@@ -494,6 +496,7 @@ struct ecps_gui_t {
     update_automatically();
     apply_video_choice_once();
     audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
+    audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
     audio_share.update(stream_settings.share_audio, stream_settings.play_audio, stream_settings.audio_volume, get_capture_options());
     voice_chat.update(get_voice_settings());
     if (auto* rt = get_render_thread()) {

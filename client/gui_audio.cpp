@@ -350,6 +350,55 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
 
     settings_group_end();
 
+    // how good what you send sounds: ready choices, each with its bitrate and sample rate. The rate is the same in
+    // all of them, Opus works at 48 kHz whatever the bitrate
+    settings_section_icon(icon_e::mic, fan::tr("SENT QUALITY"));
+    settings_group_begin();
+    struct preset_t {
+      const char* name;
+      int bitrate;
+    };
+    auto quality_row = [&](const char* label, const char* id, int& bitrate, std::initializer_list<preset_t> presets, const char* tip) {
+      auto text = [](const char* name, int bits) {
+        return std::string(fan::tr(name)) + "  -  " + std::to_string(bits / 1000) + " kbps, " +
+          std::to_string(fan::audio::stream_sample_rate / 1000) + " kHz";
+      };
+      bool changed = false;
+      gui::settings_row(label, [&] {
+        const char* name = "Custom"; // set by hand in the config file
+        for (const auto& preset : presets) {
+          if (preset.bitrate == bitrate) {
+            name = preset.name;
+          }
+        }
+        bool open = gui::begin_combo(id, text(name, bitrate));
+        if (!open && gui::is_item_hovered()) {
+          gui::set_tooltip(tip);
+        }
+        if (open) {
+          for (const auto& preset : presets) {
+            if (gui::selectable(text(preset.name, preset.bitrate), preset.bitrate == bitrate)) {
+              bitrate = preset.bitrate;
+              changed = true;
+            }
+          }
+          gui::end_combo();
+        }
+      });
+      return changed;
+    };
+    if (quality_row(fan::tr("Voice"), "##voice_quality", stream_settings.voice_bitrate,
+      {{"Low", 32000}, {"Normal", 64000}, {"High", 96000}, {"Very high", 128000}},
+      fan::tr("How your microphone sounds to the others. Low for a slow upload, high for music through the microphone"))) {
+      save_voice_settings();
+    }
+    if (quality_row(fan::tr("Stream sound"), "##share_quality", stream_settings.share_bitrate,
+      {{"Low", 96000}, {"Normal", 128000}, {"High", 192000}, {"Very high", 256000}},
+      fan::tr("How the sound you share with your screen sounds to the viewers"))) {
+      save_audio_settings();
+    }
+    settings_group_end();
+
     settings_section_icon(icon_e::speaker, fan::tr("OUTPUT"));
     settings_group_begin();
     device_row(fan::tr("Speakers"), "##voice_output", 1, stream_settings.voice_output);
@@ -597,6 +646,7 @@ void render_thread_t::ecps_gui_t::save_voice_settings() {
     voice["noise_suppress"] = stream_settings.voice_noise_suppress;
     voice["normalize"] = stream_settings.voice_normalize;
     voice["push_to_talk"] = stream_settings.voice_push_to_talk;
+    voice["bitrate"] = stream_settings.voice_bitrate;
     fan::json users = fan::json::object();
     for (const auto& [name, volume] : voice_user_volumes) {
       users[name] = volume;
@@ -608,6 +658,7 @@ void render_thread_t::ecps_gui_t::save_voice_settings() {
 void render_thread_t::ecps_gui_t::save_audio_settings() {
     fan::json audio;
     audio["share"] = stream_settings.share_audio;
+    audio["bitrate"] = stream_settings.share_bitrate;
     audio["play"] = stream_settings.play_audio;
     audio["volume"] = stream_settings.audio_volume;
     audio["level"] = stream_settings.audio_level;

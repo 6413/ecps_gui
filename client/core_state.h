@@ -270,6 +270,11 @@ struct audio_share_t {
   // own output (what capturing just its window records) is often far quieter than what Sonar or the volume mixer
   // make of it on the speakers
 
+  // the shared sound's bitrate, picked in the settings
+  static constexpr std::int32_t default_bitrate = 128000;
+  std::atomic<std::int32_t> bitrate = default_bitrate;
+  std::int32_t encoder_bitrate = 0;
+
   fan::audio::loopback_capture_t capture;
   fan::audio::opus_encoder_t encoder;
   fan::audio::opus_decoder_t decoder;
@@ -302,6 +307,7 @@ struct voice_chat_t {
     bool noise_suppress = true;
     bool normalize = false;
     bool push_to_talk = false;
+    std::int32_t bitrate = 64000;
   };
   struct speaker_t {
     fan::audio::opus_decoder_t decoder;
@@ -427,8 +433,11 @@ struct voice_chat_t {
   f32_t talk_level(std::uint32_t session);
 
 
-  // one voice at 48 kHz, all of it for the voice (no FEC, the packets carry whole copies): clean speech
-  static constexpr std::int32_t voice_bitrate = 64000;
+  // one voice at 48 kHz, all of it for the voice (no FEC, the packets carry whole copies). Picked in the settings;
+  // the encoder takes it on the capture's thread, which is the one using it
+  static constexpr std::int32_t default_bitrate = 64000;
+  std::atomic<std::int32_t> bitrate = default_bitrate;
+  std::int32_t encoder_bitrate = 0;
   static constexpr std::int64_t hold_ms = 400;
   static constexpr std::size_t max_outgoing = 25;
   static constexpr std::int16_t max_concealed = 3;

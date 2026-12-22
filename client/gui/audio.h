@@ -91,6 +91,7 @@
       .noise_suppress = stream_settings.voice_noise_suppress,
       .normalize = stream_settings.voice_normalize,
       .push_to_talk = stream_settings.voice_push_to_talk,
+      .bitrate = stream_settings.voice_bitrate,
     };
   }
 
