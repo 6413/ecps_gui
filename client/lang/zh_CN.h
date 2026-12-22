@@ -238,6 +238,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"{} October", "10月{}日"},
   {"{} November", "11月{}日"},
   {"{} December", "12月{}日"},
+  {"Not sharing now", "当前未共享"},
+  {"Not watching now", "当前未观看"},
   {"Sharing their screen", "正在共享屏幕"},
   {"Leave the voice chat", "离开语音聊天"},
   {"Join the voice chat (your mic starts muted)", "加入语音聊天（你的麦克风开始时为静音）"},

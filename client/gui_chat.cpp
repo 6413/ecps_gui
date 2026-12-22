@@ -2811,6 +2811,11 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
           gui::tab_underline(min, max);
         }
         gui::draw_icon(gui::get_window_draw_list(), icon, c, icon_size, gui::get_color_u32(open ? gui::col_text : gui::col_text_disabled));
+        if (open && !named) {
+          // only icons fit: the open one's name over its settings
+          gui::spacing();
+          gui::title(fan::tr(key), 1.1f);
+        }
         return open;
       };
       if (icon_tab("Stream", icon_e::monitor)) {

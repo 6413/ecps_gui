@@ -514,11 +514,11 @@ struct top_bar_t {
       std::string text = gui.top_bar_stats_mode ? details : bitrate;
       f32_t arrow = gui::get_font_size() * 0.55f;
       f32_t width = arrow + 6.f + gui::calc_text_size(text).x;
-      if (width + (first ? 0.f : 14.f) > room) {
+      if (width + (first ? 0.f : 20.f) > room) {
         return;
       }
       if (!first) {
-        gui::same_line(0, 14.f);
+        gui::same_line(0, 20.f);
       }
       fan::vec2 at = gui::get_cursor_screen_pos();
       bool clicked = gui::invisible_button(up ? "##stats_out" : "##stats_in", fan::vec2(width, gui::get_font_size()));
@@ -533,7 +533,8 @@ struct top_bar_t {
       else {
         gui::get_window_draw_list()->AddTriangleFilled(c + fan::vec2(-h, -h * 0.7f), c + fan::vec2(h, -h * 0.7f), c + fan::vec2(0, h), col);
       }
-      gui::get_window_draw_list()->AddText(at + fan::vec2(arrow + 6.f, 0.f), col, text.c_str());
+      // only the arrow has the colour: whole lines of blue and green were the loudest thing in the window
+      gui::get_window_draw_list()->AddText(at + fan::vec2(arrow + 6.f, 0.f), gui::with_style_alpha(hovered ? 0xffffffffu : 0xffa0a0a0u), text.c_str());
       if (clicked) {
         gui.top_bar_stats_mode = gui.top_bar_stats_mode ? 0 : 1;
         gui.save_ui_config();
@@ -542,7 +543,7 @@ struct top_bar_t {
         gui::set_tooltip((up ? fan::trf("Sending {}", details) : fan::trf("Receiving {}", details)) + "\n" +
           (gui.top_bar_stats_mode ? fan::tr("Click to show only Mb/s") : fan::tr("Click to show the picture size and frame rate")));
       }
-      room -= width + (first ? 0.f : 14.f);
+      room -= width + (first ? 0.f : 20.f);
       first = false;
     };
     if (ecps_backend.is_streaming_to_any_channel()) {

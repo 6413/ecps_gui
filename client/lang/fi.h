@@ -238,6 +238,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"{} October", "{}. lokakuuta"},
   {"{} November", "{}. marraskuuta"},
   {"{} December", "{}. joulukuuta"},
+  {"Not sharing now", "Et jaa nyt"},
+  {"Not watching now", "Et katso nyt"},
   {"Sharing their screen", "Jakaa näyttöään"},
   {"Leave the voice chat", "Poistu puhekanavalta"},
   {"Join the voice chat (your mic starts muted)", "Liity puhekanavalle (mikrofonisi on aluksi mykistetty)"},

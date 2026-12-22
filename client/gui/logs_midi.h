@@ -202,7 +202,7 @@
       midi_io.request_scan();
     }
 
-    gui::simple_section(fan::tr("This computer"));
+    settings_section_icon(icon_e::speaker, fan::tr("This computer"));
     auto devices = midi_io.devices();
     if (!midi_io.has_scanned()) {
       gui::text_wrapped_disabled(fan::tr("Looking for MIDI keyboards..."));
@@ -220,7 +220,7 @@
       gui::text_wrapped_disabled(fan::tr("The keyboard is opened when you send"));
     }
 
-    gui::simple_section(fan::tr("Hear MIDI on this computer"));
+    settings_section_icon(icon_e::speaker, fan::tr("Hear MIDI on this computer"));
     gui::checkbox(fan::tr("Play MIDI from the host"), &play_host_midi);
     if (gui::checkbox(fan::tr("Let viewers play MIDI here"), &allow_midi)) {
       sent_channel_flags.clear();
@@ -230,7 +230,7 @@
       midi_host.player.set_volume(midi_volume);
     }
 
-    gui::simple_section(fan::tr("Send my keyboard"));
+    settings_section_icon(icon_e::speaker, fan::tr("Send my keyboard"));
     gui::checkbox(fan::tr("To the host"), &send_midi);
     if (send_midi) {
       if (!is_in_other_channel()) {
@@ -250,7 +250,7 @@
         : fan::tr("You don't have a channel of your own yet"));
     }
 
-    gui::simple_section(fan::tr("Piano"));
+    settings_section_icon(icon_e::speaker, fan::tr("Piano"));
     gui::checkbox(fan::tr("Show piano"), &show_midi_piano);
     if (show_midi_piano) {
       render_midi_piano();

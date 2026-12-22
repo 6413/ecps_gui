@@ -475,22 +475,34 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (!gui::begin_popup("##user_volume")) {
       return;
     }
+    // who it is, then their voice on one line: mute, how loud, back to 100%
+    f32_t picture = gui::get_font_size() * 2.2f;
+    fan::vec2 head = gui::get_cursor_pos();
+    if (render_avatar("##menu_avatar", ecps_backend.profile_of_session(volume_user_session), volume_user_name, picture, false)) {
+      open_profile(0, volume_user_session, true, volume_user_name, false);
+    }
+    gui::set_cursor_pos(head + fan::vec2(picture + 10.f, (picture - gui::get_font_size() * 1.1f) * 0.5f));
     gui::title(volume_user_name, 1.1f);
+    gui::set_cursor_pos(head + fan::vec2(0.f, picture + 8.f));
     gui::text_disabled(fan::tr("Voice volume"));
     bool muted = user_volume(volume_user_name) <= 0.f;
-    if (gui::icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"))) {
+    if (gui::icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"), 0.f,
+      muted ? icon_style_e::danger : icon_style_e::plain)) {
       toggle_user_mute(volume_user_session, volume_user_name);
       volume_user_value = user_volume(volume_user_name);
     }
-    gui::same_line();
+    gui::same_line(0, 6.f);
     // heard while dragging, saved when let go
+    gui::push_item_width(gui::get_font_size() * 11.f);
     if (percent_slider("##user_volume_slider", &volume_user_value)) {
       voice_chat.set_user_volume(volume_user_session, volume_user_value);
     }
+    gui::pop_item_width();
     if (gui::is_item_deactivated_after_edit()) {
       set_user_volume(volume_user_name, volume_user_value);
     }
-    if (gui::button(fan::tr("Reset"))) {
+    gui::same_line(0, 6.f);
+    if (gui::icon_button("##reset_user_volume", icon_e::refresh, fan::tr("Reset"))) {
       volume_user_value = 1.f;
       set_user_volume(volume_user_name, 1.f);
     }
@@ -506,10 +518,6 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
         ecps_backend_t::Protocol_SessionID_t peer{};
         peer.i = (decltype(peer.i))volume_user_session;
         send_file_dialog(selected_channel_id, peer);
-      }
-      if (gui::menu_item(user_volume(volume_user_name) <= 0.f ? fan::tr("Unmute") : fan::tr("Mute"))) {
-        toggle_user_mute(volume_user_session, volume_user_name);
-        volume_user_value = user_volume(volume_user_name);
       }
     }
     gui::end_popup();

@@ -1014,13 +1014,20 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     auto memory_text = [](double mb) {
       return mb >= 1024.0 ? fan::number_text(mb / 1024.0, 1) + " GB" : fan::number_text(mb, 0) + " MB";
     };
-    f32_t value_column = gui::get_cursor_pos_x() + gui::calc_text_size(fan::tr("Viewers may play here")).x + 28.f;
-    auto row = [value_column](const char* label, const std::string& value) {
+    // the name at the left, the value at the right edge; a long value goes on the next line
+    auto row = [](const char* label, const std::string& value) {
       f32_t start = gui::get_cursor_pos_x();
+      f32_t room = gui::get_content_region_avail().x;
+      f32_t value_width = gui::calc_text_size(value).x;
       gui::text_disabled(label);
-      gui::same_line();
-      gui::set_cursor_pos_x(std::max(value_column, start + gui::calc_text_size(label).x + 16.f));
-      gui::text(value);
+      if (gui::calc_text_size(label).x + 16.f + value_width <= room) {
+        gui::same_line();
+        gui::set_cursor_pos_x(start + room - value_width);
+        gui::text(value);
+      }
+      else {
+        gui::text_wrapped(value);
+      }
     };
     // a size that was never set holds garbage, show that as "none yet" instead of a huge number
     auto size_text = [](auto x, auto y) {
@@ -1043,23 +1050,46 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       if (peak <= 0.f) {
         return;
       }
-      fan::vec2 size(std::max(gui::get_content_region_avail().x, 120.f), gui::get_frame_height() * 2.2f);
+      gui::dummy(fan::vec2(0.f, 2.f)); // apart from the row or graph above
+      // the words over the lines, not under them
+      f32_t head = gui::get_font_size() * 1.3f;
+      fan::vec2 size(std::max(gui::get_content_region_avail().x, 120.f), gui::get_frame_height() * 1.8f + head);
+      std::uint32_t main_color = gui::widget_palette.accent_hover;
+      std::uint32_t second_color = 0xff909090u;
       fan::vec2 min = gui::get_cursor_screen_pos();
       auto* list = gui::get_window_draw_list();
-      list->AddRectFilled(min, min + size, fan::color(1, 1, 1, 0.05f).get_gui_color(), 4.f);
+      list->AddRectFilled(min, min + size, gui::tone::field, 8.f);
+      list->AddRect(min, min + size, gui::tone::line, 8.f, 0, 1.f);
       std::size_t count = history.values.size();
-      if (second) {
-        for (std::size_t i = 0; i < count; ++i) {
-          f32_t value = second->values[(second->head + i) % count];
-          list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
+      f32_t left = min.x + 8.f, width = size.x - 16.f;
+      f32_t bottom = min.y + size.y - 6.f, tall = size.y - head - 8.f;
+      auto point = [&](const debug_sample_t::history_t& h, std::size_t i) {
+        return fan::vec2(left + width * i / (count - 1), bottom - tall * h.values[(h.head + i) % count] / (peak * 1.05f));
+      };
+      // from the first value on: the time before it (the program just started) is not a value of 0
+      auto first_of = [&](const debug_sample_t::history_t& h) {
+        std::size_t i = 0;
+        while (i + 2 < count && h.values[(h.head + i) % count] <= 0.f) {
+          ++i;
         }
-        list->PathStroke(fan::color(0.45f, 0.7f, 1.f, 0.8f).get_gui_color(), 0, 1.5f);
+        return i;
+      };
+      std::size_t first = first_of(history);
+      if (second) {
+        for (std::size_t i = first_of(*second); i < count; ++i) {
+          list->PathLineTo(point(*second, i));
+        }
+        list->PathStroke(second_color, 0, 1.5f);
       }
-      for (std::size_t i = 0; i < count; ++i) {
-        f32_t value = history.values[(history.head + i) % count];
-        list->PathLineTo(fan::vec2(min.x + size.x * i / (count - 1), min.y + size.y - 2.f - (size.y - 4.f) * value / (peak * 1.25f)));
+      // a faint fill under the line
+      for (std::size_t i = first; i + 1 < count; ++i) {
+        fan::vec2 a = point(history, i), b = point(history, i + 1);
+        list->AddRectFilled(fan::vec2(a.x, (a.y + b.y) * 0.5f), fan::vec2(b.x, bottom), (main_color & 0x00ffffffu) | 0x18000000u);
       }
-      list->PathStroke(fan::color(0.45f, 0.85f, 0.55f, 1.f).get_gui_color(), 0, 1.5f);
+      for (std::size_t i = first; i < count; ++i) {
+        list->PathLineTo(point(history, i));
+      }
+      list->PathStroke(main_color, 0, 1.5f);
       // memory graphs (unit MB) say each value with its own unit, GB from 1024 MB on
       bool memory = std::strcmp(unit, "MB") == 0;
       auto value_text = [&](f32_t value) { return memory ? memory_text(value) : number(value, 0); };
@@ -1071,7 +1101,10 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         text += memory ? fan::trf(",  {} {}", fan::tr(second_label), value_text(second_value)) :
           fan::trf(",  {} {} {}", fan::tr(second_label), value_text(second_value), unit);
       }
-      list->AddText(min + fan::vec2(6.f, 3.f), fan::color(1, 1, 1, 0.6f).get_gui_color(), text.c_str());
+      {
+        gui::text_scale_t small(0.85f);
+        list->AddText(min + fan::vec2(8.f, 5.f), 0xffa0a0a0u, gui::fit_title(text, size.x - 16.f).c_str());
+      }
       gui::dummy(size);
     };
 
@@ -1085,7 +1118,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     auto* rt = get_render_thread();
     auto& io = gui::get_io();
 
-    gui::simple_section(fan::tr("Program"));
+    settings_section_icon(icon_e::chip, fan::tr("Program"));
     row(fan::tr("Version"), std::string(ecps_version) + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string()));
     row(fan::tr("Build"), updater.build_short().empty() ? std::string(fan::tr("unknown commit")) : updater.build_short());
     row(fan::tr("Server"), ecps_backend.ip + ":" + std::to_string(ecps_backend.port));
@@ -1112,7 +1145,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       }
     }
     graph("Ping", debug_sample.ping_history, "ms");
-    // the whole card (green) with ECPS's part (blue) when the driver tells the card's use, ECPS alone otherwise
+    // the whole card (accent) with ECPS's part (gray) when the driver tells the card's use, ECPS alone otherwise
     if (debug_sample.card_vram_mb_history.values[(debug_sample.card_vram_mb_history.head + debug_sample.card_vram_mb_history.values.size() - 1) %
       debug_sample.card_vram_mb_history.values.size()] > 0.f) {
       graph("GPU memory, whole card", debug_sample.card_vram_mb_history, "MB", &debug_sample.vram_mb_history, "ECPS");
@@ -1122,7 +1155,16 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     }
 
     if (rt) {
-      gui::simple_section(fan::tr("Capture and encoder (this computer shares)"));
+      settings_section_icon(icon_e::chip, fan::tr("Capture and encoder (this computer shares)"));
+      // what is left from the last share, or never was, only looks like a fault
+      bool capturing = ecps_backend.is_streaming_to_any_channel();
+#if !defined(_WIN32)
+      capturing |= capture_armed.load(); // kept open between shares
+#endif
+      if (!capturing) {
+        gui::text_disabled(fan::tr("Not sharing now"));
+      }
+      else {
       auto& geometry = rt->screen_encoder.mdscr.Geometry;
       row(fan::tr("Screen captured at"), size_text(geometry.Resolution.x, geometry.Resolution.y) +
         (geometry.Resolution.x == 0 || geometry.Resolution.y == 0 ? "" :
@@ -1144,8 +1186,13 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         (unsigned long long)debug_sample.share_packets));
       graph("Sending", debug_sample.share_kbps_history, "kbit/s");
       graph("Frames encoded", debug_sample.share_fps_history, "fps");
+      }
 
-      gui::simple_section(fan::tr("Decoder (this computer watches)"));
+      settings_section_icon(icon_e::chip, fan::tr("Decoder (this computer watches)"));
+      if (!watch_active && debug_sample.view_pps <= 0.5f) {
+        gui::text_disabled(fan::tr("Not watching now"));
+      }
+      else {
       row(fan::tr("Picture"), size_text(rt->screen_decoder.decoded_size.x, rt->screen_decoder.decoded_size.y));
       row(fan::tr("Decode time"), number(stage_times.decode.ms.load(), 2) + " ms");
       row(fan::tr("Receiving"), fan::trf("{} kbit/s, {} packets/s ({} total)", number(debug_sample.view_kbps, 0), number(debug_sample.view_pps, 0),
@@ -1159,9 +1206,10 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       row(fan::tr("Frames dropped"), fan::trf("{} of {}", (unsigned long long)stats.Frame_Drop, (unsigned long long)stats.Frame_Total));
       row(fan::tr("Packets lost"), fan::trf("{} of {}, repaired frames {}", (unsigned long long)(stats.Packet_HeadDrop + stats.Packet_BodyDrop),
         (unsigned long long)stats.Packet_Total, (unsigned long long)stats.Frame_Corrected));
+      }
     }
 
-    gui::simple_section(fan::tr("Channels"));
+    settings_section_icon(icon_e::chip, fan::tr("Channels"));
     if (ecps_backend.channel_info.empty()) {
       gui::text_wrapped_disabled(fan::tr("Not in any channel"));
     }
@@ -1184,7 +1232,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     }
     row(fan::tr("Watching"), watch_active ? session_label(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)watch_channel }, watch_source) : std::string(fan::tr("nobody")));
 
-    gui::simple_section(fan::tr("MIDI"));
+    settings_section_icon(icon_e::chip, fan::tr("MIDI"));
     row(fan::tr("Keyboard"), midi_io.is_open() ? fan::tr("connected") : fan::tr("not connected"));
     row(fan::tr("Keyboards found"), std::to_string((unsigned long long)midi_io.devices().size()));
     row(fan::tr("Playing notes here"), std::to_string((unsigned long long)debug_sample.voices));
