@@ -206,7 +206,7 @@
       gui::spacing();
       gui::text_wrapped_disabled(fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."));
       gui::spacing();
-      if (primary_button(fan::tr("Accept"))) {
+      if (gui::primary_button(fan::tr("Accept"))) {
         queue_file_action(offer->id, offer->peer, false, 0);
       }
       gui::same_line();
@@ -249,7 +249,7 @@
         }
 
         if (!v.outgoing && v.state == state_e::offered) {
-          if (primary_button(fan::tr("Accept"))) {
+          if (gui::primary_button(fan::tr("Accept"))) {
             queue_file_action(v.id, v.peer, false, 0);
           }
           gui::same_line();

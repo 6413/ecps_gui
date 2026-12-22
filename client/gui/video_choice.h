@@ -112,62 +112,11 @@
     }
   }
 
-  // choices in one rounded track, the chosen one filled in the accent. The index clicked, -1 when none was.
-  // first_usable false: the first one is dim and says why
-  static int segmented(const char* id, const char* const* labels, int count, int chosen, const char* const* tips = nullptr,
-    bool first_usable = true, const char* first_unusable_reason = "") {
-    f32_t width = std::max(gui::get_content_region_avail().x, 40.f * count); // never 0, a button of that width is an assert
-    f32_t height = gui::get_frame_height();
-    f32_t part = width / count;
-    fan::vec2 at = gui::get_cursor_screen_pos();
-    auto* list = gui::get_window_draw_list();
-    f32_t round = height * 0.5f;
-    int clicked = -1;
-    list->AddRectFilled(at, at + fan::vec2(width, height), gui::with_style_alpha(0x0affffffu), round);
-    list->AddRect(at, at + fan::vec2(width, height), gui::with_style_alpha(0x1cffffffu), round, 0, 1.f);
-    gui::push_id(id);
-    for (int i = 0; i < count; ++i) {
-      bool usable = i != 0 || first_usable;
-      fan::vec2 a = at + fan::vec2(part * i, 0.f);
-      fan::vec2 b = a + fan::vec2(part, height);
-      gui::set_cursor_screen_pos(a);
-      gui::push_id(i);
-      if (gui::invisible_button("##part", fan::vec2(part, height)) && usable && i != chosen) {
-        clicked = i;
-      }
-      gui::pop_id();
-      bool hovered = gui::is_item_hovered();
-      if (hovered) {
-        if (!usable) {
-          gui::set_tooltip(first_unusable_reason);
-        }
-        else if (tips) {
-          gui::set_tooltip(tips[i]);
-        }
-      }
-      fan::vec2 inset(3.f, 3.f);
-      if (i == chosen) {
-        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(theme_pack(accent_fill())), round - 3.f);
-      }
-      else if (hovered && usable) {
-        list->AddRectFilled(a + inset, b - inset, gui::with_style_alpha(0x0cffffffu), round - 3.f);
-      }
-      std::string text = gui::fit_title(labels[i], part - 8.f);
-      fan::vec2 size = gui::calc_text_size(text);
-      list->AddText(a + (b - a) * 0.5f - size * 0.5f,
-        gui::with_style_alpha(i == chosen ? 0xffffffffu : usable ? 0xffb0b0b0u : 0x60b0b0b0u), text.c_str());
-    }
-    gui::pop_id();
-    gui::set_cursor_screen_pos(at);
-    gui::dummy(fan::vec2(width, height));
-    return clicked;
-  }
-
   // two choices side by side, the chosen one blue. The first can be unusable: dimmed, with the reason on hover
   bool choice_pair(const char* id, bool* first, const char* first_label, const char* second_label,
     bool first_usable, const char* first_unusable_reason) {
     const char* labels[] = {first_label, second_label};
-    int clicked = segmented(id, labels, 2, *first ? 0 : 1, nullptr, first_usable, first_unusable_reason);
+    int clicked = gui::segmented(id, labels, 2, *first ? 0 : 1, nullptr, first_usable ? -1 : 0, first_unusable_reason);
     if (clicked < 0) {
       return false;
     }
@@ -215,7 +164,7 @@
     };
     gui::settings_row(fan::tr("Codec"), [&] {
       gui::begin_disabled(lossless);
-      if (int clicked = segmented("##codec", names, 3, video_codec, tips); clicked >= 0) {
+      if (int clicked = gui::segmented("##codec", names, 3, video_codec, tips); clicked >= 0) {
         video_codec = clicked;
         apply_codec_choice();
         save_ui_config();

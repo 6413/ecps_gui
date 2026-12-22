@@ -432,10 +432,7 @@
       capture_picker_opened_at = now;
     }
 
-    {
-      gui::font_scope_t big(gui::get_font_size() * 1.2f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
-      gui::text(fan::tr("Choose what to share"));
-    }
+    gui::title(fan::tr("Choose what to share"));
 
     // the recent ones still there, one click each
     bool recent_changed = false;
@@ -500,22 +497,22 @@
     capture_picker_open_tab = -1;
     if (gui::begin_tab_bar("##share_kinds")) {
       {
-        int colors = push_flat_tab(capture_picker_tab == 0);
+        int colors = gui::push_flat_tab(capture_picker_tab == 0);
         bool shown_tab = gui::begin_tab_item(fan::tr("Screens"), nullptr, open_tab == 0 ? gui::tab_item_flags_set_selected : 0);
         gui::pop_style_color(colors);
         if (shown_tab) {
           capture_picker_tab = 0;
-          tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
+          gui::tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
           gui::end_tab_item();
         }
       }
       {
-        int colors = push_flat_tab(capture_picker_tab == 1);
+        int colors = gui::push_flat_tab(capture_picker_tab == 1);
         bool shown_tab = gui::begin_tab_item(fan::tr("Applications"), nullptr, open_tab == 1 ? gui::tab_item_flags_set_selected : 0);
         gui::pop_style_color(colors);
         if (shown_tab) {
           capture_picker_tab = 1;
-          tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
+          gui::tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
           gui::end_tab_item();
         }
       }

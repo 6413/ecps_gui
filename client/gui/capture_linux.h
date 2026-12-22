@@ -29,7 +29,7 @@
       }
       if (chosen && !sharing) {
         gui::same_line();
-        if (icon_button("##release_capture", icon_e::stop, fan::tr("Stop capturing"), 0.f, icon_style_e::danger)) {
+        if (gui::icon_button("##release_capture", icon_e::stop, fan::tr("Stop capturing"), 0.f, icon_style_e::danger)) {
           capture_armed = false;
           capture_reselect = true;
         }

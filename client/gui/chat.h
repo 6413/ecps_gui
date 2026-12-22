@@ -1248,11 +1248,11 @@
   // the chat icon of the stream toolbars, with a dot while there is something unread
   void render_side_chat_button(const char* id, f32_t size) {
     fan::vec2 at = gui::get_cursor_screen_pos();
-    if (icon_button(id, icon_e::chat, panel_shown(side_chat) ? fan::tr("Hide chat") : fan::tr("Chat"), size, icon_style_e::overlay)) {
+    if (gui::icon_button(id, icon_e::chat, panel_shown(side_chat) ? fan::tr("Hide chat") : fan::tr("Chat"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_chat);
     }
     if (panel_shown(side_chat)) {
-      active_mark(at, at + fan::vec2(size));
+      gui::active_mark(at, at + fan::vec2(size));
     }
     if (chat_unread()) {
       gui::get_window_draw_list()->AddCircleFilled(at + fan::vec2(size * 0.86f, size * 0.14f), size * 0.16f, 0xff4040ffu, 16);
@@ -1271,11 +1271,11 @@
   // the gear of the stream toolbars
   void render_side_settings_button(const char* id, f32_t size) {
     fan::vec2 at = gui::get_cursor_screen_pos();
-    if (icon_button(id, icon_e::gear, panel_shown(side_settings) ? fan::tr("Hide settings") : fan::tr("Settings"), size, icon_style_e::overlay)) {
+    if (gui::icon_button(id, icon_e::gear, panel_shown(side_settings) ? fan::tr("Hide settings") : fan::tr("Settings"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_settings);
     }
     if (panel_shown(side_settings)) {
-      active_mark(at, at + fan::vec2(size));
+      gui::active_mark(at, at + fan::vec2(size));
     }
   }
 
@@ -1286,7 +1286,7 @@
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
     if (hovered) {
-      list->AddRectFilled(at, at + fan::vec2(height, height), 0x14ffffffu, height * 0.28f);
+      list->AddRectFilled(at, at + fan::vec2(height, height), gui::tone::button_hover, height * 0.28f);
       gui::set_tooltip(fan::tr("Collapse to icons"));
     }
     fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
@@ -1347,18 +1347,18 @@
       }
       auto* list = gui::get_window_draw_list();
       if (hovered && !alone) {
-        list->AddRectFilled(at, at + fan::vec2(width, height), 0x0cffffffu, height * 0.3f);
+        list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, height * 0.3f);
       }
       f32_t icon_size = height * 0.55f;
       std::string shown_text = gui::fit_title(text, std::max(width - icon_size - 18.f, 10.f));
       f32_t content = icon_size + 6.f + gui::calc_text_size(shown_text).x;
       fan::vec2 start = at + fan::vec2(alone ? 6.f : std::max((width - content) * 0.5f, 4.f), 0);
       if (selected && !alone) {
-        tab_underline(fan::vec2(start.x, at.y), fan::vec2(start.x + content, at.y + height));
+        gui::tab_underline(fan::vec2(start.x, at.y), fan::vec2(start.x + content, at.y + height));
       }
       std::uint32_t ink = selected || hovered ? 0xffffffffu : 0xffa0a0a0u;
       icon_e icon = side_panel_icon(panel);
-      draw_icon(list, icon, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size, ink);
+      gui::draw_icon(list, icon, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size, ink);
       list->AddText(start + fan::vec2(icon_size + 6.f, (height - gui::get_font_size()) * 0.5f), ink, shown_text.c_str());
       if (panel == side_chat && chat_unread()) {
         list->AddCircleFilled(start + fan::vec2(content + 7.f, height * 0.3f), 3.5f, 0xff4040ffu, 12);
@@ -1410,7 +1410,7 @@
       fan::vec2 button_at(at.x + (size.x - button) * 0.5f, y);
       gui::set_cursor_screen_pos(button_at);
       gui::push_id(panel);
-      bool clicked = icon_button("##side_strip", icon, side_panel_name(panel), button);
+      bool clicked = gui::icon_button("##side_strip", icon, side_panel_name(panel), button);
       gui::pop_id();
       if (panel == side_chat && chat_unread()) {
         list->AddCircleFilled(button_at + fan::vec2(button * 0.84f, button * 0.16f), button * 0.13f, 0xff4040ffu, 12);

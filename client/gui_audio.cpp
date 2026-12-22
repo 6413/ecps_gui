@@ -114,7 +114,7 @@ void render_thread_t::ecps_gui_t::render_play_audio_controls() {
     }
     if (stream_settings.play_audio) {
       gui::settings_row(fan::tr("Volume"), [&] {
-        if (icon_button("##mute_audio_volume",
+        if (gui::icon_button("##mute_audio_volume",
           stream_settings.audio_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
           stream_settings.audio_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
           toggle_audio_volume();
@@ -146,7 +146,7 @@ void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_
     bool in_voice = voice_chat.is_wanted(channel_id);
     if (in_voice) {
       bool deafened = voice_chat.deafened.load();
-      if (icon_button("##mute_others", deafened ? icon_e::speaker_muted : icon_e::speaker,
+      if (gui::icon_button("##mute_others", deafened ? icon_e::speaker_muted : icon_e::speaker,
         deafened ? fan::trf("You hear no one. Click to hear everyone (key: {})", voice_key_text(action_toggle_deafen))
           : fan::trf("Mute everyone (key: {})", voice_key_text(action_toggle_deafen)),
         size, deafened ? icon_style_e::danger : icon_style_e::plain)) {
@@ -155,7 +155,7 @@ void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_
       }
       gui::same_line(0, 4.f);
     }
-    if (icon_button("##voice_chat", icon_e::headset, in_voice ? fan::tr("Leave the voice chat") : fan::tr("Join the voice chat (your mic starts muted)"),
+    if (gui::icon_button("##voice_chat", icon_e::headset, in_voice ? fan::tr("Leave the voice chat") : fan::tr("Join the voice chat (your mic starts muted)"),
       size, in_voice ? icon_style_e::accent : icon_style_e::plain)) {
       if (in_voice) {
         voice_chat.leave();
@@ -273,7 +273,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     device_row(fan::tr("Microphone"), "##voice_device", 0, stream_settings.voice_device);
     gui::settings_row(fan::tr("Mic level"), [&] {
       bool muted = voice_chat.muted.load();
-      if (icon_button("##mute_mic", muted ? icon_e::mic_muted : icon_e::mic, muted ? fan::tr("Unmute mic") : fan::tr("Mute mic"))) {
+      if (gui::icon_button("##mute_mic", muted ? icon_e::mic_muted : icon_e::mic, muted ? fan::tr("Unmute mic") : fan::tr("Mute mic"))) {
         toggle_mic_mute();
       }
       gui::same_line();
@@ -342,7 +342,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       settings_hint(fan::tr("Could not open the speakers"));
     }
     gui::settings_row(fan::tr("Volume"), [&] {
-      if (icon_button("##mute_voice_volume",
+      if (gui::icon_button("##mute_voice_volume",
         stream_settings.voice_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
         stream_settings.voice_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
         toggle_volume(&stream_settings.voice_volume, premute_voice_volume);
@@ -356,7 +356,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     });
     // message, join and leave sounds. Letting go plays one, to hear the new level
     gui::settings_row(fan::tr("Notification sounds"), [&] {
-      if (icon_button("##mute_notify_volume",
+      if (gui::icon_button("##mute_notify_volume",
         stream_settings.notify_volume > 0.f ? icon_e::speaker : icon_e::speaker_muted,
         stream_settings.notify_volume > 0.f ? fan::tr("Mute") : fan::tr("Unmute"))) {
         toggle_volume(&stream_settings.notify_volume, premute_notify_volume);
@@ -477,7 +477,7 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     }
     gui::text(fan::trf("Voice volume for {}", volume_user_name));
     bool muted = user_volume(volume_user_name) <= 0.f;
-    if (icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"))) {
+    if (gui::icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"))) {
       toggle_user_mute(volume_user_session, volume_user_name);
       volume_user_value = user_volume(volume_user_name);
     }

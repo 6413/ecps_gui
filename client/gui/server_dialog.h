@@ -25,10 +25,7 @@
 
         popup_size = gui::get_window_size();
 
-        {
-          gui::font_scope_t big(gui::get_font_size() * 1.2f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
-          gui::text(fan::tr("Connect to a server"));
-        }
+        gui::title(fan::tr("Connect to a server"));
         // each name right over its field
         gui::push_style_var(gui::style_var_item_spacing, fan::vec2(14.f, 4.f));
         gui::text_disabled(fan::tr("Address"));
@@ -38,7 +35,7 @@
         enter_pressed |= gui::input_text("##port", &port, gui::input_text_flags_enter_returns_true);
         gui::pop_style_var();
 
-        if (primary_button(fan::tr("Connect")) || enter_pressed) {
+        if (gui::primary_button(fan::tr("Connect")) || enter_pressed) {
           {
             if (ip.size()) {
               server_json["ip"] = ip;

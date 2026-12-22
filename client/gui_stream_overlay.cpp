@@ -279,18 +279,18 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       gui::same_line(0, 8.f);
     };
     gui::set_cursor_pos(fan::vec2(dock_x, y));
-    if (icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? fan::tr("Hide the channels") : fan::tr("Show the channels"),
+    if (gui::icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? fan::tr("Hide the channels") : fan::tr("Show the channels"),
       frame_height, icon_style_e::overlay)) {
       toggle_side_panel(side_channels);
     }
     if (panel_shown(side_channels)) {
-      active_mark(gui::get_item_rect_min(), gui::get_item_rect_max());
+      gui::active_mark(gui::get_item_rect_min(), gui::get_item_rect_max());
     }
     // the speaker sits by the channels, the panel and full screen icons come after the share button
     gui::same_line(0, 8.f);
     fan::vec2 volume_at = gui::get_cursor_screen_pos();
     bool volume_muted = stream_settings.audio_volume <= 0.f;
-    if (icon_button("##btn_stream_volume", volume_muted ? icon_e::speaker_muted : icon_e::speaker,
+    if (gui::icon_button("##btn_stream_volume", volume_muted ? icon_e::speaker_muted : icon_e::speaker,
       volume_muted ? fan::tr("Unmute") : fan::tr("Mute"), frame_height, icon_style_e::overlay)) {
       toggle_audio_volume();
     }
@@ -337,7 +337,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = stream_button_renderer_t::share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
-      if (pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, "",
+      if (gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, "",
         sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_width, 0.f) && can_share) {
         stream_button_renderer_t::set_sharing(!sharing);
       }
@@ -354,11 +354,11 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     gui::same_line(0, 8.f);
     render_side_settings_button("##btn_settings", frame_height);
     gui::same_line(0, 8.f);
-    if (icon_button("##btn_mini_player", icon_e::pin, fan::tr("Mini player: the stream alone, on top of other windows"), frame_height, icon_style_e::overlay)) {
+    if (gui::icon_button("##btn_mini_player", icon_e::pin, fan::tr("Mini player: the stream alone, on top of other windows"), frame_height, icon_style_e::overlay)) {
       set_mini_player(true);
     }
     gui::same_line(0, 8.f);
-    if (icon_button("##btn_fullscreen", icon_e::fullscreen, fan::tr("Full screen"), frame_height, icon_style_e::overlay)) {
+    if (gui::icon_button("##btn_fullscreen", icon_e::fullscreen, fan::tr("Full screen"), frame_height, icon_style_e::overlay)) {
       set_fullscreen_stream(true);
     }
     dock_width = gui::get_item_rect_max().x - (area_pos.x + dock_x);
@@ -588,11 +588,11 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     // a big faint screen over the words
     f32_t sign = gui::get_font_size() * 3.2f;
-    draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, area.y * 0.5f - gui::get_font_size() * 1.8f - sign * 0.5f),
+    gui::draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, area.y * 0.5f - gui::get_font_size() * 1.8f - sign * 0.5f),
       sign, gui::with_style_alpha(0xff383838u));
     fan::vec2 detail_size = gui::calc_text_size(detail);
     {
-      gui::font_scope_t big(gui::get_font_size() * 1.3f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
+      gui::text_scale_t big(1.3f, gui::font::bold);
       fan::vec2 title_size = gui::calc_text_size(title);
       gui::set_cursor_pos(fan::vec2((area.x - title_size.x) / 2, area.y / 2 - title_size.y));
       gui::text(title);
@@ -614,7 +614,7 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     const char* label = action == 2 ? fan::tr("Show the channels") : fan::tr("Connect to a server");
     f32_t width = gui::calc_text_size(label).x + gui::get_style().FramePadding.x * 2.f;
     gui::set_cursor_pos_x((area.x - width) / 2);
-    if (primary_button(label)) {
+    if (gui::primary_button(label)) {
       if (action == 2) {
         open_side_panel(side_channels);
       }

@@ -76,7 +76,7 @@
     bool over_button = false;
     if (hovered || mini_dragging) {
       gui::set_cursor_pos(button_at);
-      if (icon_button("##mini_player_back", icon_e::exit_fullscreen, fan::tr("Back to the full window (Esc)"), button_size, icon_style_e::overlay)) {
+      if (gui::icon_button("##mini_player_back", icon_e::exit_fullscreen, fan::tr("Back to the full window (Esc)"), button_size, icon_style_e::overlay)) {
         gui::end();
         This->set_mini_player(false);
         return;
@@ -352,7 +352,7 @@
 
         gui::same_line(0, button_spacing);
 
-        if (icon_button("##btn_exit_fullscreen", icon_e::exit_fullscreen, fan::tr("Leave full screen"), icon_size + 12.f, icon_style_e::overlay)) {
+        if (gui::icon_button("##btn_exit_fullscreen", icon_e::exit_fullscreen, fan::tr("Leave full screen"), icon_size + 12.f, icon_style_e::overlay)) {
           is_fullscreen_stream = false;
           engine.window.set_windowed();
         }

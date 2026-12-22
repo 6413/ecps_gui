@@ -167,7 +167,7 @@ struct top_bar_t {
       // a slow bob so it gets noticed without blinking
       f64_t seconds = std::chrono::duration<f64_t>(std::chrono::steady_clock::now().time_since_epoch()).count();
       f32_t bob = hovered ? 0.f : (f32_t)std::sin(std::fmod(seconds, 1000.0) * 3.0) * icon_box * 0.04f;
-      Gui::draw_icon(list, Gui::icon_e::download, at + fan::vec2(icon_box * 0.5f, icon_box * 0.5f + bob), icon_box * 0.78f,
+      gui::draw_icon(list, Gui::icon_e::download, at + fan::vec2(icon_box * 0.5f, icon_box * 0.5f + bob), icon_box * 0.78f,
         faded(hovered ? Gui::accent_hover_u32 : Gui::accent_u32));
       if (hovered) {
         gui::set_tooltip(fan::trf("Update available: {}. Click to update", updater.latest()));
@@ -415,7 +415,7 @@ struct top_bar_t {
           }
         }
         if (updater_t::self_updates()) {
-          if (primary_button(fan::tr("Update now"))) {
+          if (gui::primary_button(fan::tr("Update now"))) {
             updater.start_update();
           }
           if (updater_t::windows) {
@@ -441,7 +441,7 @@ struct top_bar_t {
         break;
       case state_e::ready:
         gui::text(updater.held.load() ? fan::trf("Update {} is ready", updater.latest()) : fan::trf("Update {} is ready, restarting...", updater.latest()));
-        if (primary_button(fan::tr("Restart now"))) {
+        if (gui::primary_button(fan::tr("Restart now"))) {
           updater.restart();
         }
         break;

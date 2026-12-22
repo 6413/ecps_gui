@@ -448,83 +448,6 @@
   inline static std::uint32_t bar_u32 = 0xc80c0402u;
   // the Lantern look is chosen (theme_t::style 1): for the static helpers that draw by themselves
   inline static bool lantern_style = false;
-  // a small tag beside a name (yours, host): the accent faded, in the Lantern look a dark chip with light text
-  // tabs without a box: the open one white with a line in the accent under it, the others dim. push before
-  // begin_tab_bar and before each begin_tab_item, pop right after each
-  static int push_flat_tab(bool open) {
-    fan::color clear(0.f, 0.f, 0.f, 0.f);
-    fan::color hover(1.f, 1.f, 1.f, 0.05f);
-    gui::push_style_color(gui::col_tab, clear);
-    gui::push_style_color(gui::col_tab_hovered, hover);
-    gui::push_style_color(gui::col_tab_selected, clear);
-    gui::push_style_color(gui::col_tab_selected_overline, clear);
-    gui::push_style_color(gui::col_tab_dimmed, clear);
-    gui::push_style_color(gui::col_tab_dimmed_selected, clear);
-    gui::push_style_color(gui::col_text, open ? fan::color(1.f, 1.f, 1.f, 1.f) : fan::color(0.36f, 0.36f, 0.38f, 1.f));
-    return 7;
-  }
-  // a search box: a magnifying glass, and what it searches while it is empty. True while it is typed in
-  static bool search_field(const char* id, std::string* text, const char* hint) {
-    f32_t font = gui::get_font_size();
-    fan::vec2 at = gui::get_cursor_screen_pos();
-    fan::vec2 padding(font * 1.75f, gui::get_style().FramePadding.y);
-    gui::push_style_var(gui::style_var_frame_padding, padding);
-    gui::input_text(id, text);
-    gui::pop_style_var();
-    bool active = gui::is_item_active();
-    auto* list = gui::get_window_draw_list();
-    std::uint32_t dim = gui::get_color_u32(gui::col_text_disabled);
-    std::uint32_t ink = active ? gui::get_color_u32(gui::col_text) : dim;
-    fan::vec2 c = at + fan::vec2(font * 0.9f, padding.y + font * 0.46f);
-    f32_t r = font * 0.28f;
-    f32_t thick = std::max(1.5f, font * 0.08f);
-    list->AddCircle(c, r, ink, 20, thick);
-    list->AddLine(c + fan::vec2(r * 0.75f), c + fan::vec2(r * 1.75f), ink, thick);
-    if (text->empty() && !active) {
-      list->AddText(at + padding, dim, hint);
-    }
-    return active;
-  }
-  // a short accent line under an icon button: what it opens is open
-  static void active_mark(fan::vec2 min, fan::vec2 max) {
-    f32_t half = (max.x - min.x) * 0.16f;
-    f32_t x = (min.x + max.x) * 0.5f;
-    gui::get_window_draw_list()->AddRectFilled(fan::vec2(x - half, max.y - 2.f), fan::vec2(x + half, max.y + 1.f),
-      gui::with_style_alpha(gui::widget_palette.accent_hover), 1.5f);
-  }
-  // the accent to fill something with: a light accent is made darker until white words on it read well
-  static fan::color accent_fill() {
-    fan::color c = gui::palette_color(gui::widget_palette.accent);
-    f32_t light = c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f;
-    f32_t scale = light > 0.17f ? 0.17f / light : 1.f;
-    return fan::color(c.r * scale, c.g * scale, c.b * scale, 1.f);
-  }
-  static bool filled_button(const char* label, fan::color c, fan::vec2 size) {
-    gui::push_style_color(gui::col_button, c);
-    gui::push_style_color(gui::col_button_hovered, fan::color(c.r * 0.8f, c.g * 0.8f, c.b * 0.8f, 1.f));
-    gui::push_style_color(gui::col_button_active, fan::color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, 1.f));
-    gui::push_style_color(gui::col_text, fan::color(1.f, 1.f, 1.f, 1.f));
-    bool clicked = gui::button(label, size);
-    gui::pop_style_color(4);
-    return clicked;
-  }
-  // the one button of a dialog that goes on: filled in the accent
-  static bool primary_button(const char* label, fan::vec2 size = 0) {
-    return filled_button(label, accent_fill(), size);
-  }
-  // one that can't be taken back, or hands something out: red
-  static bool danger_button(const char* label, fan::vec2 size = 0) {
-    return filled_button(label, fan::color(0.45f, 0.035f, 0.035f, 1.f), size);
-  }
-  static void tab_underline(fan::vec2 min, fan::vec2 max) {
-    f32_t inset = std::min(gui::get_font_size() * 0.35f, (max.x - min.x) * 0.25f);
-    f32_t thick = std::max(2.f, std::round(gui::get_font_size() * 0.1f));
-    gui::get_window_draw_list()->AddRectFilled(fan::vec2(min.x + inset, max.y - thick), fan::vec2(max.x - inset, max.y),
-      gui::widget_palette.accent_hover, thick * 0.5f);
-  }
-  static std::uint32_t badge_fill() {
-    return lantern_style ? 0xe0161616u : (0x50u << 24) | (accent_u32 & 0x00ffffffu);
-  }
   // the Lantern look's panel glass, drawn here and only here: ImGui's child colour is clear in that look. As the
   // child colour, every panel inside a panel (the users list in the channel panel, a log box) laid its veil over
   // the one around it and the picture behind showed less and less
@@ -560,9 +483,6 @@
     list->PathStroke(0x2effffffu, 0, 1.f);
     list->PopClipRect();
   }
-  static std::uint32_t badge_ink() {
-    return lantern_style ? 0xffc8c8c8u : accent_hover_u32;
-  }
   // the accent for the places that draw with a fixed number: the same colour with another alpha, or darker
   static std::uint32_t accent_alpha(std::uint32_t color, std::uint32_t alpha) {
     return (alpha << 24) | (color & 0x00ffffffu);
@@ -589,7 +509,7 @@
     {
       // a faint line across, half way between the groups
       fan::vec2 line = gui::get_cursor_screen_pos() + fan::vec2(0.f, settings_space(1.f));
-      gui::get_window_draw_list()->AddLine(line, line + fan::vec2(gui::get_content_region_avail().x, 0.f), 0x12ffffffu, 1.f);
+      gui::get_window_draw_list()->AddLine(line, line + fan::vec2(gui::get_content_region_avail().x, 0.f), gui::tone::line, 1.f);
     }
     gui::dummy(fan::vec2(0, settings_space(2.f)));
     if (lantern_style) {
@@ -604,7 +524,7 @@
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
     list->AddRectFilled(at, at + fan::vec2(box, box), accent_scaled(0.24f, 0x70), 5.f);
-    draw_icon(list, icon, at + fan::vec2(box, box) * 0.5f, box * 0.62f, accent_u32);
+    gui::draw_icon(list, icon, at + fan::vec2(box, box) * 0.5f, box * 0.62f, accent_u32);
     f32_t text_x = at.x + box + 10.f;
     list->AddText(fan::vec2(text_x, at.y + (box - gui::get_font_size()) * 0.5f),
       gui::widget_palette.accent_text, title);
@@ -625,7 +545,7 @@
     std::string text = fan::tr(text_key);
     // get_font_size is already the scaled size, get_font applies the scale again: undo it here or a text scale
     // above 1 makes every hint bigger than the row it belongs to
-    gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
+    gui::text_scale_t small(0.9f);
     // close under its row and in line with the labels, in the dim colour: a see-through one came out almost white
     gui::set_cursor_pos_y(gui::get_cursor_pos_y() - gui::get_style().ItemSpacing.y * 0.5f);
     gui::text_wrapped_disabled(text);
@@ -637,7 +557,7 @@
       return;
     }
     std::string text = fan::tr(text_key);
-    gui::font_scope_t small(gui::get_font_size() * 0.9f / std::max(gui::get_font_scale(), 0.5f));
+    gui::text_scale_t small(0.9f);
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + 10.f);
     // the colour goes to text() itself: text(std::string) takes fan's overload that sets white, over a pushed colour
     fan::color warm(1.f, 0.6f, 0.2f, 1.f);
@@ -665,7 +585,7 @@
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
     if (hovered) {
-      list->AddRectFilled(at, at + fan::vec2(width, height), 0x0cffffffu, 6.f);
+      list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, 6.f);
     }
     f32_t size = gui::get_font_size() * 0.3f;
     fan::vec2 center = at + fan::vec2(16.f, height * 0.5f);
