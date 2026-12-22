@@ -630,6 +630,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
               // no border of its own: it sits in the channel's box already, two lines around it looked crowded
               if (gui::begin_child("SessionList", fan::vec2(0, 0), false)) {
                 bool open_user_volume = false;
+                auto watched_row_id = gui::get_id("##watched_row");
                 auto it = ecps_backend.channel_sessions.find(gui_ptr->selected_channel_id.i);
                 if (it != ecps_backend.channel_sessions.end()) {
                   auto sharing_now = ecps_backend.streamers_of(gui_ptr->selected_channel_id);
@@ -711,12 +712,18 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       gui_ptr->watch_channel == (std::uint32_t)gui_ptr->selected_channel_id.i && gui_ptr->watch_source == (std::uint32_t)session.session_id.i;
                     if (watched) {
                       auto* list = gui::get_window_draw_list();
-                      list->AddRectFilled(row_at, row_at + fan::vec2(row_width, row_height), accent_alpha(gui::widget_palette.accent_hover, 0x1c), 8.f);
-                      list->AddRectFilled(row_at + fan::vec2(0.f, row_height * 0.25f), row_at + fan::vec2(3.f, row_height * 0.75f),
+                      // it glides over from the row watched before (from the top of the list: scrolling takes it along)
+                      f32_t top = gui::get_window_pos().y - gui::get_scroll_y();
+                      fan::vec2 lit(row_at.x, top + gui::slide_to(watched_row_id, row_at.y - top));
+                      list->AddRectFilled(lit, lit + fan::vec2(row_width, row_height), accent_alpha(gui::widget_palette.accent_hover, 0x1c), 8.f);
+                      list->AddRectFilled(lit + fan::vec2(0.f, row_height * 0.25f), lit + fan::vec2(3.f, row_height * 0.75f),
                         gui::widget_palette.accent_hover, 1.5f);
                     }
-                    if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
-                      gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::tone::hover, 8.f);
+                    bool row_hovered = gui::is_mouse_hovering_rect(row_at, hit_end);
+                    if (f32_t hot = gui::slide_to("##row_hot", row_hovered ? 1.f : 0.f); hot > 0.f) {
+                      gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::faded(gui::tone::hover, hot), 8.f);
+                    }
+                    if (row_hovered) {
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
                         gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click: profile. Right-click: volume, mute, send a file"))
                           + "\n#" + std::to_string(session.session_id.i));
@@ -1357,9 +1364,21 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       bool right_grip = gui_ptr->side_hidden[0] && !gui_ptr->panels_docked(0).empty();
       bool bottom_grip = gui_ptr->side_hidden[1] && !gui_ptr->panels_docked(1).empty();
       bool left_grip = gui_ptr->side_hidden[2] && !gui_ptr->panels_docked(2).empty();
-      f32_t height = bottom ? std::clamp(gui_ptr->side_panel_height, 150.f, area.y * 0.7f) : 0.f;
-      f32_t side_height = view_max.y - view_min.y - height;
-      f32_t top_height = bottom ? view_max.y - height - handle - origin.y : area.y - (bottom_grip ? grip : 0.f);
+      f32_t height = 0.f;
+      // each side slides in and out: what shows of it now. Shut, its glass gets narrower with the strip at the edge
+      auto slide = [&](int side, bool open) {
+        f32_t& value = gui_ptr->side_slide[side];
+        if (value < 0.f) {
+          value = open ? 1.f : 0.f;
+        }
+        return gui::approach(value, open ? 1.f : 0.f, 16.f, 0.004f);
+      };
+      f32_t right_slide = slide(0, right), bottom_slide = slide(1, bottom), left_slide = slide(2, left);
+      height = std::round(std::clamp(gui_ptr->side_panel_height, 150.f, area.y * 0.7f));
+      f32_t height_shown = std::round(height * bottom_slide);
+      f32_t side_height = view_max.y - view_min.y - height_shown;
+      f32_t top_height = std::min(height_shown > 0.f ? view_max.y - height_shown - handle - origin.y : area.y,
+        area.y - (bottom_grip ? grip : 0.f));
       // the left one starts wide, the channels in it want room
       if (gui_ptr->side_left_width <= 0.f) {
         gui_ptr->side_left_width = std::max(area.x * 0.42f, 420.f);
@@ -1367,6 +1386,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       f32_t share = left && right ? 0.4f : 0.7f;
       f32_t right_width = std::clamp(gui_ptr->stream_settings.settings_panel_width, 250.f, std::max(250.f, area.x * share));
       f32_t left_width = std::clamp(gui_ptr->side_left_width, 250.f, std::max(250.f, area.x * share));
+      right_width = std::round(right_width);
+      left_width = std::round(left_width);
+      f32_t right_shut = right_grip ? strip : 0.f, left_shut = left_grip ? strip : 0.f;
+      f32_t right_shown = std::round(right_shut + (right_width - right_shut) * right_slide);
+      f32_t left_shown = std::round(left_shut + (left_width - left_shut) * left_slide);
       // the auto-hide bar comes down over the top: the side panels move under it, the stream stays (its overlays move)
       f32_t under_bar = std::clamp(gui_ptr->autohide_bar_bottom - view_min.y, 0.f, side_height * 0.5f);
       auto panel = [&](int side, fan::vec2 at, fan::vec2 size) {
@@ -1387,35 +1411,45 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       };
       // the window's own clip stops at half its padding
       gui::push_clip_rect(gui::get_window_pos(), view_max, false);
-      f32_t x = origin.x;
+      f32_t x = std::max(origin.x, left_shown > 0.f ? view_min.x + left_shown + handle : origin.x);
       if (left) {
-        panel(2, view_min, fan::vec2(left_width, side_height));
-        gui::set_cursor_screen_pos(fan::vec2(view_min.x + left_width, view_min.y));
+        panel(2, fan::vec2(view_min.x + left_shown - left_width, view_min.y), fan::vec2(left_width, side_height));
+        gui::set_cursor_screen_pos(fan::vec2(view_min.x + left_shown, view_min.y));
         gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 2);
-        x = view_min.x + left_width + handle;
+        x = view_min.x + left_shown + handle;
       }
       else if (left_grip) {
         gui::set_cursor_screen_pos(fan::vec2(view_min.x, view_min.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 2);
-        x = view_min.x + strip + strip_gap;
+        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 2, left_shown);
+        x = view_min.x + left_shown + strip_gap;
       }
-      f32_t stream_end = right ? view_max.x - right_width - handle : right_grip ? view_max.x - strip - strip_gap : origin.x + area.x;
+      else if (left_shown > 0.f) {
+        docked_glass(gui::get_window_draw_list(), view_min + fan::vec2(0.f, under_bar), fan::vec2(view_min.x + left_shown, view_min.y + side_height), 2, true);
+      }
+      f32_t stream_end = right ? view_max.x - right_shown - handle : right_grip ? view_max.x - right_shown - strip_gap
+        : right_shown > 0.f ? std::min(origin.x + area.x, view_max.x - right_shown - handle) : origin.x + area.x;
       f32_t stream_width = std::max(stream_end - x, 50.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
       render_stream_area("##stream_display_split", fan::vec2(stream_width, std::max(top_height, 50.f)));
       if (right) {
         gui::set_cursor_screen_pos(fan::vec2(stream_end, view_min.y));
         gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 0);
-        panel(0, fan::vec2(view_max.x - right_width, view_min.y), fan::vec2(right_width, side_height));
+        panel(0, fan::vec2(view_max.x - right_shown, view_min.y), fan::vec2(right_width, side_height));
       }
       else if (right_grip) {
         gui::set_cursor_screen_pos(fan::vec2(view_max.x - strip, view_min.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 0);
+        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 0, right_shown);
+      }
+      else if (right_shown > 0.f) {
+        docked_glass(gui::get_window_draw_list(), fan::vec2(view_max.x - right_shown, view_min.y + under_bar), fan::vec2(view_max.x, view_min.y + side_height), 0, true);
       }
       if (bottom) {
-        gui::set_cursor_screen_pos(fan::vec2(x, view_max.y - height - handle));
+        gui::set_cursor_screen_pos(fan::vec2(x, view_max.y - height_shown - handle));
         gui_ptr->render_side_panel_handle(fan::vec2(stream_width, handle), 1);
-        panel(1, fan::vec2(view_min.x, view_max.y - height), fan::vec2(view_max.x - view_min.x, height));
+        panel(1, fan::vec2(view_min.x, view_max.y - height_shown), fan::vec2(view_max.x - view_min.x, height));
+      }
+      else if (height_shown > 0.f) {
+        docked_glass(gui::get_window_draw_list(), fan::vec2(view_min.x, view_max.y - height_shown), view_max, 1, true);
       }
       else if (bottom_grip) {
         gui::set_cursor_screen_pos(fan::vec2(x, origin.y + top_height));
@@ -1657,10 +1691,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_view_cont
       f32_t content_height = avail_size.y - gui::get_style().ItemSpacing.y;
 
       if (avail_size.x > 0 && content_height > 0) {
-        if (gui_ptr->any_side_panel_open()) {
+        if (gui_ptr->any_side_panel_open() || gui_ptr->side_sliding()) {
           process_stream_settings();
         }
         else {
+          std::fill(std::begin(gui_ptr->side_slide), std::end(gui_ptr->side_slide), 0.f); // the next one opened slides in
           process_no_stream_settings();
         }
       }

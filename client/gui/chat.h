@@ -1058,6 +1058,11 @@
   // a side pushed against its edge: its panels stay open but only a thin grip shows, dragged out (or clicked) it
   // comes back
   bool side_hidden[3] = {false, false, false};
+  // how far each side is slid in, 0 to 1 (below 0: not drawn yet, then it is there at once)
+  f32_t side_slide[3] = {-1.f, -1.f, -1.f};
+  bool side_sliding() const {
+    return side_slide[0] > 0.f || side_slide[1] > 0.f || side_slide[2] > 0.f;
+  }
   int side_grip_dragging = -1;
   static constexpr f32_t side_hide_below = 140.f; // dragged smaller than this, the side hides on release
   static constexpr f32_t side_grip_size = 14.f;
@@ -1361,8 +1366,8 @@
         }
       }
       auto* list = gui::get_window_draw_list();
-      if (hovered && !alone) {
-        list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, height * 0.3f);
+      if (f32_t hot = gui::slide_to(("##tab_hot" + std::to_string(panel)).c_str(), hovered && !alone ? 1.f : 0.f); hot > 0.f) {
+        list->AddRectFilled(at, at + fan::vec2(width, height), gui::faded(gui::tone::hover, hot), height * 0.3f);
       }
       std::string shown_text = named ? gui::fit_title(text, std::max(width - icon_size - 14.f, 10.f)) : std::string();
       f32_t content = named ? icon_size + 6.f + gui::calc_text_size(shown_text).x : icon_size;
@@ -1406,11 +1411,13 @@
   void render_side_grip(fan::vec2 size, int side);
   // a collapsed left or right side: a strip with its panels' icons, a click opens that panel
   static f32_t side_strip_width() { return gui::get_frame_height() + 12.f; }
-  void render_side_strip(fan::vec2 size, int side) {
+  // glass_width: how wide its glass is while the side slides shut, the icons stay at the edge
+  void render_side_strip(fan::vec2 size, int side, f32_t glass_width) {
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
     f32_t button = gui::get_frame_height();
-    docked_glass(list, at, at + size, side, true);
+    fan::vec2 glass_at = side == 0 ? fan::vec2(at.x + size.x - glass_width, at.y) : at;
+    docked_glass(list, glass_at, glass_at + fan::vec2(glass_width, size.y), side, true);
     f32_t y = at.y + 8.f;
     for (int panel : panels_docked(side)) {
       if (y + button > at.y + size.y) {

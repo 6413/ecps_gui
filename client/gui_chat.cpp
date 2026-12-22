@@ -2818,30 +2818,36 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
         }
         return open;
       };
+      // the settings scroll on their own, the search and the tabs stay where they are
+      auto page = [](auto&& render) {
+        gui::begin_child("##settings_page", fan::vec2(0, 0));
+        render();
+        gui::end_child();
+      };
       if (icon_tab("Stream", icon_e::monitor)) {
-        window_handler.render_stream_settings_content_compact();
+        page([&] { window_handler.render_stream_settings_content_compact(); });
         gui::end_tab_item();
       }
       if (icon_tab("Camera", icon_e::camera)) {
-        render_camera_tab();
+        page([&] { render_camera_tab(); });
         gui::end_tab_item();
       }
       if (icon_tab("Audio", icon_e::speaker)) {
-        render_audio_tab();
+        page([&] { render_audio_tab(); });
         gui::end_tab_item();
       }
       if (icon_tab("Chat", icon_e::chat)) {
-        render_chat_settings_tab();
+        page([&] { render_chat_settings_tab(); });
         gui::end_tab_item();
       }
       bool select_profile = settings_profile_requested;
       settings_profile_requested = false;
       if (icon_tab("Profile", icon_e::users, select_profile ? gui::tab_item_flags_set_selected : 0)) {
-        render_profile_settings_tab();
+        page([&] { render_profile_settings_tab(); });
         gui::end_tab_item();
       }
       if (icon_tab("Theme", icon_e::palette)) {
-        render_theme_tab();
+        page([&] { render_theme_tab(); });
         gui::end_tab_item();
       }
       gui::end_tab_bar();

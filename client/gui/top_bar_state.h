@@ -26,6 +26,7 @@
     ui["own_preview_size"] = own_preview_size;
     ui["own_preview_x"] = own_preview_at.x;
     ui["own_preview_y"] = own_preview_at.y;
+    ui["animations"] = animations;
     ui["show_stream_stats"] = show_stream_stats;
     ui["preview_own_share"] = preview_own_share;
     ui["share_camera"] = stream_settings.share_camera;

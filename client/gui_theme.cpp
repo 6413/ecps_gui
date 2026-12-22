@@ -292,6 +292,7 @@ void render_thread_t::ecps_gui_t::apply_theme() {
     gui::set_slider_value_beside(lantern_style);
     gui::set_switch_checkboxes(lantern_style);
     gui::set_soft_widgets(lantern_style);
+    apply_animation_speed();
     apply_backdrop_color();
     apply_global_colors();
   }
@@ -478,15 +479,20 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
 
     render_language_row();
     // the Debug panel (numbers and graphs) beside the stream, like Chat or Channels: its X closes it too
-    gui::settings_row(fan::tr("Debug panel"), [&] {
-      bool open = side_open[side_debug];
-      if (gui::checkbox("##debug_panel_open", &open)) {
-        if (open) {
-          open_side_panel(side_debug);
-        }
-        else {
-          close_side_panel(side_debug);
-        }
+    if (bool open = side_open[side_debug]; gui::settings_switch(fan::tr("Debug panel"), &open)) {
+      if (open) {
+        open_side_panel(side_debug);
+      }
+      else {
+        close_side_panel(side_debug);
+      }
+    }
+    gui::settings_row(fan::tr("Animations"), [&] {
+      const char* names[] = {fan::tr("Off"), fan::tr("Slow"), fan::tr("Normal"), fan::tr("Fast")};
+      if (int clicked = gui::segmented("##animations", names, 4, animations); clicked >= 0) {
+        animations = clicked;
+        apply_animation_speed();
+        save_ui_config();
       }
     });
     settings_section_icon(icon_e::palette, fan::tr("THEMES"));
