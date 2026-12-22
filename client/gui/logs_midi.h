@@ -33,21 +33,19 @@
   void render_logs_tab() {
     gui::spacing();
     bool allow = remote_logs.allow.load();
-    if (gui::checkbox(fan::tr("Let others in this channel read my logs"), &allow)) {
+    if (gui::settings_switch(fan::tr("Let others in this channel read my logs"), &allow)) {
       remote_logs.allow = allow;
       save_server_logs(allow);
     }
-    gui::text_wrapped_disabled(fan::tr("They see everything this program prints. It passes through the server."));
-    gui::separator();
+    settings_hint("They see everything this program prints. It passes through the server.");
+    gui::dummy(fan::vec2(0.f, 4.f));
 
-    gui::text(fan::tr("This computer"));
-    gui::same_line();
     if (remote_logs.local.load()) {
-      if (gui::button(fan::tr("Stop##local_logs"))) {
+      if (action_row(fan::tr("This computer"), fan::tr("Stop##local_logs"), true)) {
         remote_logs.stop_local();
       }
     }
-    else if (gui::button(fan::tr("Read logs##local_logs"))) {
+    else if (action_row(fan::tr("This computer"), fan::tr("Read logs##local_logs"))) {
       remote_logs.start_local([this](const std::function<fan::event::task_t()>& task) { backend_queue(task); });
     }
 
@@ -63,15 +61,13 @@
         bool is_watched = remote_logs.watching.load() &&
           remote_logs.watch_peer.i == session.session_id.i && remote_logs.watch_channel.i == selected_channel_id.i;
         gui::push_id((int)session.session_id.i);
-        gui::text(session.username + (session.is_host ? fan::tr(" (Host)") : "") + fan::trf("  ID: {}", session.session_id.i));
-        gui::same_line();
         auto queue = [this](const std::function<fan::event::task_t()>& task) { backend_queue(task); };
         if (is_watched) {
-          if (gui::button(fan::tr("Stop"))) {
+          if (action_row(session.username, fan::tr("Stop"), true)) {
             remote_logs.stop_watch(queue);
           }
         }
-        else if (gui::button(fan::tr("Read logs"))) {
+        else if (action_row(session.username, fan::tr("Read logs"))) {
           remote_logs.start_watch(queue, selected_channel_id, session.session_id);
         }
         gui::pop_id();
@@ -99,20 +95,28 @@
     gui::checkbox(fan::tr("stderr"), &logs_show_err);
     gui::same_line();
     gui::checkbox(fan::tr("Follow"), &logs_follow);
-    if (gui::button(fan::tr("Copy all"))) {
+    // copy and clear at the end of the same line, on the next one when there is no room
+    f32_t log_button = gui::get_frame_height();
+    gui::same_line();
+    if (gui::get_content_region_avail().x < log_button * 2.f + 6.f) {
+      gui::new_line();
+    }
+    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(gui::get_content_region_avail().x - log_button * 2.f - 6.f, 0.f));
+    if (gui::icon_button("##logs_copy", icon_e::copy, "Copy all", log_button)) {
       engine.window.set_clipboard(remote_logs.all_text(logs_show_out, logs_show_err));
     }
-    gui::same_line();
-    if (gui::button(fan::tr("Clear"))) {
+    gui::same_line(0, 6.f);
+    if (gui::icon_button("##logs_clear", icon_e::trash, "Clear", log_button)) {
       remote_logs.clear_lines();
     }
-    gui::text_wrapped_disabled(fan::tr("Click a line to copy it"));
+    settings_hint("Click a line to copy it");
 
     // the whole history stays in memory, only the rows on screen are drawn. It takes the rest of the panel, but at
     // least about 16 lines: in a small panel it was two lines high, the panel scrolls down to it instead
     std::uint64_t revision = remote_logs.current_revision();
     f32_t log_height = std::max(gui::get_content_region_avail().y, gui::get_text_line_height_with_spacing() * 16.f);
-    if (gui::begin_child("##remote_log", fan::vec2(0, log_height), true, gui::window_flags_horizontal_scrollbar)) {
+    if (gui::begin_child("##remote_log", fan::vec2(0, log_height), false, gui::window_flags_horizontal_scrollbar)) {
+      gui::text_scale_t mono(0.85f, gui::font::mono);
       if (gui::is_window_hovered() && gui::get_io().MouseWheel > 0.f) {
         logs_follow = false; // scrolling up means reading, don't pull it back down
       }

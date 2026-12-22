@@ -1396,12 +1396,8 @@
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
     f32_t button = gui::get_frame_height();
-    // only as tall as its icons
-    size.y = std::min(size.y, panels_docked(side).size() * (button + 6.f) + 6.f);
-    f32_t round = std::min(gui::get_style().ChildRounding, size.x * 0.5f);
-    list->AddRectFilled(at, at + size, (bar_u32 & 0x00ffffffu) | 0xc0000000u, round);
-    list->AddRect(at, at + size, 0x18ffffffu, round, 0, 1.f);
-    f32_t y = at.y + 6.f;
+    docked_glass(list, at, at + size, side, true);
+    f32_t y = at.y + 8.f;
     for (int panel : panels_docked(side)) {
       if (y + button > at.y + size.y) {
         break;
@@ -1452,9 +1448,15 @@
       return fan::tr("Yesterday");
     }
     std::chrono::year_month_day date{std::chrono::sys_days(std::chrono::days(day))};
-    char buffer[32];
-    std::snprintf(buffer, sizeof(buffer), "%d-%02u-%02u", (int)date.year(), (unsigned)date.month(), (unsigned)date.day());
-    return buffer;
+    static const char* const months[] = {"{} January", "{} February", "{} March", "{} April", "{} May", "{} June", "{} July",
+      "{} August", "{} September", "{} October", "{} November", "{} December"};
+    std::string label = fan::tr(months[(unsigned)date.month() - 1]);
+    if (std::size_t place = label.find("{}"); place != std::string::npos) {
+      label.replace(place, 2, std::to_string((unsigned)date.day()));
+    }
+    // the year only when it is another one
+    std::chrono::year_month_day now{std::chrono::sys_days(std::chrono::days(today))};
+    return now.year() == date.year() ? label : label + " " + std::to_string((int)date.year());
   }
   static std::string chat_time_label(std::int64_t time) {
     std::time_t t = (std::time_t)time;

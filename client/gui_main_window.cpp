@@ -23,6 +23,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
         gui::window_flags_no_collapse |
         gui::window_flags_no_background |
         gui::window_flags_no_resize |
+        // the side panels reach past the window's padding to its edges, that is nothing to scroll to
+        gui::window_flags_no_scrollbar |
+        gui::window_flags_no_scroll_with_mouse |
         gui::window_flags_no_title_bar)
         ) {
 
@@ -642,13 +645,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     bool s_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)s.session_id.i) != sharing_now.end();
                     list_buttons_width = std::max(list_buttons_width, s_sharing ? list_button_size + 12.f : 0.f);
                   }
-                  // the widest name with its host badge, and whether anyone has the came back dot: the columns go under
+                  // the widest name with its host badge: the columns go under
                   // the name only when these would not fit beside them. (you) is left out of a narrow row instead
                   f32_t list_name_width = 0.f;
-                  bool any_back = false;
                   for (const auto& s : it->second) {
                     f32_t w = gui::calc_text_size(s.username).x;
-                    any_back |= ecps_backend.came_back_ns.find(s.username) != ecps_backend.came_back_ns.end();
                     if (s.is_host && !is_host_of_selected) {
                       w += 8.f + gui::badge_width(fan::tr("host"));
                     }
@@ -686,7 +687,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     auto columns_width = [&] { return (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
                       + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f); };
                     // the name's place: the dot for someone back, the picture (about as wide as the row is tall)
-                    f32_t name_start = 9.f + (any_back ? gui::get_font_size() * 0.5f + 6.f : 0.f) + line_height + 6.f;
+                    f32_t name_start = 9.f + line_height + 6.f;
                     f32_t columns_room = std::max(row_width - list_buttons_width, 0.f) - 8.f - name_start;
                     // a narrow list: the badge turns into a dot, and when that doesn't fit either the columns go on a
                     // line of their own under the name, with the badge again
@@ -734,25 +735,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
 
                     // in a narrow panel the name and badges stop where the buttons start, they don't run under them
                     gui::push_clip_rect(row_at, fan::vec2(row_at.x + std::max(hit_width - 4.f, 0.f), row_at.y + row_height), true);
-                    // a blue dot for someone who just came back (an update, a lost connection): full for 20 s, then it
-                    // fades out over 10 s
                     f32_t name_x = 9.f;
-                    if (auto back = ecps_backend.came_back_ns.find(session.username); back != ecps_backend.came_back_ns.end()) {
-                      f64_t since = (f64_t)(fan::event::now() - back->second) / 1e9;
-                      if (since < 30.0) {
-                        f32_t alpha = since < 20.0 ? 1.f : (f32_t)(1.0 - (since - 20.0) / 10.0);
-                        f32_t radius = gui::get_font_size() * 0.25f;
-                        fan::vec2 center = row_at + fan::vec2(9.f + radius, line_height * 0.5f);
-                        gui::get_window_draw_list()->AddCircleFilled(center, radius, ((std::uint32_t)(alpha * 255.f) << 24) | 0x00ffa050u, 16);
-                        name_x += radius * 2.f + 6.f;
-                        if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
-                          gui::set_tooltip(fan::tr("Came back just now: an update or a lost connection"));
-                        }
-                      }
-                      else {
-                        ecps_backend.came_back_ns.erase(back);
-                      }
-                    }
                     {
                       // their picture, clicked like the row
                       f32_t avatar_size = line_height - row_pad * 2.f;
@@ -765,9 +748,27 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       if (auto level = gui_ptr->voice_meter_levels.find((std::uint32_t)session.session_id.i);
                         level != gui_ptr->voice_meter_levels.end() && level->second > 0.02f &&
                         std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
-                        std::uint32_t alpha = (std::uint32_t)(255.f * std::min(1.f, 0.35f + level->second * 1.3f));
+                        std::uint32_t alpha = (std::uint32_t)(255.f * std::min(1.f, 0.6f + level->second * 1.3f));
                         gui::get_window_draw_list()->AddCircle(row_at + fan::vec2(name_x + avatar_size * 0.5f, row_pad + avatar_size * 0.5f),
-                          avatar_size * 0.5f + 0.5f, (alpha << 24) | 0x0050e060u, 32, 2.5f);
+                          avatar_size * 0.5f + 3.f, (alpha << 24) | 0x0050e060u, 0, 2.5f); // a gap to the picture, a green one hid the ring
+                      }
+                      // a blue dot on the picture's corner for someone who just came back (an update, a lost connection):
+                      // full for 20 s, then it fades out over 10 s
+                      if (auto back = ecps_backend.came_back_ns.find(session.username); back != ecps_backend.came_back_ns.end()) {
+                        f64_t since = (f64_t)(fan::event::now() - back->second) / 1e9;
+                        if (since < 30.0) {
+                          std::uint32_t alpha = (std::uint32_t)((since < 20.0 ? 1.0 : 1.0 - (since - 20.0) / 10.0) * 255.0);
+                          f32_t radius = gui::get_font_size() * 0.22f;
+                          fan::vec2 center = row_at + fan::vec2(name_x + avatar_size - radius, row_pad + avatar_size - radius);
+                          gui::get_window_draw_list()->AddCircleFilled(center, radius + 2.f, (alpha << 24) | 0x00040404u, 0);
+                          gui::get_window_draw_list()->AddCircleFilled(center, radius, (alpha << 24) | 0x00ffa050u, 0);
+                          if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
+                            gui::set_tooltip(fan::tr("Came back just now: an update or a lost connection"));
+                          }
+                        }
+                        else {
+                          ecps_backend.came_back_ns.erase(back);
+                        }
                       }
                       name_x += avatar_size + 10.f;
                     }
@@ -986,7 +987,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
 
       // ---- what you share
       settings_section_icon(icon_e::monitor, fan::tr("SHARING"));
-      gui::indent(settings_space(2.f));
+      settings_group_begin();
       gui_ptr->render_capture_source();
       if (rt) {
         gui_ptr->render_stream_preset_row();
@@ -1010,14 +1011,14 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
 
         gui_ptr->render_share_audio_checkbox();
       }
-      gui::unindent(settings_space(2.f));
+      settings_group_end();
 
       // ---- what you watch
       if (viewing) {
         settings_section_icon(icon_e::speaker, fan::tr("WATCHING"));
-        gui::indent(settings_space(2.f));
+        settings_group_begin();
         gui_ptr->render_play_audio_controls();
-        gui::unindent(settings_space(2.f));
+        settings_group_end();
       }
 
       // ---- on the graphics card or on the processor
@@ -1025,7 +1026,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
 
       // ---- how it shows
       settings_section_icon(icon_e::eye, fan::tr("DISPLAY"));
-      gui::indent(settings_space(2.f));
+      settings_group_begin();
       if (gui::settings_switch(fan::tr("Stats over the picture"), &gui_ptr->show_stream_stats,
         fan::tr("Drag the box to move it"))) {
         gui_ptr->save_ui_config();
@@ -1070,7 +1071,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
       if (remote_control) {
         settings_warning(fan::tr("Viewers can use your mouse and keyboard"));
       }
-      gui::unindent(settings_space(2.f));
+      settings_group_end();
 
       // ---- the details, folded away
       gui::dummy(fan::vec2(0, 6.f));
@@ -1332,14 +1333,20 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       fan::vec2 avail = gui::get_content_region_avail();
       f32_t left_padding = 8.f;
       f32_t right_padding = 12.f;
-      f32_t handle = 14.f;
+      f32_t handle = 8.f;
       fan::vec2 origin = gui::get_cursor_screen_pos() + fan::vec2(left_padding, 0);
       fan::vec2 area(avail.x - left_padding - right_padding, avail.y - gui::get_style().ItemSpacing.y);
       if (area.x < 100.f || area.y < 100.f) {
         return;
       }
-      gui_ptr->side_view_min = origin;
-      gui_ptr->side_view_max = origin + area;
+      // the side panels are attached to the window's edges, from the top bar down. The stream keeps its margins
+      fan::vec2 view_min = gui::get_window_pos();
+      fan::vec2 view_max = view_min + gui::get_window_size();
+      if (!gui_ptr->ui_autohide) {
+        view_min.y += gui::get_frame_height() + 19.f; // the bar (render_top_bar) and its line
+      }
+      gui_ptr->side_view_min = view_min;
+      gui_ptr->side_view_max = view_max;
       bool right = !gui_ptr->panels_on(0).empty();
       bool bottom = !gui_ptr->panels_on(1).empty();
       bool left = !gui_ptr->panels_on(2).empty();
@@ -1351,7 +1358,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       bool bottom_grip = gui_ptr->side_hidden[1] && !gui_ptr->panels_docked(1).empty();
       bool left_grip = gui_ptr->side_hidden[2] && !gui_ptr->panels_docked(2).empty();
       f32_t height = bottom ? std::clamp(gui_ptr->side_panel_height, 150.f, area.y * 0.7f) : 0.f;
-      f32_t top_height = area.y - (bottom ? height + handle : bottom_grip ? grip : 0.f);
+      f32_t side_height = view_max.y - view_min.y - height;
+      f32_t top_height = bottom ? view_max.y - height - handle - origin.y : area.y - (bottom_grip ? grip : 0.f);
       // the left one starts wide, the channels in it want room
       if (gui_ptr->side_left_width <= 0.f) {
         gui_ptr->side_left_width = std::max(area.x * 0.42f, 420.f);
@@ -1360,7 +1368,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       f32_t right_width = std::clamp(gui_ptr->stream_settings.settings_panel_width, 250.f, std::max(250.f, area.x * share));
       f32_t left_width = std::clamp(gui_ptr->side_left_width, 250.f, std::max(250.f, area.x * share));
       // the auto-hide bar comes down over the top: the side panels move under it, the stream stays (its overlays move)
-      f32_t under_bar = std::clamp(gui_ptr->autohide_bar_bottom - origin.y, 0.f, top_height * 0.5f);
+      f32_t under_bar = std::clamp(gui_ptr->autohide_bar_bottom - view_min.y, 0.f, side_height * 0.5f);
       auto panel = [&](int side, fan::vec2 at, fan::vec2 size) {
         if (side != 1) {
           at.y += under_bar;
@@ -1373,44 +1381,47 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
           return;
         }
         gui::set_cursor_screen_pos(at);
-        gui::begin_child(("##side_panel_" + std::to_string(side)).c_str(), size, true);
-        glass_sheen();
+        begin_docked_panel(("##side_panel_" + std::to_string(side)).c_str(), size, side);
         gui_ptr->render_side_panel_content(side, upper ? 0 : 1);
         gui::end_child();
       };
+      // the window's own clip stops at half its padding
+      gui::push_clip_rect(gui::get_window_pos(), view_max, false);
       f32_t x = origin.x;
       if (left) {
-        panel(2, origin, fan::vec2(left_width, top_height));
-        gui::set_cursor_screen_pos(fan::vec2(origin.x + left_width, origin.y));
-        gui_ptr->render_side_panel_handle(fan::vec2(handle, top_height), 2);
-        x += left_width + handle;
+        panel(2, view_min, fan::vec2(left_width, side_height));
+        gui::set_cursor_screen_pos(fan::vec2(view_min.x + left_width, view_min.y));
+        gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 2);
+        x = view_min.x + left_width + handle;
       }
       else if (left_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(origin.x, origin.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, top_height - under_bar), 2);
-        x += strip + strip_gap;
+        gui::set_cursor_screen_pos(fan::vec2(view_min.x, view_min.y + under_bar));
+        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 2);
+        x = view_min.x + strip + strip_gap;
       }
-      f32_t stream_width = area.x - (x - origin.x) - (right ? right_width + handle : right_grip ? strip + strip_gap : 0.f);
+      f32_t stream_end = right ? view_max.x - right_width - handle : right_grip ? view_max.x - strip - strip_gap : origin.x + area.x;
+      f32_t stream_width = std::max(stream_end - x, 50.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
-      render_stream_area("##stream_display_split", fan::vec2(stream_width, top_height));
+      render_stream_area("##stream_display_split", fan::vec2(stream_width, std::max(top_height, 50.f)));
       if (right) {
-        gui::set_cursor_screen_pos(fan::vec2(x + stream_width, origin.y));
-        gui_ptr->render_side_panel_handle(fan::vec2(handle, top_height), 0);
-        panel(0, fan::vec2(x + stream_width + handle, origin.y), fan::vec2(right_width, top_height));
+        gui::set_cursor_screen_pos(fan::vec2(stream_end, view_min.y));
+        gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 0);
+        panel(0, fan::vec2(view_max.x - right_width, view_min.y), fan::vec2(right_width, side_height));
       }
       else if (right_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(x + stream_width + strip_gap, origin.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, top_height - under_bar), 0);
+        gui::set_cursor_screen_pos(fan::vec2(view_max.x - strip, view_min.y + under_bar));
+        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 0);
       }
       if (bottom) {
-        gui::set_cursor_screen_pos(fan::vec2(origin.x, origin.y + top_height));
-        gui_ptr->render_side_panel_handle(fan::vec2(area.x, handle), 1);
-        panel(1, fan::vec2(origin.x, origin.y + top_height + handle), fan::vec2(area.x, height));
+        gui::set_cursor_screen_pos(fan::vec2(x, view_max.y - height - handle));
+        gui_ptr->render_side_panel_handle(fan::vec2(stream_width, handle), 1);
+        panel(1, fan::vec2(view_min.x, view_max.y - height), fan::vec2(view_max.x - view_min.x, height));
       }
       else if (bottom_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(origin.x, origin.y + top_height));
-        gui_ptr->render_side_grip(fan::vec2(area.x, grip), 1);
+        gui::set_cursor_screen_pos(fan::vec2(x, origin.y + top_height));
+        gui_ptr->render_side_grip(fan::vec2(stream_width, grip), 1);
       }
+      gui::pop_clip_rect();
       gui_ptr->render_side_panel_drop();
     
 }

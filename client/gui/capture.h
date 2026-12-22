@@ -638,10 +638,26 @@
     }
     std::string label = current == 0 ? screen_label : capture_window_title;
     gui::settings_row(fan::tr("Source"), [&] {
-      std::string shown = gui::fit_title(label, gui::get_content_region_avail().x - gui::get_style().FramePadding.x * 2.f);
-      if (gui::button(shown + "##capture_source", fan::vec2(-1.f, 0.f))) {
+      // a dark field with an arrow, like the lists under it
+      f32_t height = gui::get_frame_height();
+      f32_t width = std::max(gui::get_content_region_avail().x, height * 2.f);
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      if (gui::invisible_button("##capture_source", fan::vec2(width, height))) {
         capture_picker_requested = true;
       }
+      auto* list = gui::get_window_draw_list();
+      f32_t round = lantern_style ? std::max<f32_t>(gui::get_style().FrameRounding, height * 0.35f) : gui::get_style().FrameRounding; // as the lists
+      list->AddRectFilled(at, at + fan::vec2(width, height), gui::get_color_u32(gui::is_item_hovered() ? gui::col_frame_bg_hovered : gui::col_frame_bg), round);
+      list->AddRect(at, at + fan::vec2(width, height), gui::get_color_u32(gui::col_border), round, 0, 1.f);
+      f32_t pad = gui::get_style().FramePadding.x;
+      std::string shown = gui::fit_title(label, width - pad * 2.f - height);
+      list->AddText(at + fan::vec2(pad, (height - gui::get_font_size()) * 0.5f), gui::get_color_u32(gui::col_text), shown.c_str());
+      f32_t arm = gui::get_font_size() * 0.22f;
+      fan::vec2 c = at + fan::vec2(width - height * 0.5f, height * 0.5f);
+      list->PathLineTo(c + fan::vec2(-arm, -arm * 0.5f));
+      list->PathLineTo(c + fan::vec2(0.f, arm * 0.5f));
+      list->PathLineTo(c + fan::vec2(arm, -arm * 0.5f));
+      list->PathStroke(gui::get_color_u32(gui::col_text), 0, 2.f);
       if (gui::is_item_hovered()) {
         gui::set_tooltip(fan::tr("Choose what to share"));
       }

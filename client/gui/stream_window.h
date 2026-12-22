@@ -283,10 +283,8 @@
         gui::push_style_var(gui::style_var_window_padding, fan::vec2(10.f, 10.f));
         gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 4.f));
         gui::push_style_var(gui::style_var_frame_padding, fan::vec2(6.f, 4.f));
-        gui::begin_child("##fullscreen_settings_panel",
-          fan::vec2(This->stream_settings.settings_panel_width, window_content_size.y - under_bar),
-          true);
-        This->glass_sheen();
+        begin_docked_panel("##fullscreen_settings_panel",
+          fan::vec2(This->stream_settings.settings_panel_width, window_content_size.y - under_bar), 0);
         This->render_side_panel_content();
         gui::end_child();
         gui::pop_style_var(3);
@@ -389,8 +387,7 @@
       gui::push_style_var(gui::style_var_window_padding, fan::vec2(10.f, 10.f));
       gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, 4.f));
       gui::push_style_var(gui::style_var_frame_padding, fan::vec2(6.f, 4.f));
-      gui::begin_child("##fullscreen_left_panel", fan::vec2(size.x, size.y - under_bar), true);
-      This->glass_sheen();
+      begin_docked_panel("##fullscreen_left_panel", fan::vec2(size.x, size.y - under_bar), 2);
       This->render_side_panel_content(-2);
       gui::end_child();
       gui::pop_style_var(3);

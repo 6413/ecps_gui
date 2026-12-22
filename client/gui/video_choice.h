@@ -143,7 +143,7 @@
       return;
     }
     settings_section_icon(icon_e::chip, fan::tr("VIDEO"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
 
     // GPU stays choosable even when none was found: the check can miss a driver, and the encoder falls back to the
     // CPU by itself when no GPU encoder opens. "In use" tells what it got
@@ -217,5 +217,5 @@
     else if (!gpu_decoding_usable) {
       settings_hint(fan::tr("No GPU decoder, using CPU"));
     }
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
   }

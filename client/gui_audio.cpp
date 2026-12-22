@@ -269,7 +269,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     };
 
     settings_section_icon(icon_e::mic, fan::tr("INPUT"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     device_row(fan::tr("Microphone"), "##voice_device", 0, stream_settings.voice_device);
     gui::settings_row(fan::tr("Mic level"), [&] {
       bool muted = voice_chat.muted.load();
@@ -333,10 +333,10 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       save_voice_settings();
     }
 
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
 
     settings_section_icon(icon_e::speaker, fan::tr("OUTPUT"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     device_row(fan::tr("Speakers"), "##voice_output", 1, stream_settings.voice_output);
     if (voice_chat.mixer_failed) {
       settings_hint(fan::tr("Could not open the speakers"));
@@ -369,7 +369,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
         notify_sounds.request(notify_sounds_t::message);
       }
     });
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
   }
 
 void render_thread_t::ecps_gui_t::add_voice_keybinds() {
@@ -475,7 +475,8 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (!gui::begin_popup("##user_volume")) {
       return;
     }
-    gui::text(fan::trf("Voice volume for {}", volume_user_name));
+    gui::title(volume_user_name, 1.1f);
+    gui::text_disabled(fan::tr("Voice volume"));
     bool muted = user_volume(volume_user_name) <= 0.f;
     if (gui::icon_button("##mute_user_volume", muted ? icon_e::speaker_muted : icon_e::speaker, muted ? fan::tr("Unmute") : fan::tr("Mute"))) {
       toggle_user_mute(volume_user_session, volume_user_name);

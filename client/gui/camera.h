@@ -39,12 +39,12 @@
       std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);
     settings_section_icon(icon_e::camera, fan::tr("CAMERA"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     render_camera_source();
     settings_hint(stream_settings.share_camera
       ? fan::tr("The camera takes the screen's place while you share")
       : fan::tr("Turn it on to share your camera instead of the screen"));
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
     gui::pop_style_var(3);
     gui::dummy(fan::vec2(0, 6.f));
   }

@@ -215,8 +215,9 @@ struct top_bar_t {
     }
 
     // no share button here: the bar over the stream has it, two of them were on screen at once
-    // where you are, first from the left
-    if (ecps_backend.is_channel_joined(gui.selected_channel_id)) {
+    // where you are, first from the left. Not while the channel's own panel is right under it with the same name
+    bool named_below = !overlay && gui.panel_shown(Gui::side_channels) && !gui.window_handler.channels_browsing;
+    if (!named_below && ecps_backend.is_channel_joined(gui.selected_channel_id)) {
       for (const auto& channel : ecps_backend.available_channels) {
         if (channel.channel_id.i != gui.selected_channel_id.i) {
           continue;
@@ -243,15 +244,15 @@ struct top_bar_t {
 
     if (gui::begin_popup("##top_bar_menu")) {
       gui::text_disabled(std::string("ECPS v") + ecps_version);
-      if (gui::selectable(fan::tr("About and updates"))) {
+      if (gui::menu_item(fan::tr("About and updates"))) {
         gui.about_popup_requested = true;
       }
       gui::separator();
-      if (gui::selectable(gui.top_bar_compact ? fan::tr("Show what goes out and comes in") : fan::tr("Leave out what goes out and comes in"))) {
+      if (gui::menu_item(fan::tr("Show network speed"), {}, !gui.top_bar_compact)) {
         gui.top_bar_compact = !gui.top_bar_compact;
         gui.save_ui_config();
       }
-      if (gui::selectable(gui.top_bar_stats_mode ? fan::tr("Stats: show only Mb/s") : fan::tr("Stats: show picture size, fps and Mb/s"))) {
+      if (gui::menu_item(fan::tr("Show picture size and fps"), {}, gui.top_bar_stats_mode != 0)) {
         gui.top_bar_stats_mode = gui.top_bar_stats_mode ? 0 : 1;
         gui.save_ui_config();
       }

@@ -454,6 +454,26 @@
   inline static std::uint32_t lantern_panel_u32 = 0;
   // the Lantern look's glass on a panel: its see-through colour, its edge, a brighter top edge. Called right after the panel's begin_child, so it lies over the panel's colour and under
   // what the panel holds. The gui's colours are linear: a little white goes a long way over dark
+  // a panel attached to an edge of the window (side: 0 right, 1 bottom, 2 left): no rounded card, its glass goes to
+  // the window's edge and one line parts it from the middle. Begin it here, end it with end_child
+  static bool begin_docked_panel(const char* id, fan::vec2 size, int side) {
+    gui::push_style_var(gui::style_var_child_rounding, 0.f);
+    gui::push_style_var(gui::style_var_child_border_size, 0.f);
+    bool open = gui::begin_child(id, size, gui::child_flags_always_use_window_padding);
+    gui::pop_style_var(2);
+    docked_glass(gui::get_window_draw_list(), gui::get_window_pos(), gui::get_window_pos() + gui::get_window_size(), side, lantern_style);
+    return open;
+  }
+  static void docked_glass(gui::draw_list_t* list, fan::vec2 min, fan::vec2 max, int side, bool fill) {
+    list->PushClipRect(min, max, false);
+    if (fill) {
+      list->AddRectFilled(min, max, lantern_style ? lantern_panel_u32 : gui::get_color_u32(gui::col_child_bg));
+    }
+    fan::vec2 a = side == 0 ? min : side == 1 ? min : fan::vec2(max.x - 1.f, min.y);
+    fan::vec2 b = side == 0 ? fan::vec2(min.x + 1.f, max.y) : side == 1 ? fan::vec2(max.x, min.y + 1.f) : max;
+    list->AddRectFilled(a, b, gui::tone::border);
+    list->PopClipRect();
+  }
   static void glass_sheen() {
     if (!lantern_style) {
       return;
@@ -498,6 +518,29 @@
   }
   static f32_t settings_space(f32_t steps) {
     return settings_unit() * steps;
+  }
+
+  // the rows of a section: under the header's name when that has an icon before it, in line with it in the Lantern look
+  static void settings_group_begin() {
+    if (!lantern_style) {
+      gui::indent(settings_space(2.f));
+    }
+  }
+  static void settings_group_end() {
+    if (!lantern_style) {
+      gui::unindent(settings_space(2.f));
+    }
+  }
+  // a name at the left, a button for it at the right edge. True when the button is clicked
+  static bool action_row(const std::string& name, const char* button, bool on = false) {
+    f32_t width = gui::calc_text_size(std::string(button).substr(0, std::string_view(button).find("##"))).x + gui::get_style().FramePadding.x * 2.f;
+    f32_t start = gui::get_cursor_pos_x();
+    f32_t avail = gui::get_content_region_avail().x;
+    gui::align_text_to_frame_padding();
+    gui::text(gui::fit_title(name, std::max(avail - width - 12.f, 30.f)));
+    gui::same_line();
+    gui::set_cursor_pos_x(start + std::max(avail - width, 0.f));
+    return on ? gui::primary_button(button) : gui::button(button);
   }
 
   // a settings section header: an icon in a tinted square, its name, and a line out to the edge
@@ -558,7 +601,6 @@
     }
     std::string text = fan::tr(text_key);
     gui::text_scale_t small(0.9f);
-    gui::set_cursor_pos_x(gui::get_cursor_pos_x() + 10.f);
     // the colour goes to text() itself: text(std::string) takes fan's overload that sets white, over a pushed colour
     fan::color warm(1.f, 0.6f, 0.2f, 1.f);
     gui::push_text_wrap_pos(0.f);

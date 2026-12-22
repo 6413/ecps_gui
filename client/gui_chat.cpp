@@ -2649,8 +2649,7 @@ void render_thread_t::ecps_gui_t::render_side_split(int side, fan::vec2 at, fan:
     f32_t usable = size.y - handle;
     f32_t top = std::clamp(usable * side_split[side], 120.f, std::max(120.f, usable - 120.f));
     gui::set_cursor_screen_pos(at);
-    gui::begin_child(("##side_panel_" + std::to_string(side)).c_str(), fan::vec2(size.x, top), true);
-    glass_sheen();
+    begin_docked_panel(("##side_panel_" + std::to_string(side)).c_str(), fan::vec2(size.x, top), side);
     render_side_panel_content(side, 0);
     gui::end_child();
     gui::set_cursor_screen_pos(fan::vec2(at.x, at.y + top));
@@ -2671,11 +2670,11 @@ void render_thread_t::ecps_gui_t::render_side_split(int side, fan::vec2 at, fan:
       save_side_panel_layout();
     }
     f32_t mid = at.y + top + handle * 0.5f;
-    gui::get_window_draw_list()->AddLine(fan::vec2(at.x + size.x * 0.35f, mid), fan::vec2(at.x + size.x * 0.65f, mid),
-      hot ? accent_hover_u32 : 0x60ffffffu, hot ? 3.f : 2.f);
+    docked_glass(gui::get_window_draw_list(), fan::vec2(at.x, at.y + top), fan::vec2(at.x + size.x, at.y + top + handle), side, true);
+    gui::get_window_draw_list()->AddLine(fan::vec2(at.x, mid), fan::vec2(at.x + size.x, mid),
+      hot ? gui::widget_palette.accent_hover : gui::tone::border, hot ? 2.f : 1.f);
     gui::set_cursor_screen_pos(fan::vec2(at.x, at.y + top + handle));
-    gui::begin_child(("##side_panel_" + std::to_string(side) + "_lower").c_str(), fan::vec2(size.x, size.y - top - handle), true);
-    glass_sheen();
+    begin_docked_panel(("##side_panel_" + std::to_string(side) + "_lower").c_str(), fan::vec2(size.x, size.y - top - handle), side);
     render_side_panel_content(side, 1);
     gui::end_child();
   }
@@ -2882,13 +2881,12 @@ void render_thread_t::ecps_gui_t::render_side_panel_handle(fan::vec2 size, int s
       }
       save_side_panel_layout();
     }
-    std::uint32_t color = will_hide ? 0xff4040ffu : hot ? accent_hover_u32 : 0x30ffffffu;
-    fan::vec2 c = at + size * 0.5f;
-    if (side == 1) {
-      gui::get_window_draw_list()->AddLine(fan::vec2(c.x - 24.f, c.y), fan::vec2(c.x + 24.f, c.y), color, 3.f);
-    }
-    else {
-      gui::get_window_draw_list()->AddLine(fan::vec2(c.x, c.y - 24.f), fan::vec2(c.x, c.y + 24.f), color, 3.f);
+    // the panel's own edge lights up under the mouse, nothing is drawn otherwise
+    if (hot) {
+      std::uint32_t color = will_hide ? 0xff4040ffu : gui::widget_palette.accent_hover;
+      fan::vec2 a = side == 0 ? fan::vec2(at.x + size.x - 2.f, at.y) : side == 1 ? fan::vec2(at.x, at.y + size.y - 2.f) : at;
+      fan::vec2 b = side == 1 ? a + fan::vec2(size.x, 2.f) : a + fan::vec2(2.f, size.y);
+      gui::get_window_draw_list()->AddRectFilled(a, b, color);
     }
   }
 

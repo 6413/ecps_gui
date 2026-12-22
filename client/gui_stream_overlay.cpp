@@ -1007,7 +1007,6 @@ void render_thread_t::ecps_gui_t::render_debug_tab() {
 }
 
 void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
-    (void)in_panel;
 
 
     auto number = [](double value, int decimals) { return fan::number_text(value, decimals); };
@@ -1076,11 +1075,13 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       gui::dummy(size);
     };
 
-    if (!gui::begin_child("##debug_panel", fan::vec2(0, 0), true)) {
+    if (!gui::begin_child("##debug_panel", fan::vec2(0, 0), !in_panel)) {
       gui::end_child();
       return;
     }
-    glass_sheen();
+    if (!in_panel) {
+      glass_sheen(); // in a side panel it was a box in a box
+    }
     auto* rt = get_render_thread();
     auto& io = gui::get_io();
 

@@ -490,7 +490,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       }
     });
     settings_section_icon(icon_e::palette, fan::tr("THEMES"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     f32_t swatch = std::round(gui::get_frame_height() * 1.15f);
     const auto& presets = theme_presets();
     for (std::size_t i = 0; i < presets.size(); ++i) {
@@ -544,9 +544,9 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       }
     }
 
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
     settings_section_icon(icon_e::download, fan::tr("SAVED"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     gui::settings_row(fan::tr("Name"), [&] {
       bool enter = gui::input_text("##save_theme_name", &theme_name_input, gui::input_text_flags_enter_returns_true);
       gui::same_line(0, 6.f);
@@ -574,9 +574,9 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       gui::pop_id();
     }
 
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
     settings_section_icon(icon_e::edit, fan::tr("CUSTOM"));
-    gui::indent(settings_space(2.f));
+    settings_group_begin();
     gui::settings_row(fan::tr("Accent"), [&] {
       changed |= gui::color_edit3("##theme_accent", &theme.accent);
     });
@@ -700,7 +700,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       save_theme();
       theme_dirty = false;
     }
-    gui::unindent(settings_space(2.f));
+    settings_group_end();
     gui::pop_style_var(3);
   }
 

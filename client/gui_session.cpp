@@ -251,11 +251,17 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
       channel_manage_rename_shown = current_name;
     }
     settings_section_icon(icon_e::users, fan::tr("NAME"));
-    gui::push_item_width(-1.f);
+    f32_t rename_width = gui::calc_text_size(fan::tr("Rename")).x + gui::get_style().FramePadding.x * 2.f;
+    gui::push_item_width(std::max(gui::get_content_region_avail().x - rename_width - 8.f, 80.f));
     bool rename_enter = gui::input_text("##channel_rename", &channel_manage_rename_input, gui::input_text_flags_enter_returns_true);
     gui::pop_item_width();
     channel_manage_rename_active = gui::is_item_active();
-    if (gui::primary_button(fan::tr("Rename")) || rename_enter) {
+    gui::same_line(0, 8.f);
+    // nothing to rename until the words differ
+    gui::begin_disabled(channel_manage_rename_input.empty() || channel_manage_rename_input == channel_manage_rename_shown);
+    bool rename_clicked = gui::primary_button(fan::tr("Rename"));
+    gui::end_disabled();
+    if (rename_clicked || rename_enter) {
       std::string name = channel_manage_rename_input;
       write_to_config("channel_title", name);
       // the channel "Open automatically" opens was renamed: it keeps opening it under the new name
