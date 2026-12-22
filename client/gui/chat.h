@@ -1273,7 +1273,11 @@
       return;
     }
     f32_t height = gui::get_frame_height();
-    f32_t width = (gui::get_content_region_avail().x - 4.f * (panels.size() - 1)) / panels.size();
+    // left and right: a button at the end makes the side a strip of icons
+    int side = side_of[panels.front()];
+    bool can_collapse = !is_fullscreen_stream && side != 1 && (!lower_of(panels.front()) || panels_on(side, 0).empty());
+    f32_t collapse_room = can_collapse ? height + 4.f : 0.f;
+    f32_t width = (gui::get_content_region_avail().x - collapse_room - 4.f * (panels.size() - 1)) / panels.size();
     for (std::size_t panel_index = 0; panel_index < panels.size(); ++panel_index) {
       int panel = panels[panel_index];
       bool selected = panel == shown;
@@ -1327,8 +1331,31 @@
       if (panel == side_chat && chat_unread()) {
         list->AddCircleFilled(start + fan::vec2(content + 7.f, height * 0.3f), 3.5f, 0xff4040ffu, 12);
       }
-      if (panel_index + 1 < panels.size()) {
+      if (panel_index + 1 < panels.size() || can_collapse) {
         gui::same_line(0, 4.f);
+      }
+    }
+    if (can_collapse) {
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      bool clicked = gui::invisible_button("##side_collapse", fan::vec2(height, height));
+      bool hovered = gui::is_item_hovered();
+      auto* list = gui::get_window_draw_list();
+      if (hovered) {
+        list->AddRectFilled(at, at + fan::vec2(height, height), gui::widget_palette.surface_hover, height * 0.3f);
+        gui::set_tooltip(fan::tr("Collapse to icons"));
+      }
+      fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
+      f32_t arm = height * 0.16f;
+      f32_t dir = side == 2 ? -1.f : 1.f;
+      std::uint32_t ink = hovered ? 0xffffffffu : 0xffa0a0a0u;
+      for (f32_t x : {-arm * 0.6f, arm * 0.6f}) {
+        fan::vec2 tip = c + fan::vec2(x + dir * arm * 0.5f, 0.f);
+        list->AddLine(tip, tip + fan::vec2(-dir * arm, -arm), ink, 1.6f);
+        list->AddLine(tip, tip + fan::vec2(-dir * arm, arm), ink, 1.6f);
+      }
+      if (clicked) {
+        side_hidden[side] = true;
+        save_side_panel_layout();
       }
     }
     gui::spacing();
@@ -1351,6 +1378,36 @@
   // the thin strip left at an edge by a hidden side. Dragged out it shows the side again as wide as dragged, a click
   // shows it as it was
   void render_side_grip(fan::vec2 size, int side);
+  // a collapsed left or right side: a strip with its panels' icons, a click opens that panel
+  static f32_t side_strip_width() { return gui::get_frame_height() + 12.f; }
+  void render_side_strip(fan::vec2 size, int side) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    auto* list = gui::get_window_draw_list();
+    f32_t button = gui::get_frame_height();
+    f32_t round = std::min(gui::get_style().ChildRounding, size.x * 0.5f);
+    list->AddRectFilled(at, at + size, (bar_u32 & 0x00ffffffu) | 0xc0000000u, round);
+    list->AddRect(at, at + size, 0x18ffffffu, round, 0, 1.f);
+    f32_t y = at.y + 6.f;
+    for (int panel : panels_docked(side)) {
+      if (y + button > at.y + size.y) {
+        break;
+      }
+      icon_e icon = panel == side_chat ? icon_e::chat : panel == side_channels ? icon_e::server :
+        panel == side_debug ? icon_e::chip : icon_e::gear;
+      fan::vec2 button_at(at.x + (size.x - button) * 0.5f, y);
+      gui::set_cursor_screen_pos(button_at);
+      gui::push_id(panel);
+      bool clicked = icon_button("##side_strip", icon, side_panel_name(panel), button);
+      gui::pop_id();
+      if (panel == side_chat && chat_unread()) {
+        list->AddCircleFilled(button_at + fan::vec2(button * 0.84f, button * 0.16f), button * 0.13f, 0xff4040ffu, 12);
+      }
+      if (clicked) {
+        open_side_panel(panel);
+      }
+      y += button + 6.f;
+    }
+  }
 
 
   // while a tab is dragged: where it would go, and on release it goes there

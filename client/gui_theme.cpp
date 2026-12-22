@@ -1396,8 +1396,8 @@ void render_thread_t::ecps_gui_t::push_theme() {
       color(gui::col_text_disabled, fan::color(0.45f + 0.3f * k, 0.45f + 0.3f * k, 0.45f + 0.3f * k, 1.f));
     }
 
-    var(gui::style_var_frame_rounding, 5.f);
-    var(gui::style_var_child_rounding, 8.f);
+    var(gui::style_var_frame_rounding, 6.f);
+    var(gui::style_var_child_rounding, 10.f);
     var(gui::style_var_popup_rounding, 8.f);
     // a rounder, wider handle on the sliders: the thin tall bar looked rough
     var(gui::style_var_grab_rounding, 9.f);

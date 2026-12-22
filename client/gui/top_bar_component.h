@@ -5,7 +5,7 @@ template <typename Gui>
 struct top_bar_t {
   Gui& gui;
   explicit top_bar_t(Gui& owner) : gui(owner) {}
-  // bottom right corner of the version text in the bar, screen pixels. Negative until the bar is drawn
+  // bottom right corner of the menu button in the bar, screen pixels. Negative until the bar is drawn
   fan::vec2 about_anchor = fan::vec2(-1.f, -1.f);
 
   void render_nav_bar(fan::vec2 area_pos, f32_t width, f32_t bar_height, f32_t y_offset, f32_t fade, bool overlay) {
@@ -16,10 +16,10 @@ struct top_bar_t {
     auto faded = [alpha](std::uint32_t color) {
       return (color & 0x00ffffffu) | ((((color >> 24) * alpha) / 255u) << 24);
     };
-    // a dark strip with a thin blue line under it
+    // a dark strip with a faint line under it: the accent is kept for what can be pressed
     fan::vec2 top = area_pos + fan::vec2(0, y_offset > 0 ? 0 : 0);
     list->AddRectFilled(top, top + fan::vec2(width, bar_height), faded(Gui::bar_u32));
-    list->AddLine(top + fan::vec2(0, bar_height), top + fan::vec2(width, bar_height), faded(Gui::accent_alpha(Gui::accent_u32, 0x70)), 1.f);
+    list->AddLine(top + fan::vec2(0, bar_height), top + fan::vec2(width, bar_height), faded(0x18ffffffu), 1.f);
 
     f32_t row_y = (bar_height - frame_height) * 0.5f + y_offset;
     f32_t text_y = (bar_height - gui::get_font_size()) * 0.5f + y_offset;
@@ -31,7 +31,7 @@ struct top_bar_t {
     gui::same_line(0, 6.f);
     fan::vec2 after_tabs = gui::get_cursor_pos();
 
-    // at the right, from the edge in: the pin, your name, the version, then notes about updates and the name
+    // at the right, from the edge in: the pin, your name, the menu, then notes about updates and the name
     f32_t right = width - 10.f;
     f32_t pin_size = frame_height;
     right -= pin_size;
@@ -121,20 +121,26 @@ struct top_bar_t {
       }
     }
 
-    std::string version = std::string("v") + ecps_version;
-    right -= 16.f + gui::calc_text_size(version).x;
-    gui::set_cursor_pos(fan::vec2(right, text_y));
-    gui::text(fan::color(0.45f, 0.45f, 0.5f, 1.f), version);
-    // the About popup drops down from the bar's bottom edge, its right side lined up with the version
-    about_anchor = fan::vec2(gui::get_item_rect_max().x, top.y + bar_height);
-    if (gui::is_item_clicked()) {
-      gui.about_popup_requested = true;
-    }
-    if (gui::is_item_clicked(1)) {
-      gui::open_popup("##top_bar_menu");
-    }
-    if (gui::is_item_hovered()) {
-      gui::set_tooltip(fan::tr("About and updates"));
+    // three dots: the version, updates and what the bar shows are in its menu, looked at too rarely for a place here
+    right -= 6.f + frame_height;
+    gui::set_cursor_pos(fan::vec2(right, row_y));
+    {
+      fan::vec2 at = gui::get_cursor_screen_pos();
+      if (gui::invisible_button("##top_bar_more", fan::vec2(frame_height, frame_height))) {
+        gui::open_popup("##top_bar_menu");
+      }
+      bool hovered = gui::is_item_hovered();
+      fan::vec2 c = at + fan::vec2(frame_height * 0.5f, frame_height * 0.5f);
+      if (hovered) {
+        gui::set_tooltip(fan::tr("Menu"));
+        list->AddCircleFilled(c, frame_height * 0.5f, faded(gui::widget_palette.surface_hover));
+      }
+      for (int i = -1; i <= 1; ++i) {
+        list->AddCircleFilled(c + fan::vec2(0.f, i * frame_height * 0.19f), std::max(1.5f, frame_height * 0.065f),
+          faded(hovered ? 0xffffffffu : 0xffb0b0b0u), 10);
+      }
+      // the About popup drops down from the bar's bottom edge, its right side lined up with the dots
+      about_anchor = fan::vec2(at.x + frame_height, top.y + bar_height);
     }
 
     // an update to get: a download icon in the accent colour next to the version, it opens the same dropdown
@@ -197,10 +203,33 @@ struct top_bar_t {
 
     // the share button, left of all that
     f32_t pill_height = std::round(frame_height * 0.82f);
-    f32_t pill_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(true));
+    // in full words where there is room
+    bool pill_compact = right - gui::pill_button_width(stream_button_renderer_t::share_button_text(false)) < width * 0.4f;
+    f32_t pill_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(pill_compact));
     right -= 26.f + pill_width;
     gui::set_cursor_pos(fan::vec2(right, (bar_height - pill_height) * 0.5f + y_offset));
-    stream_button_renderer_t::render_stream_toggle_button(gui.selected_channel_id, fan::vec2(pill_width, pill_height), true);
+    stream_button_renderer_t::render_stream_toggle_button(gui.selected_channel_id, fan::vec2(pill_width, pill_height), pill_compact);
+
+    // where you are, first from the left
+    if (ecps_backend.is_channel_joined(gui.selected_channel_id)) {
+      for (const auto& channel : ecps_backend.available_channels) {
+        if (channel.channel_id.i != gui.selected_channel_id.i) {
+          continue;
+        }
+        f32_t room = std::min(right - 20.f - after_tabs.x, gui::get_font_size() * 14.f);
+        if (room > gui::get_font_size() * 3.f) {
+          std::string channel_name = channel.name;
+          std::string shown = gui::fit_title(channel_name, room);
+          gui::set_cursor_pos(fan::vec2(after_tabs.x, text_y));
+          gui::text(shown);
+          if (shown != channel_name && gui::is_item_hovered()) {
+            gui::set_tooltip(channel_name);
+          }
+          after_tabs.x += gui::calc_text_size(shown).x + 18.f;
+        }
+        break;
+      }
+    }
 
     if (!gui.top_bar_compact) {
       gui::set_cursor_pos(fan::vec2(after_tabs.x, text_y));
@@ -208,6 +237,11 @@ struct top_bar_t {
     }
 
     if (gui::begin_popup("##top_bar_menu")) {
+      gui::text_disabled(std::string("ECPS v") + ecps_version);
+      if (gui::selectable(fan::tr("About and updates"))) {
+        gui.about_popup_requested = true;
+      }
+      gui::separator();
       if (gui::selectable(gui.top_bar_compact ? fan::tr("Show what goes out and comes in") : fan::tr("Leave out what goes out and comes in"))) {
         gui.top_bar_compact = !gui.top_bar_compact;
         gui.save_ui_config();

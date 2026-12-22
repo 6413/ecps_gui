@@ -29,7 +29,7 @@
     ui["show_stream_stats"] = show_stream_stats;
     ui["preview_own_share"] = preview_own_share;
     ui["share_camera"] = stream_settings.share_camera;
-    ui["stats_mode"] = top_bar_stats_mode;
+    ui["bar_details"] = top_bar_stats_mode;
     ui["auto_update"] = auto_update;
     ui["mini_width"] = mini_player_size.x;
     ui["mini_height"] = mini_player_size.y;

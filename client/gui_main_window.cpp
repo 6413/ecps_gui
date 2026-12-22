@@ -490,18 +490,22 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           f32_t right_width = right_buttons ? right_buttons * (header_button + 4.f) : 0.f;
           f32_t name_room = gui::get_content_region_avail().x - right_width - 8.f;
           bool yours = ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id);
-          if (yours) {
-            name_room -= gui::badge_width(fan::tr("yours")) + 10.f;
-          }
+          // the badge only where the whole name fits beside it: the name matters more, its tooltip says yours then
+          f32_t yours_room = gui::calc_text_size(fan::tr("yours")).x + std::max(14.f, gui::get_font_size() * 0.7f) + 10.f;
+          bool yours_badge = yours;
           {
             gui::font_scope_t title(gui::get_font_size() * 1.15f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
+            yours_badge = yours && gui::calc_text_size(channel_name).x <= name_room - yours_room;
+            if (yours_badge) {
+              name_room -= yours_room;
+            }
             std::string shown_name = gui::fit_title(channel_name, std::max(name_room, 20.f));
             gui::text(shown_name);
-            if (shown_name != channel_name && gui::is_item_hovered()) {
-              gui::set_tooltip(channel_name);
+            if ((shown_name != channel_name || yours != yours_badge) && gui::is_item_hovered()) {
+              gui::set_tooltip(yours != yours_badge ? channel_name + " (" + fan::tr("yours") + ")" : channel_name);
             }
           }
-          if (yours) {
+          if (yours_badge) {
             gui::same_line(0, 10.f);
             // centred on the row like the name, the pill is smaller text than the title
             if (joined_header) {
@@ -551,7 +555,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
             gui::pop_style_var();
             return open;
           };
-          if (gui::begin_tab_bar("ChannelDetailTabs")) {
+          // the bar keeps the padding it began with and lays the names out with it: begun with the usual one, the tabs
+          // were made narrower than their names needed and cut them ("User..") with room to spare
+          gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_font_size() * 0.45f, gui::get_style().FramePadding.y));
+          bool detail_tabs_open = gui::begin_tab_bar("ChannelDetailTabs");
+          gui::pop_style_var();
+          if (detail_tabs_open) {
             if (detail_tab_item(fan::tr("Users"), detail_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
               if (detail_tab == 0) detail_tab = -1;
 
@@ -573,15 +582,15 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       continue;
                     }
                     bool s_sharing = std::find(sharing_now.begin(), sharing_now.end(), (std::uint32_t)s.session_id.i) != sharing_now.end();
-                    list_buttons_width = std::max(list_buttons_width, list_button_size + 12.f + (s_sharing ? list_button_size + 4.f : 0.f));
+                    list_buttons_width = std::max(list_buttons_width, s_sharing ? list_button_size + 12.f : 0.f);
                   }
-                  // the widest name with its (you) and host: the columns lose their words only when that would not fit
+                  // the widest name with its host badge, and whether anyone has the came back dot: the columns go under
+                  // the name only when these would not fit beside them. (you) is left out of a narrow row instead
                   f32_t list_name_width = 0.f;
+                  bool any_back = false;
                   for (const auto& s : it->second) {
                     f32_t w = gui::calc_text_size(s.username).x;
-                    if (s.session_id.i == ecps_backend.session_id.i) {
-                      w += 6.f + gui::calc_text_size(fan::tr("(you)")).x;
-                    }
+                    any_back |= ecps_backend.came_back_ns.find(s.username) != ecps_backend.came_back_ns.end();
                     if (s.is_host && !is_host_of_selected) {
                       w += 8.f + gui::badge_width(fan::tr("host"));
                     }
@@ -607,34 +616,40 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     // live and voice sit in columns at the right, voice last, each as wide as its widest text, so
                     // they line up on every row. A column is there only when someone in the list needs it
                     f32_t column_gap = 6.f;
-                    // voice: a microphone that lights up while they speak, crossed out when muted. live: a red dot.
-                    // Small, so a row stays one line (the tooltips say what they mean)
+                    // voice: a microphone that lights up while they speak, crossed out when muted. live: a red LIVE
+                    // badge, only a red dot where a badge would push the columns under the name
                     f32_t voice_width = gui::get_font_size() * 1.5f;
-                    f32_t live_width = gui::get_font_size() * 0.75f;
+                    f32_t live_dot_width = gui::get_font_size() * 0.75f;
+                    f32_t live_badge_width = gui::calc_text_size(fan::tr("LIVE")).x + std::max(14.f, gui::get_font_size() * 0.7f);
+                    f32_t live_width = live_badge_width;
                     f32_t midi_width = gui::get_font_size() * 1.6f;
                     f32_t midi_gap = sharing_now.empty() && in_voice.empty() ? 0.f : column_gap;
-                    f32_t text_columns = (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
-                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f);
+                    auto columns_width = [&] { return (sharing_now.empty() ? 0.f : live_width) + (in_voice.empty() ? 0.f : voice_width)
+                      + (sharing_now.empty() || in_voice.empty() ? 0.f : column_gap) + (any_midi ? midi_width + midi_gap : 0.f); };
                     // the name's place: the dot for someone back, the picture (about as wide as the row is tall)
-                    f32_t name_start = 10.f + gui::get_font_size() * 0.5f + 6.f + line_height + 2.f;
+                    f32_t name_start = 10.f + (any_back ? gui::get_font_size() * 0.5f + 6.f : 0.f) + line_height + 2.f;
                     f32_t columns_room = std::max(row_width - list_buttons_width, 0.f) - 8.f - name_start;
-                    // a narrow list: the columns go on a line of their own under the name, with their words. Only
-                    // when even that line is too narrow they turn into a small dot and meter (tooltips say which)
-                    bool two_lines = text_columns > 0.f &&
-                      columns_room - text_columns < std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
+                    // a narrow list: the badge turns into a dot, and when that doesn't fit either the columns go on a
+                    // line of their own under the name, with the badge again
+                    f32_t name_need = std::min(list_name_width + column_gap, gui::get_font_size() * 7.f);
+                    if (!sharing_now.empty() && columns_room - columns_width() < name_need) {
+                      live_width = live_dot_width;
+                    }
+                    bool two_lines = columns_width() > 0.f && columns_room - columns_width() < name_need;
                     if (two_lines) {
+                      live_width = live_badge_width;
                       row_height += gui::get_font_size() + 6.f;
                     }
                     // the voice mixer has one gain per speaker id, keep it in step with the name it is saved under
                     if (!is_me) {
                       voice_chat.set_user_volume((std::uint32_t)session.session_id.i, gui_ptr->user_volume(session.username));
                     }
-                    f32_t hit_width = row_width - (has_buttons ? button_size + 12.f + (is_sharing ? button_size + 4.f : 0.f) : 0.f);
+                    f32_t hit_width = row_width - (has_buttons && is_sharing ? button_size + 12.f : 0.f);
                     fan::vec2 hit_end = row_at + fan::vec2(std::max(hit_width, 0.f), row_height);
                     if (gui::is_mouse_hovering_rect(row_at, hit_end)) {
                       gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::widget_palette.surface, 6.f);
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
-                        gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click: profile. Right-click: volume, mute"))
+                        gui::set_tooltip(std::string(is_me ? fan::tr("Click for your profile") : fan::tr("Click: profile. Right-click: volume, mute, send a file"))
                           + "\n#" + std::to_string(session.session_id.i));
                         if (fan::window::is_mouse_clicked(0)) {
                           gui_ptr->open_profile(0, (std::uint32_t)session.session_id.i, true, session.username, is_me);
@@ -692,7 +707,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     gui::push_clip_rect(row_at, fan::vec2(name_end, row_at.y + row_height), true);
                     gui::set_cursor_screen_pos(fan::vec2(row_at.x + name_x, text_y));
                     gui::text(fan::color(0.9f, 0.9f, 0.9f, 1.f), session.username);
-                    if (is_me) {
+                    if (is_me && row_at.x + name_x + gui::calc_text_size(session.username).x + 6.f + gui::calc_text_size(fan::tr("(you)")).x <= name_end) {
                       gui::same_line(0, 6.f);
                       gui::text(fan::color(0.4f, 0.4f, 0.45f, 1.f), fan::tr("(you)"));
                     }
@@ -729,10 +744,16 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       }
                     }
                     if (is_sharing) {
-                      f32_t radius = live_width * 0.4f;
-                      fan::vec2 center(live_x + live_width * 0.5f, columns_y + gui::get_font_size() * 0.5f);
-                      gui::get_window_draw_list()->AddCircleFilled(center, radius, 0xff5050ffu, 16);
-                      if (gui::is_mouse_hovering_rect(center - live_width * 0.5f, center + live_width * 0.5f)) {
+                      fan::vec2 half(live_width * 0.5f, gui::get_font_size() * 0.5f);
+                      fan::vec2 center(live_x + half.x, columns_y + half.y);
+                      if (live_width == live_badge_width) {
+                        gui::set_cursor_screen_pos(fan::vec2(live_x, columns_y));
+                        gui::badge(fan::tr("LIVE"), 0xff0c0ca0u, 0xffffffffu, live_width);
+                      }
+                      else {
+                        gui::get_window_draw_list()->AddCircleFilled(center, live_width * 0.4f, 0xff5050ffu, 16);
+                      }
+                      if (gui::is_mouse_hovering_rect(center - half, center + half)) {
                         gui::set_tooltip(fan::tr("Sharing their screen"));
                       }
                     }
@@ -794,23 +815,14 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     }
                     gui::pop_clip_rect();
 
-                    if (has_buttons) {
-                      f32_t x = row_at.x + row_width - 8.f - button_size;
-                      f32_t button_y = row_at.y + (row_height - button_size) * 0.5f;
-                      gui::set_cursor_screen_pos(fan::vec2(x, button_y));
-                      // send a file: only while the mouse is over the row, the list stays calm otherwise. Watch stays,
-                      // it is what a sharer's row is for
-                      if (gui::is_mouse_hovering_rect(row_at, row_at + fan::vec2(row_width, row_height)) &&
-                        icon_button("##send_file", icon_e::send_file, fan::tr("Send a file"), button_size)) {
-                        gui_ptr->send_file_dialog(gui_ptr->selected_channel_id, session.session_id);
-                      }
-                      if (is_sharing) {
-                        gui::set_cursor_screen_pos(fan::vec2(x - button_size - 4.f, button_y));
-                        if (icon_button("##watch", icon_e::eye, fan::tr("Watch in Stream View"), button_size)) {
-                          gui_ptr->set_watch(gui_ptr->selected_channel_id, (std::uint32_t)session.session_id.i);
-                          // to the picture, watching from here would otherwise change nothing you can see
-                          main_tab = 1;
-                        }
+                    // watch, on the name's line. Sending a file is in the right-click menu: its button showed only under
+                    // the mouse, its empty place pushed the columns under the name
+                    if (has_buttons && is_sharing) {
+                      gui::set_cursor_screen_pos(fan::vec2(row_at.x + row_width - 8.f - button_size, row_at.y + (line_height - button_size) * 0.5f));
+                      if (icon_button("##watch", icon_e::eye, fan::tr("Watch in Stream View"), button_size)) {
+                        gui_ptr->set_watch(gui_ptr->selected_channel_id, (std::uint32_t)session.session_id.i);
+                        // to the picture, watching from here would otherwise change nothing you can see
+                        main_tab = 1;
                       }
                     }
                     gui::set_cursor_screen_pos(row_at + fan::vec2(0, row_height + gui::get_font_size() * 0.2f));
@@ -1254,6 +1266,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       bool left = !gui_ptr->panels_on(2).empty();
       // a side pushed against its edge: a grip there brings it back
       f32_t grip = gui_ptr->side_grip_size;
+      f32_t strip = gui_ptr->side_strip_width();
+      f32_t strip_gap = 8.f;
       bool right_grip = gui_ptr->side_hidden[0] && !gui_ptr->panels_docked(0).empty();
       bool bottom_grip = gui_ptr->side_hidden[1] && !gui_ptr->panels_docked(1).empty();
       bool left_grip = gui_ptr->side_hidden[2] && !gui_ptr->panels_docked(2).empty();
@@ -1293,11 +1307,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
         x += left_width + handle;
       }
       else if (left_grip) {
-        gui::set_cursor_screen_pos(origin);
-        gui_ptr->render_side_grip(fan::vec2(grip, top_height), 2);
-        x += grip;
+        gui::set_cursor_screen_pos(fan::vec2(origin.x, origin.y + under_bar));
+        gui_ptr->render_side_strip(fan::vec2(strip, top_height - under_bar), 2);
+        x += strip + strip_gap;
       }
-      f32_t stream_width = area.x - (x - origin.x) - (right ? right_width + handle : right_grip ? grip : 0.f);
+      f32_t stream_width = area.x - (x - origin.x) - (right ? right_width + handle : right_grip ? strip + strip_gap : 0.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
       render_stream_area("##stream_display_split", fan::vec2(stream_width, top_height));
       if (right) {
@@ -1306,8 +1320,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
         panel(0, fan::vec2(x + stream_width + handle, origin.y), fan::vec2(right_width, top_height));
       }
       else if (right_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(x + stream_width, origin.y));
-        gui_ptr->render_side_grip(fan::vec2(grip, top_height), 0);
+        gui::set_cursor_screen_pos(fan::vec2(x + stream_width + strip_gap, origin.y + under_bar));
+        gui_ptr->render_side_strip(fan::vec2(strip, top_height - under_bar), 0);
       }
       if (bottom) {
         gui::set_cursor_screen_pos(fan::vec2(origin.x, origin.y + top_height));

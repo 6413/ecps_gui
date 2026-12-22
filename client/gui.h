@@ -103,7 +103,7 @@ struct ecps_gui_t {
       if (config.contains("ui") && config["ui"].is_object()) {
         fan::json ui = config["ui"];
         top_bar_compact = ui.value("compact_bar", false);
-        top_bar_stats_mode = std::clamp((int)ui.value("stats_mode", 1.0), 0, 1);
+        top_bar_stats_mode = std::clamp((int)ui.value("bar_details", 0.0), 0, 1);
         ui_autohide = ui.value("autohide", false);
         keep_stream_toolbar = ui.value("keep_toolbar", false);
         auto_update = ui.value("auto_update", false);
@@ -614,9 +614,12 @@ struct ecps_gui_t {
   std::chrono::steady_clock::time_point top_overlay_visible_until;
   bool top_bar_compact = false;
   // what the chips show: 0 only the bitrate, 1 the picture size, the frame rate and the bitrate
-  int top_bar_stats_mode = 1;
+  int top_bar_stats_mode = 0;
   bool about_popup_requested = false;
   f32_t toolbar_alpha = 1.f;
+  // the stream toolbar's width as last drawn, and what of it isn't the share button. 0 until drawn
+  f32_t dock_width = 0.f;
+  f32_t dock_fixed_width = 0.f;
   std::chrono::steady_clock::time_point toolbar_visible_until;
   // the speaker in the toolbar: its vertical slider stays up while hovered, and goes down when the mouse leaves
   std::chrono::steady_clock::time_point stream_volume_popup_until;

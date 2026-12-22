@@ -26,7 +26,7 @@ template <typename color_fn, typename var_fn>
 inline fan::color apply_lantern(float opacity, float k, color_fn&& color, var_fn&& var) {
     auto shade = [](float v, float a = 1.f) { float l = std::pow(v, 2.2f); return fan::color(l, l, l, a); };
     color(gui::col_text, shade(0.93f));
-    color(gui::col_text_disabled, shade(0.56f));
+    color(gui::col_text_disabled, shade(0.64f));
     // panels darker than the backdrop, as Lantern's sidebar over its blurred picture
     // drawn once per outer panel by the caller (returned), inner panels stay clear
     fan::color panel = shade(0.08f, std::clamp(opacity * 0.75f, 0.2f, 1.f));
