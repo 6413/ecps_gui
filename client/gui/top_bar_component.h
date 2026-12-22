@@ -88,7 +88,8 @@ struct top_bar_t {
     }
 
     // the connection, before the name: a green dot when connected, amber with "Reconnecting..." when it was lost,
-    // grey with "Offline" when there is no server. Not connected, a click opens the server dialog
+    // grey with "Offline" when there is no server. Not connected, a click opens the server dialog. Watching a stream,
+    // how it comes in counts too, and a click shows the numbers over the picture
     {
       bool online = ecps_backend.connected && ecps_backend.session_id.i != 0;
       bool has_server = !ecps_backend.ip.empty();
@@ -96,6 +97,12 @@ struct top_bar_t {
       // connected: signal bars, fewer and warmer as the ping grows (green, amber over 80 ms, red over 150 ms)
       f32_t ping = (f32_t)ecps_backend.ping_ms;
       int bars = ping <= 0.f || ping < 80.f ? 3 : ping < 150.f ? 2 : 1;
+      int quality = online ? gui.perf_log.quality : -1; // -1: nothing is watched
+      if (quality >= 0) {
+        bars = std::min(bars, 3 - quality);
+      }
+      // the numbers are about a stream: with none there is nothing a click could show
+      bool has_stats = quality >= 0 || (online && ecps_backend.is_streaming_to_any_channel());
       std::uint32_t color = !online ? (has_server ? 0xff30b0ffu : 0xff909090u)
         : bars == 3 ? 0xff60d060u : bars == 2 ? 0xff30b0ffu : 0xff5050ffu;
       f32_t dot = 4.f;
@@ -108,13 +115,36 @@ struct top_bar_t {
       bool clicked = gui::invisible_button("##connection_status", fan::vec2(box_width, font));
       if (gui::is_item_hovered()) {
         std::string where = ecps_backend.ip + ":" + std::to_string(ecps_backend.port);
-        gui::set_tooltip(online ? (ping > 0.f ? fan::trf("Ping {} ms", fan::number_text(ping, 0)) + std::string(1, '\n') : std::string()) +
-            fan::trf("Connected to {}", where)
+        if (!online || has_stats) {
+          gui::set_mouse_cursor(gui::mouse_cursor_hand);
+        }
+        std::string info;
+        if (online) {
+          if (quality >= 0) {
+            static constexpr const char* words[] = {"good", "some loss", "bad"};
+            info = fan::trf("Connection {}: {} ms ping, {}% packets and {}% frames lost in the last second, {} fps",
+              fan::tr(words[quality]), (int)ping, fan::number_text(gui.perf_log.quality_packet_loss, 1),
+              fan::number_text(gui.perf_log.quality_frame_loss, 1), fan::number_text(gui.debug_sample.decoded_fps, 0)) + "\n";
+          }
+          else if (ping > 0.f) {
+            info = fan::trf("Ping {} ms", fan::number_text(ping, 0)) + "\n";
+          }
+          info += fan::trf("Connected to {}", where);
+          if (has_stats) {
+            info += "\n";
+            info += fan::tr(gui.show_stream_stats ? "Click to hide the stats over the stream" : "Click to show the stats over the stream");
+          }
+        }
+        gui::set_tooltip(online ? info
           : has_server ? fan::trf("Lost the connection to {}, trying again. Click to pick a server", where)
           : std::string(fan::tr("Not connected. Click to connect to a server")));
       }
       if (clicked && !online) {
         gui.drop_down_server.toggle_render_server_connect = true;
+      }
+      else if (clicked && has_stats) {
+        gui.show_stream_stats = !gui.show_stream_stats;
+        gui.save_ui_config();
       }
       if (online) {
         // a dot and three arcs above it, opening upwards

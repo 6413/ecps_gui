@@ -311,26 +311,6 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
         stream_volume_popup_until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
       }
     }
-    // how the stream comes in: green, yellow or red. A click shows the numbers over the picture
-    if (perf_log.quality >= 0) {
-      gui::same_line(0, 10.f);
-      fan::vec2 dot_at = gui::get_cursor_screen_pos();
-      gui::invisible_button("##connection_quality", fan::vec2(frame_height * 0.6f, frame_height));
-      if (gui::is_item_clicked()) {
-        show_stream_stats = !show_stream_stats;
-        save_ui_config();
-      }
-      static constexpr std::uint32_t colors[] = {0xff5ad06au, 0xff3cc8f0u, 0xff4a4ae8u};
-      static constexpr const char* words[] = {"good", "some loss", "bad"};
-      bool hot = gui::is_item_hovered();
-      gui::get_window_draw_list()->AddCircleFilled(dot_at + fan::vec2(frame_height * 0.3f, frame_height * 0.5f),
-        hot ? 6.f : 5.f, colors[perf_log.quality]);
-      if (hot) {
-        gui::set_tooltip(fan::trf("Connection {}: {} ms ping, {}% packets and {}% frames lost in the last second, {} fps. Click for the stats",
-          fan::tr(words[perf_log.quality]), (int)ecps_backend.ping_ms, fan::number_text(perf_log.quality_packet_loss, 1),
-          fan::number_text(perf_log.quality_frame_loss, 1), fan::number_text(debug_sample.decoded_fps, 0)));
-      }
-    }
     render_pen_button(frame_height);
     dock_split();
     if (icon_only) {
