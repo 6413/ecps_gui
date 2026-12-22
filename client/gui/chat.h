@@ -230,7 +230,9 @@
     bool whole = false;
   };
   std::vector<chat_line_t> chat_lines;
-  static constexpr f32_t chat_text_indent = 10.f;
+  // the pictures' column at the left of the log, the names and words start after it
+  static f32_t chat_avatar_size() { return std::round(gui::get_text_line_height() * 1.6f); }
+  static f32_t chat_text_indent() { return chat_avatar_size() + std::round(gui::get_font_size() * 0.5f); }
   // ---- replies and pins go as ordinary messages with a tag in front, so a server or client without them still
   // shows readable text: "[reply #12 name] first words" on the line before a reply, "[pin #12] first words", "[unpin #12]"
   struct chat_tag_t {
@@ -1066,6 +1068,10 @@
     return panel == side_chat ? fan::tr("Chat") : panel == side_channels ? fan::tr("Channels") :
       panel == side_debug ? fan::tr("Debug") : fan::tr("Settings");
   }
+  static icon_e side_panel_icon(int panel) {
+    return panel == side_chat ? icon_e::chat : panel == side_channels ? icon_e::server :
+      panel == side_debug ? icon_e::chip : icon_e::gear;
+  }
   // the panels open on a side, hidden or not
   std::vector<int> panels_docked(int side) {
     std::vector<int> out;
@@ -1245,6 +1251,9 @@
     if (icon_button(id, icon_e::chat, panel_shown(side_chat) ? fan::tr("Hide chat") : fan::tr("Chat"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_chat);
     }
+    if (panel_shown(side_chat)) {
+      active_mark(at, at + fan::vec2(size));
+    }
     if (chat_unread()) {
       gui::get_window_draw_list()->AddCircleFilled(at + fan::vec2(size * 0.86f, size * 0.14f), size * 0.16f, 0xff4040ffu, 16);
     }
@@ -1261,9 +1270,43 @@
 
   // the gear of the stream toolbars
   void render_side_settings_button(const char* id, f32_t size) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
     if (icon_button(id, icon_e::gear, panel_shown(side_settings) ? fan::tr("Hide settings") : fan::tr("Settings"), size, icon_style_e::overlay)) {
       toggle_side_panel(side_settings);
     }
+    if (panel_shown(side_settings)) {
+      active_mark(at, at + fan::vec2(size));
+    }
+  }
+
+  // the arrows at the end of a panel's top line: the side becomes a strip of icons
+  void render_side_collapse_button(int side, f32_t height) {
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    bool clicked = gui::invisible_button("##side_collapse", fan::vec2(height, height));
+    bool hovered = gui::is_item_hovered();
+    auto* list = gui::get_window_draw_list();
+    if (hovered) {
+      list->AddRectFilled(at, at + fan::vec2(height, height), 0x14ffffffu, height * 0.28f);
+      gui::set_tooltip(fan::tr("Collapse to icons"));
+    }
+    fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
+    f32_t arm = height * 0.16f;
+    f32_t dir = side == 2 ? -1.f : 1.f;
+    std::uint32_t ink = hovered ? 0xffffffffu : 0xffa0a0a0u;
+    for (f32_t x : {-arm * 0.6f, arm * 0.6f}) {
+      fan::vec2 tip = c + fan::vec2(x + dir * arm * 0.5f, 0.f);
+      list->PathLineTo(tip + fan::vec2(-dir * arm, -arm));
+      list->PathLineTo(tip);
+      list->PathLineTo(tip + fan::vec2(-dir * arm, arm));
+      list->PathStroke(ink, 0, 1.8f);
+    }
+    if (clicked) {
+      side_hidden[side] = true;
+      save_side_panel_layout();
+    }
+  }
+  bool side_can_collapse(int panel) {
+    return !is_fullscreen_stream && side_of[panel] != 1 && (!lower_of(panel) || panels_on(side_of[panel], 0).empty());
   }
 
   // the tabs at the top of a panel. Dragging a tab moves that panel, dragging the panel's edge to the side closes it,
@@ -1275,7 +1318,8 @@
     f32_t height = gui::get_frame_height();
     // left and right: a button at the end makes the side a strip of icons
     int side = side_of[panels.front()];
-    bool can_collapse = !is_fullscreen_stream && side != 1 && (!lower_of(panels.front()) || panels_on(side, 0).empty());
+    bool can_collapse = side_can_collapse(panels.front());
+    bool alone = panels.size() == 1; // a title then, not a tab: nothing to choose
     f32_t collapse_room = can_collapse ? height + 4.f : 0.f;
     f32_t width = (gui::get_content_region_avail().x - collapse_room - 4.f * (panels.size() - 1)) / panels.size();
     for (std::size_t panel_index = 0; panel_index < panels.size(); ++panel_index) {
@@ -1302,30 +1346,18 @@
         }
       }
       auto* list = gui::get_window_draw_list();
-      if (lantern_style) {
-        // Lantern: a round grey pill, lighter at the top like glass, with a faint light edge
-        f32_t round = height * 0.45f;
-        if (selected || hovered) {
-          // the gui's colours are linear: 0x10 shows as about 0x48, Lantern's grey
-          list->AddRectFilled(at, at + fan::vec2(width, height), selected ? 0xe0101010u : 0x700a0a0au, round);
-          list->AddRectFilled(at, at + fan::vec2(width, height * 0.5f), selected ? 0x05ffffffu : 0x03ffffffu, round,
-            0x30 /* the top corners round (ImDrawFlags_RoundCornersTop), the name isn't visible here */);
-          list->AddRect(at, at + fan::vec2(width, height), selected ? 0x1cffffffu : 0x0cffffffu, round, 0, 1.f);
-        }
-      }
-      else {
-        std::uint32_t fill = selected ? accent_scaled(0.22f) : hovered ? accent_scaled(0.11f) : 0x00000000u;
-        list->AddRectFilled(at, at + fan::vec2(width, height), fill, height * 0.3f);
-      }
-      if (selected && !lantern_style) {
-        list->AddRectFilled(at + fan::vec2(6.f, height - 2.f), at + fan::vec2(width - 6.f, height), accent_hover_u32, 1.f);
+      if (hovered && !alone) {
+        list->AddRectFilled(at, at + fan::vec2(width, height), 0x0cffffffu, height * 0.3f);
       }
       f32_t icon_size = height * 0.55f;
       std::string shown_text = gui::fit_title(text, std::max(width - icon_size - 18.f, 10.f));
       f32_t content = icon_size + 6.f + gui::calc_text_size(shown_text).x;
-      fan::vec2 start = at + fan::vec2(std::max((width - content) * 0.5f, 4.f), 0);
+      fan::vec2 start = at + fan::vec2(alone ? 6.f : std::max((width - content) * 0.5f, 4.f), 0);
+      if (selected && !alone) {
+        tab_underline(fan::vec2(start.x, at.y), fan::vec2(start.x + content, at.y + height));
+      }
       std::uint32_t ink = selected || hovered ? 0xffffffffu : 0xffa0a0a0u;
-      icon_e icon = panel == side_chat ? icon_e::chat : panel == side_channels ? icon_e::server : icon_e::gear;
+      icon_e icon = side_panel_icon(panel);
       draw_icon(list, icon, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size, ink);
       list->AddText(start + fan::vec2(icon_size + 6.f, (height - gui::get_font_size()) * 0.5f), ink, shown_text.c_str());
       if (panel == side_chat && chat_unread()) {
@@ -1336,27 +1368,7 @@
       }
     }
     if (can_collapse) {
-      fan::vec2 at = gui::get_cursor_screen_pos();
-      bool clicked = gui::invisible_button("##side_collapse", fan::vec2(height, height));
-      bool hovered = gui::is_item_hovered();
-      auto* list = gui::get_window_draw_list();
-      if (hovered) {
-        list->AddRectFilled(at, at + fan::vec2(height, height), gui::widget_palette.surface_hover, height * 0.3f);
-        gui::set_tooltip(fan::tr("Collapse to icons"));
-      }
-      fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
-      f32_t arm = height * 0.16f;
-      f32_t dir = side == 2 ? -1.f : 1.f;
-      std::uint32_t ink = hovered ? 0xffffffffu : 0xffa0a0a0u;
-      for (f32_t x : {-arm * 0.6f, arm * 0.6f}) {
-        fan::vec2 tip = c + fan::vec2(x + dir * arm * 0.5f, 0.f);
-        list->AddLine(tip, tip + fan::vec2(-dir * arm, -arm), ink, 1.6f);
-        list->AddLine(tip, tip + fan::vec2(-dir * arm, arm), ink, 1.6f);
-      }
-      if (clicked) {
-        side_hidden[side] = true;
-        save_side_panel_layout();
-      }
+      render_side_collapse_button(side, height);
     }
     gui::spacing();
   }
@@ -1384,6 +1396,8 @@
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
     f32_t button = gui::get_frame_height();
+    // only as tall as its icons
+    size.y = std::min(size.y, panels_docked(side).size() * (button + 6.f) + 6.f);
     f32_t round = std::min(gui::get_style().ChildRounding, size.x * 0.5f);
     list->AddRectFilled(at, at + size, (bar_u32 & 0x00ffffffu) | 0xc0000000u, round);
     list->AddRect(at, at + size, 0x18ffffffu, round, 0, 1.f);
@@ -1392,8 +1406,7 @@
       if (y + button > at.y + size.y) {
         break;
       }
-      icon_e icon = panel == side_chat ? icon_e::chat : panel == side_channels ? icon_e::server :
-        panel == side_debug ? icon_e::chip : icon_e::gear;
+      icon_e icon = side_panel_icon(panel);
       fan::vec2 button_at(at.x + (size.x - button) * 0.5f, y);
       gui::set_cursor_screen_pos(button_at);
       gui::push_id(panel);
@@ -1418,6 +1431,31 @@
     return std::chrono::steady_clock::now() - chat_tab_seen_at < std::chrono::milliseconds(250);
   }
 
+  // the day a message is from, counted so two days compare. Days since 1970 in local time
+  static std::int64_t chat_day(std::int64_t time) {
+    std::time_t t = (std::time_t)time;
+    std::tm local{};
+  #if defined(_WIN32)
+    localtime_s(&local, &t);
+  #else
+    localtime_r(&t, &local);
+  #endif
+    return std::chrono::sys_days(std::chrono::year(local.tm_year + 1900) / (local.tm_mon + 1) / local.tm_mday).time_since_epoch().count();
+  }
+  static std::string chat_day_label(std::int64_t time) {
+    std::int64_t day = chat_day(time);
+    std::int64_t today = chat_day((std::int64_t)std::time(nullptr));
+    if (day == today) {
+      return fan::tr("Today");
+    }
+    if (day == today - 1) {
+      return fan::tr("Yesterday");
+    }
+    std::chrono::year_month_day date{std::chrono::sys_days(std::chrono::days(day))};
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%d-%02u-%02u", (int)date.year(), (unsigned)date.month(), (unsigned)date.day());
+    return buffer;
+  }
   static std::string chat_time_label(std::int64_t time) {
     std::time_t t = (std::time_t)time;
     std::tm local{};

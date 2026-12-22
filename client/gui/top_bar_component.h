@@ -74,6 +74,19 @@ struct top_bar_t {
       }
     }
 
+    // your picture before your name
+    {
+      f32_t size = std::round(frame_height * 0.8f);
+      right -= 8.f + size;
+      gui::set_cursor_pos(fan::vec2(right, (bar_height - size) * 0.5f + y_offset));
+      if (gui.render_avatar("##bar_avatar", 0, name, size, true)) {
+        gui.open_profile_settings();
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip(fan::tr("Your profile"));
+      }
+    }
+
     // the connection, before the name: a green dot when connected, amber with "Reconnecting..." when it was lost,
     // grey with "Offline" when there is no server. Not connected, a click opens the server dialog
     {
@@ -201,15 +214,7 @@ struct top_bar_t {
       }
     }
 
-    // the share button, left of all that
-    f32_t pill_height = std::round(frame_height * 0.82f);
-    // in full words where there is room
-    bool pill_compact = right - gui::pill_button_width(stream_button_renderer_t::share_button_text(false)) < width * 0.4f;
-    f32_t pill_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(pill_compact));
-    right -= 26.f + pill_width;
-    gui::set_cursor_pos(fan::vec2(right, (bar_height - pill_height) * 0.5f + y_offset));
-    stream_button_renderer_t::render_stream_toggle_button(gui.selected_channel_id, fan::vec2(pill_width, pill_height), pill_compact);
-
+    // no share button here: the bar over the stream has it, two of them were on screen at once
     // where you are, first from the left
     if (ecps_backend.is_channel_joined(gui.selected_channel_id)) {
       for (const auto& channel : ecps_backend.available_channels) {
@@ -410,7 +415,7 @@ struct top_bar_t {
           }
         }
         if (updater_t::self_updates()) {
-          if (gui::button(fan::tr("Update now"))) {
+          if (primary_button(fan::tr("Update now"))) {
             updater.start_update();
           }
           if (updater_t::windows) {
@@ -436,7 +441,7 @@ struct top_bar_t {
         break;
       case state_e::ready:
         gui::text(updater.held.load() ? fan::trf("Update {} is ready", updater.latest()) : fan::trf("Update {} is ready, restarting...", updater.latest()));
-        if (gui::button(fan::tr("Restart now"))) {
+        if (primary_button(fan::tr("Restart now"))) {
           updater.restart();
         }
         break;

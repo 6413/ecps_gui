@@ -432,9 +432,10 @@
       capture_picker_opened_at = now;
     }
 
-    gui::text(gui::palette_color(gui::widget_palette.accent_text), fan::tr("CHOOSE WHAT TO SHARE"));
-    gui::same_line();
-    gui::text(fan::color(0.5f, 0.5f, 0.55f, 1.f), fan::tr("  click one, Esc closes"));
+    {
+      gui::font_scope_t big(gui::get_font_size() * 1.2f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
+      gui::text(fan::tr("Choose what to share"));
+    }
 
     // the recent ones still there, one click each
     bool recent_changed = false;
@@ -498,13 +499,25 @@
     int open_tab = capture_picker_open_tab;
     capture_picker_open_tab = -1;
     if (gui::begin_tab_bar("##share_kinds")) {
-      if (gui::begin_tab_item(fan::tr("Screens"), nullptr, open_tab == 0 ? gui::tab_item_flags_set_selected : 0)) {
-        capture_picker_tab = 0;
-        gui::end_tab_item();
+      {
+        int colors = push_flat_tab(capture_picker_tab == 0);
+        bool shown_tab = gui::begin_tab_item(fan::tr("Screens"), nullptr, open_tab == 0 ? gui::tab_item_flags_set_selected : 0);
+        gui::pop_style_color(colors);
+        if (shown_tab) {
+          capture_picker_tab = 0;
+          tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
+          gui::end_tab_item();
+        }
       }
-      if (gui::begin_tab_item(fan::tr("Applications"), nullptr, open_tab == 1 ? gui::tab_item_flags_set_selected : 0)) {
-        capture_picker_tab = 1;
-        gui::end_tab_item();
+      {
+        int colors = push_flat_tab(capture_picker_tab == 1);
+        bool shown_tab = gui::begin_tab_item(fan::tr("Applications"), nullptr, open_tab == 1 ? gui::tab_item_flags_set_selected : 0);
+        gui::pop_style_color(colors);
+        if (shown_tab) {
+          capture_picker_tab = 1;
+          tab_underline(gui::get_item_rect_min(), gui::get_item_rect_max());
+          gui::end_tab_item();
+        }
       }
       gui::end_tab_bar();
     }
@@ -539,12 +552,12 @@
       if (hovered) {
         gui::set_tooltip(title);
       }
-      list->AddRectFilled(at, at + card_size, hovered ? gui::widget_palette.surface_hover : gui::widget_palette.surface, 8.f);
+      list->AddRectFilled(at, at + card_size, selected ? accent_alpha(gui::widget_palette.accent_hover, 0x1c) : hovered ? 0x12ffffffu : 0x07ffffffu, 8.f);
       if (selected) {
-        list->AddRect(at, at + card_size, accent_u32, 8.f, 0, 2.5f);
+        list->AddRect(at, at + card_size, gui::widget_palette.accent_hover, 8.f, 0, 2.f);
       }
       else if (hovered) {
-        list->AddRect(at, at + card_size, accent_alpha(accent_u32, 0x90), 8.f, 0, 1.5f);
+        list->AddRect(at, at + card_size, 0x38ffffffu, 8.f, 0, 1.f);
       }
 
       auto& thumb = refresh_thumb(handle, 320, (handle & monitor_key_bit) ? 1500 : 2500, budget);

@@ -320,7 +320,7 @@ struct ecps_gui_t {
       else {
         gui::text_disabled(fan::trf("Restarting in {} s", seconds));
       }
-      if (gui::button(fan::tr("Restart now##update_toast"))) {
+      if (primary_button(fan::tr("Restart now##update_toast"))) {
         updater.restart();
       }
       gui::same_line();

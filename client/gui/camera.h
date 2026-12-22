@@ -34,7 +34,7 @@
   }
 
   void render_camera_tab() {
-    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(3.f)));
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(2.f)));
     gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_style().FramePadding.x,
       std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);

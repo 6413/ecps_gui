@@ -73,7 +73,7 @@ void render_thread_t::ecps_gui_t::render_username_popup() {
     }
     bool can_save = !username_pending && username_is_valid(username_input) && ecps_backend.server_new.load();
     gui::begin_disabled(!can_save);
-    if (gui::button(fan::tr("Save")) || (enter && can_save)) {
+    if (primary_button(fan::tr("Save")) || (enter && can_save)) {
       username_pending = true;
       username_pending_default = false;
       username_error.clear();
@@ -128,7 +128,7 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
     bool enter = gui::input_text("##new_channel_name", &channel_rename_input, gui::input_text_flags_enter_returns_true);
     gui::pop_item_width();
     gui::text_wrapped_disabled(fan::tr("Empty uses your name. You can rename it later in the channel's settings"));
-    if (gui::button(fan::tr("Create")) || enter) {
+    if (primary_button(fan::tr("Create")) || enter) {
       std::string name = channel_rename_input;
       write_to_config("channel_title", name);
       backend_queue([this, name]() -> fan::event::task_t {
@@ -207,7 +207,7 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
     gui::text_wrapped_disabled(fan::tr("It is remembered on this computer, you are not asked again for this channel."));
     bool can_join = !password_input.empty();
     gui::begin_disabled(!can_join);
-    if (gui::button(fan::tr("Join")) || (enter && can_join)) {
+    if (primary_button(fan::tr("Join")) || (enter && can_join)) {
       backend_queue([id = password_popup_channel, password = password_input]() -> fan::event::task_t {
         auto joined = co_await ecps_expected(ecps_backend.channel_join(id, false, password));
         if (!joined) {
@@ -255,7 +255,7 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
     bool rename_enter = gui::input_text("##channel_rename", &channel_manage_rename_input, gui::input_text_flags_enter_returns_true);
     gui::pop_item_width();
     channel_manage_rename_active = gui::is_item_active();
-    if (gui::button(fan::tr("Rename")) || rename_enter) {
+    if (primary_button(fan::tr("Rename")) || rename_enter) {
       std::string name = channel_manage_rename_input;
       write_to_config("channel_title", name);
       // the channel "Open automatically" opens was renamed: it keeps opening it under the new name
@@ -322,17 +322,14 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
   }
 
 void render_thread_t::ecps_gui_t::render_delete_channel_button(ecps_backend_t::Protocol_ChannelID_t channel_id) {
-    gui::push_style_color(gui::col_button, fan::color(0.45f, 0.08f, 0.08f, 1.f));
-    gui::push_style_color(gui::col_button_hovered, fan::color(0.65f, 0.1f, 0.1f, 1.f));
-    bool clicked = gui::button(fan::tr("Delete channel"));
-    gui::pop_style_color(2);
+    bool clicked = danger_button(fan::tr("Delete channel"));
     if (clicked) {
       gui::open_popup("##delete_channel_confirm");
     }
     if (gui::begin_popup("##delete_channel_confirm")) {
       gui::text(fan::tr("Delete this channel for everyone?"));
       gui::text_wrapped_disabled(fan::tr("Everyone in it is sent out, and its chat is lost."));
-      if (gui::button(fan::tr("Delete##delete_channel_yes"))) {
+      if (danger_button(fan::tr("Delete##delete_channel_yes"))) {
         backend_queue([channel_id]() -> fan::event::task_t {
           if (auto deleted = co_await ecps_expected(ecps_backend.delete_channel(channel_id)); !deleted) {
             fan::print("Failed to delete the channel: " + deleted.error());
@@ -1197,6 +1194,10 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
     for (const auto& option : options) {
       if (watch_active && (std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
         preview = fan::trf("Watching {}", option.name);
+        auto* rt = get_render_thread();
+        if (rt && rt->network_frame.get_image() != owner->engine.default_texture) {
+          preview += "  " + fan::number_text(rt->displayed_fps, 0) + " fps";
+        }
       }
     }
     return preview;

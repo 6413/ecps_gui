@@ -206,7 +206,7 @@
       gui::spacing();
       gui::text_wrapped_disabled(fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."));
       gui::spacing();
-      if (gui::button(fan::tr("Accept"))) {
+      if (primary_button(fan::tr("Accept"))) {
         queue_file_action(offer->id, offer->peer, false, 0);
       }
       gui::same_line();
@@ -225,15 +225,15 @@
     gui::text_wrapped_disabled(fan::tr("Use 'Send file' next to a user in the Users tab."));
     gui::spacing();
 
-    if (gui::begin_child("##file_transfers", fan::vec2(0, -80), true)) {
+    if (gui::begin_child("##file_transfers", fan::vec2(0, -80), false)) {
       if (views.empty()) {
-        gui::text(fan::tr("No file transfers yet."));
+        gui::text_wrapped_disabled(fan::tr("No file transfers yet."));
       }
       for (size_t i = views.size(); i-- > 0;) {
         const auto& v = views[i];
         gui::push_id((int)i);
 
-        gui::text(v.outgoing ? fan::trf("Sending to {}", file_peer_name(v.peer)) : fan::trf("Receiving from {}", file_peer_name(v.peer)));
+        gui::text_disabled(v.outgoing ? fan::trf("Sending to {}", file_peer_name(v.peer)) : fan::trf("Receiving from {}", file_peer_name(v.peer)));
         gui::text(v.name + "  (" + ecps_backend_t::file_format_bytes(v.size) + ")");
         if (v.state == state_e::transferring) {
           gui::text(file_progress_text(v));
@@ -249,7 +249,7 @@
         }
 
         if (!v.outgoing && v.state == state_e::offered) {
-          if (gui::button(fan::tr("Accept"))) {
+          if (primary_button(fan::tr("Accept"))) {
             queue_file_action(v.id, v.peer, false, 0);
           }
           gui::same_line();

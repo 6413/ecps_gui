@@ -185,7 +185,7 @@
     if (shown != 0 && stream_presets[shown].sharp_text && !has_444) {
       settings_warning(fan::tr("4:4:4 needs an NVIDIA card with GPU encoding: sent in normal colour"));
     }
-    else {
+    else if (shown != 0) {
       settings_hint(fan::tr(stream_presets[shown].tip));
     }
   }

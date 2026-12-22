@@ -168,7 +168,7 @@ void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_
   }
 
 bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_ChannelID_t channel_id) {
-    // the voice chat and Mute others are buttons on the channel's title line (render_voice_buttons): here only what
+    // the voice chat and Mute others are buttons under the channel (render_channel_footer): here only what
     // must not be missed, that voice is off, the mic muted or everyone muted
     if (!ecps_backend.voice_known(channel_id)) {
       return false;
@@ -220,7 +220,7 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
   }
 
 void render_thread_t::ecps_gui_t::render_audio_tab() {
-    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(3.f)));
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(2.f)));
     gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_style().FramePadding.x,
       std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);

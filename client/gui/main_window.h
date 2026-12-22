@@ -39,6 +39,10 @@
 
     // a joined channel: the way back to the channels, leaving, and the channel's users and tabs over all the panel
     void render_joined_channel_view();
+    // under it: your microphone, everyone's sound, the voice chat, and leaving at the right
+    void render_channel_footer(fan::vec2 size);
+    // the channel's title line stands in for the panel's header, with its collapse arrows
+    bool title_is_header = false;
 
 
     void render_channels_content();

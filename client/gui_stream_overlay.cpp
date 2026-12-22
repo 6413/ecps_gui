@@ -243,10 +243,12 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     }
 
     gui::push_style_var(gui::style_var_alpha, std::max(toolbar_alpha, 0.02f));
-    f32_t y = area_size.y - frame_height - 14.f + gui::get_scroll_y();
+    // the bar's own edge around the buttons counts too: without it the bar's bottom was cut by the end of the view
+    f32_t dock_pad = std::round(frame_height * 0.3f);
+    f32_t dock_top = area_size.y - frame_height - dock_pad - 12.f;
+    f32_t y = dock_top + gui::get_scroll_y();
     // one bar in the middle, its buttons side by side: from the edges of a wide window they were far from each other.
     // The share button gets shorter ("Share"), then only its icon, when the area is narrow
-    f32_t dock_pad = std::round(frame_height * 0.3f);
     f32_t dock_fixed = dock_fixed_width > 0.f ? dock_fixed_width : frame_height * 9.f;
     f32_t share_room = area_size.x - 16.f - dock_pad * 2.f - dock_fixed;
     bool compact = false;
@@ -263,7 +265,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     f32_t dock_x = std::max(8.f + dock_pad, std::round((area_size.x - dock_total) * 0.5f));
     auto* dock_list = gui::get_window_draw_list();
     {
-      fan::vec2 a(area_pos.x + dock_x - dock_pad, area_pos.y + area_size.y - frame_height - 14.f - dock_pad);
+      fan::vec2 a(area_pos.x + dock_x - dock_pad, area_pos.y + dock_top - dock_pad);
       fan::vec2 b(a.x + dock_total + dock_pad * 2.f, a.y + frame_height + dock_pad * 2.f);
       dock_list->AddRectFilled(a, b, gui::with_style_alpha((bar_u32 & 0x00ffffffu) | 0xe0000000u), (b.y - a.y) * 0.5f);
       dock_list->AddRect(a, b, gui::with_style_alpha(0x20ffffffu), (b.y - a.y) * 0.5f, 0, 1.f);
@@ -280,6 +282,9 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     if (icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? fan::tr("Hide the channels") : fan::tr("Show the channels"),
       frame_height, icon_style_e::overlay)) {
       toggle_side_panel(side_channels);
+    }
+    if (panel_shown(side_channels)) {
+      active_mark(gui::get_item_rect_min(), gui::get_item_rect_max());
     }
     // the speaker sits by the channels, the panel and full screen icons come after the share button
     gui::same_line(0, 8.f);
@@ -547,7 +552,7 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
 void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     std::string title;
     std::string detail;
-    // the next step as a button under the text: 2 show the channels, 3 connect
+    // the next step as a button under the text: 2 show the channels, 3 connect, 4 share
     int action = 0;
     bool others_sharing = false;
     for (const auto& channel : ecps_backend.channel_info) {
@@ -568,8 +573,8 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     else if (!ecps_backend.channel_info.empty()) {
       title = fan::tr("Nobody is sharing yet");
-      // the toolbar at the bottom has the Share button; it shows when the mouse moves over this area
-      detail = fan::tr("Press Share below, or wait for someone else");
+      detail = fan::tr("Share your screen, or wait for someone else");
+      action = 4;
     }
     else if (!ecps_backend.connected) {
       title = fan::tr("Not connected");
@@ -581,20 +586,35 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       detail = fan::tr("Join or create one in the channels panel");
       action = panel_shown(side_channels) ? 0 : 2;
     }
-    fan::vec2 title_size = gui::calc_text_size(title);
+    // a big faint screen over the words
+    f32_t sign = gui::get_font_size() * 3.2f;
+    draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, area.y * 0.5f - gui::get_font_size() * 1.8f - sign * 0.5f),
+      sign, gui::with_style_alpha(0xff383838u));
     fan::vec2 detail_size = gui::calc_text_size(detail);
-    gui::set_cursor_pos(fan::vec2((area.x - title_size.x) / 2, area.y / 2 - title_size.y));
-    gui::text(title);
+    {
+      gui::font_scope_t big(gui::get_font_size() * 1.3f / std::max(gui::get_font_scale(), 0.5f), gui::font::bold);
+      fan::vec2 title_size = gui::calc_text_size(title);
+      gui::set_cursor_pos(fan::vec2((area.x - title_size.x) / 2, area.y / 2 - title_size.y));
+      gui::text(title);
+    }
     gui::set_cursor_pos_x((area.x - detail_size.x) / 2);
     gui::text_disabled(detail);
     if (action == 0) {
       return;
     }
     gui::dummy(fan::vec2(0, 6.f));
+    if (action == 4) {
+      f32_t share_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(false));
+      gui::set_cursor_pos_x((area.x - share_width) / 2);
+      gui::push_id("empty_view"); // the bar at the bottom has the same button in this window
+      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(share_width, 0), false);
+      gui::pop_id();
+      return;
+    }
     const char* label = action == 2 ? fan::tr("Show the channels") : fan::tr("Connect to a server");
     f32_t width = gui::calc_text_size(label).x + gui::get_style().FramePadding.x * 2.f;
     gui::set_cursor_pos_x((area.x - width) / 2);
-    if (gui::button(label)) {
+    if (primary_button(label)) {
       if (action == 2) {
         open_side_panel(side_channels);
       }

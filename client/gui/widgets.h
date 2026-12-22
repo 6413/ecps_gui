@@ -118,10 +118,36 @@
   // an icon in a box of `size` around `c`. grow makes every line and dot thicker, for a dark outline drawn under it
   static void draw_icon(gui::draw_list_t* list, icon_e icon, fan::vec2 c, f32_t size, std::uint32_t color, f32_t grow = 0.f) {
     f32_t h = size * 0.5f;
-    f32_t t = std::max(1.5f, size * 0.09f) + grow * 2.f;
-    auto P = [&](f32_t x, f32_t y) { return c + fan::vec2(x * h, y * h); };
-    auto line = [&](fan::vec2 a, fan::vec2 b, f32_t thickness = -1.f) { list->AddLine(a, b, color, thickness < 0 ? t : thickness + grow * 2.f); };
-    auto dot = [&](fan::vec2 at, f32_t radius) { list->AddCircleFilled(at, radius + grow, color, 16); };
+    // whole pixels: a line of 2 has its middle between two pixels, one of 3 on the middle of one. Else upright lines
+    // spread over one pixel more, half lit, and look blurry
+    f32_t base = size * 0.09f < 1.75f ? 1.5f : std::round(size * 0.09f);
+    f32_t t = base + grow * 2.f;
+    f32_t middle = (int)base % 2 ? 0.5f : 0.f;
+    c = fan::vec2(std::floor(c.x) + middle, std::floor(c.y) + middle);
+    auto P = [&](f32_t x, f32_t y) { return c + fan::vec2(std::round(x * h), std::round(y * h)); };
+    // round ends, as one shape: lines that meet join without a notch
+    auto line = [&](fan::vec2 a, fan::vec2 b, f32_t thickness = -1.f) {
+      f32_t r = (thickness < 0 ? t : thickness + grow * 2.f) * 0.5f;
+      f32_t angle = std::atan2(b.y - a.y, b.x - a.x);
+      constexpr f32_t half_pi = 1.57079633f;
+      list->PathArcTo(b, r, angle - half_pi, angle + half_pi, 8);
+      list->PathArcTo(a, r, angle + half_pi, angle + half_pi * 3.f, 8);
+      list->PathFillConvex(color);
+    };
+    auto dot = [&](fan::vec2 at, f32_t radius) { list->AddCircleFilled(at, radius + grow, color, 0); };
+    // an open path with round ends
+    auto stroke = [&](f32_t thickness) {
+      auto first = list->_Path.front();
+      auto last = list->_Path.back();
+      list->PathStroke(color, 0, thickness);
+      list->AddCircleFilled(first, thickness * 0.5f, color, 0);
+      list->AddCircleFilled(last, thickness * 0.5f, color, 0);
+    };
+    // a rounded box on the same pixels as the lines (AddRect sits half a pixel off)
+    auto box = [&](fan::vec2 a, fan::vec2 b, f32_t rounding, f32_t thickness) {
+      list->PathRect(a, b, rounding);
+      list->PathStroke(color, 1, thickness);
+    };
     auto arrow_head = [&](fan::vec2 tip, fan::vec2 dir) {
       fan::vec2 side(-dir.y, dir.x);
       line(tip, tip - dir * (h * 0.42f) + side * (h * 0.38f));
@@ -129,11 +155,11 @@
     };
     switch (icon) {
       case icon_e::gear: {
-        list->AddCircle(c, h * 0.5f, color, 24, h * 0.3f + grow * 2.f);
+        list->AddCircle(c, h * 0.5f, color, 0, h * 0.28f + grow * 2.f);
         for (int i = 0; i < 8; ++i) {
           f32_t a = i * 3.14159265f / 4.f;
           fan::vec2 d(std::cos(a), std::sin(a));
-          line(c + d * (h * 0.55f), c + d * (h * 0.92f), h * 0.26f);
+          line(c + d * (h * 0.55f), c + d * (h * 0.82f), h * 0.27f);
         }
         break;
       }
@@ -155,8 +181,8 @@
         line(P(0, -0.75f), P(0, 0.75f));
         break;
       case icon_e::server:
-        list->AddRect(P(-0.82f, -0.8f), P(0.82f, -0.1f), color, h * 0.15f, 0, t);
-        list->AddRect(P(-0.82f, 0.1f), P(0.82f, 0.8f), color, h * 0.15f, 0, t);
+        box(P(-0.82f, -0.8f), P(0.82f, -0.1f), h * 0.15f, t);
+        box(P(-0.82f, 0.1f), P(0.82f, 0.8f), h * 0.15f, t);
         dot(P(0.45f, -0.45f), h * 0.11f);
         dot(P(0.45f, 0.45f), h * 0.11f);
         break;
@@ -178,7 +204,7 @@
         f32_t r = h * 0.68f;
         f32_t a0 = 3.14159265f * 0.15f, a1 = 3.14159265f * 1.72f;
         list->PathArcTo(c, r, a0, a1, 24);
-        list->PathStroke(color, 0, t);
+        stroke(t);
         fan::vec2 e = c + fan::vec2(std::cos(a1), std::sin(a1)) * r;
         fan::vec2 tangent(-std::sin(a1), std::cos(a1));
         fan::vec2 normal(std::cos(a1), std::sin(a1));
@@ -196,12 +222,15 @@
         arrow_head(P(0, -0.28f), fan::vec2(0, -1));
         break;
       case icon_e::eye:
-        list->AddBezierQuadratic(P(-0.95f, 0), P(0, -0.95f), P(0.95f, 0), color, t, 16);
-        list->AddBezierQuadratic(P(-0.95f, 0), P(0, 0.95f), P(0.95f, 0), color, t, 16);
+        list->PathLineTo(P(-0.95f, 0));
+        list->PathBezierQuadraticCurveTo(P(0, -1.2f), P(0.95f, 0), 20);
+        list->PathBezierQuadraticCurveTo(P(0, 1.2f), P(-0.95f, 0), 20);
+        list->_Path.pop_back(); // the same point as the first
+        list->PathStroke(color, 1, t);
         dot(c, h * 0.27f);
         break;
       case icon_e::monitor:
-        list->AddRect(P(-0.9f, -0.78f), P(0.9f, 0.42f), color, h * 0.12f, 0, t);
+        box(P(-0.9f, -0.78f), P(0.9f, 0.42f), h * 0.12f, t);
         line(P(0, 0.42f), P(0, 0.72f));
         line(P(-0.42f, 0.78f), P(0.42f, 0.78f));
         line(P(0, 0.18f), P(0, -0.48f));
@@ -212,13 +241,13 @@
         break;
       case icon_e::copy:
         // two sheets: the front one whole, the back one's top and right edges
-        list->AddRect(P(-0.8f, -0.4f) - fan::vec2(grow, grow), P(0.3f, 0.9f) + fan::vec2(grow, grow), color, h * 0.18f, 0, t);
+        box(P(-0.8f, -0.4f) - fan::vec2(grow, grow), P(0.3f, 0.9f) + fan::vec2(grow, grow), h * 0.18f, t);
         line(P(-0.35f, -0.85f), P(0.75f, -0.85f));
         line(P(0.75f, -0.85f), P(0.75f, 0.45f));
         break;
       case icon_e::chat:
         // a speech bubble with its tail down-left and three dots
-        list->AddRect(P(-0.85f, -0.72f) - fan::vec2(grow, grow), P(0.85f, 0.42f) + fan::vec2(grow, grow), color, h * 0.32f, 0, t);
+        box(P(-0.85f, -0.72f) - fan::vec2(grow, grow), P(0.85f, 0.42f) + fan::vec2(grow, grow), h * 0.32f, t);
         line(P(-0.42f, 0.42f), P(-0.62f, 0.86f));
         line(P(-0.62f, 0.86f), P(-0.02f, 0.42f));
         dot(P(-0.4f, -0.15f), h * 0.1f);
@@ -248,7 +277,7 @@
         line(P(-0.24f, -0.48f), P(-0.24f, -0.74f));
         line(P(-0.24f, -0.74f), P(0.24f, -0.74f));
         line(P(0.24f, -0.74f), P(0.24f, -0.48f));
-        list->AddRect(P(-0.5f, -0.3f) - fan::vec2(grow, grow), P(0.5f, 0.82f) + fan::vec2(grow, grow), color, h * 0.12f, 0, t);
+        box(P(-0.5f, -0.3f) - fan::vec2(grow, grow), P(0.5f, 0.82f) + fan::vec2(grow, grow), h * 0.12f, t);
         line(P(-0.16f, -0.02f), P(-0.16f, 0.6f));
         line(P(0.16f, -0.02f), P(0.16f, 0.6f));
         break;
@@ -263,19 +292,17 @@
         list->PathLineTo(P(-0.78f, 0.82f));
         list->PathBezierQuadraticCurveTo(P(-0.78f, 0.1f), P(0, 0.1f));
         list->PathBezierQuadraticCurveTo(P(0.78f, 0.1f), P(0.78f, 0.82f));
-        list->PathStroke(color, 0, t);
+        stroke(t);
         break;
       case icon_e::download: {
-        // a thick arrow down into an open tray: an update to get
-        fan::vec2 g(grow, grow);
-        list->AddRectFilled(P(-0.19f, -0.95f) - g, P(0.19f, -0.08f) + g, color, h * 0.06f);
-        list->AddTriangleFilled(P(-0.56f - grow / h, -0.16f - grow / h), P(0.56f + grow / h, -0.16f - grow / h),
-          P(0, 0.42f + grow / h), color);
+        // an arrow down into an open tray: an update to get
+        line(P(0, -0.85f), P(0, 0.38f));
+        arrow_head(P(0, 0.38f), fan::vec2(0, 1));
         list->PathLineTo(P(-0.86f, 0.12f));
         list->PathLineTo(P(-0.86f, 0.86f));
         list->PathLineTo(P(0.86f, 0.86f));
         list->PathLineTo(P(0.86f, 0.12f));
-        list->PathStroke(color, 0, t * 1.25f);
+        stroke(t * 1.25f);
         break;
       }
       case icon_e::speaker:
@@ -294,18 +321,18 @@
         }
         else {
           list->PathArcTo(P(0.12f, 0), h * 0.36f, -0.9f, 0.9f, 12);
-          list->PathStroke(color, 0, t);
+          stroke(t);
           list->PathArcTo(P(0.12f, 0), h * 0.66f, -0.75f, 0.75f, 16);
-          list->PathStroke(color, 0, t);
+          stroke(t);
         }
         break;
       }
       case icon_e::mic:
       case icon_e::mic_muted: {
         // a capsule head, a holder around its bottom and a small stand
-        list->AddRect(P(-0.28f, -0.85f), P(0.28f, -0.05f), color, h * 0.28f, 0, t);
+        box(P(-0.28f, -0.85f), P(0.28f, -0.05f), h * 0.28f, t);
         list->PathArcTo(P(0, 0.05f), h * 0.5f, 0.f, 3.14159265f, 16);
-        list->PathStroke(color, 0, t);
+        stroke(t);
         line(P(0, 0.55f), P(0, 0.82f));
         line(P(-0.32f, 0.82f), P(0.32f, 0.82f));
         if (icon == icon_e::mic_muted) {
@@ -314,8 +341,8 @@
         break;
       }
       case icon_e::chip: {
-        list->AddRect(P(-0.5f, -0.5f) - fan::vec2(grow, grow), P(0.5f, 0.5f) + fan::vec2(grow, grow), color, h * 0.12f, 0, t);
-        list->AddRect(P(-0.18f, -0.18f), P(0.18f, 0.18f), color, h * 0.05f, 0, t * 0.8f);
+        box(P(-0.5f, -0.5f) - fan::vec2(grow, grow), P(0.5f, 0.5f) + fan::vec2(grow, grow), h * 0.12f, t);
+        box(P(-0.18f, -0.18f), P(0.18f, 0.18f), h * 0.05f, t * 0.8f);
         for (int i = -1; i <= 1; ++i) {
           f32_t p = i * 0.33f;
           line(P(p, -0.82f), P(p, -0.5f));
@@ -326,23 +353,23 @@
         break;
       }
       case icon_e::palette:
-        list->AddCircle(c, h * 0.68f, color, 20, t);
+        list->AddCircle(c, h * 0.8f, color, 0, t);
         dot(P(-0.3f, -0.26f), h * 0.13f);
         dot(P(0.04f, -0.4f), h * 0.13f);
         dot(P(0.34f, -0.08f), h * 0.13f);
         dot(P(-0.06f, 0.34f), h * 0.13f);
         break;
       case icon_e::lock: {
-        list->AddRect(P(-0.6f, -0.05f), P(0.6f, 0.85f), color, h * 0.12f, 0, t);
+        box(P(-0.6f, -0.05f), P(0.6f, 0.85f), h * 0.12f, t);
         list->PathArcTo(P(0, -0.05f), h * 0.42f, 3.14159265f, 2.f * 3.14159265f, 16);
-        list->PathStroke(color, 0, t);
+        stroke(t);
         dot(P(0, 0.36f), h * 0.1f);
         line(P(0, 0.36f), P(0, 0.52f), t * 0.8f);
         break;
       }
       case icon_e::camera: {
         // a camcorder body and the cone of its lens
-        list->AddRect(P(-0.85f, -0.4f), P(0.25f, 0.4f), color, h * 0.16f, 0, t);
+        box(P(-0.85f, -0.4f), P(0.25f, 0.4f), h * 0.16f, t);
         list->AddTriangleFilled(P(0.25f, -0.35f), P(0.85f, 0), P(0.25f, 0.35f), color);
         dot(P(-0.55f, 0), h * 0.1f);
         break;
@@ -350,14 +377,14 @@
       case icon_e::headset: {
         // a headset: the band over the head and an ear cup on each side (the voice chat)
         list->PathArcTo(P(0, 0.1f), h * 0.72f, 3.14159265f, 2.f * 3.14159265f, 20);
-        list->PathStroke(color, 0, t);
+        stroke(t);
         list->AddRectFilled(P(-0.86f, 0.0f) - fan::vec2(grow, grow), P(-0.5f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
         list->AddRectFilled(P(0.5f, 0.0f) - fan::vec2(grow, grow), P(0.86f, 0.62f) + fan::vec2(grow, grow), color, h * 0.12f);
         break;
       }
       case icon_e::phone: {
         // a phone: a rounded screen and its speaker line
-        list->AddRect(P(-0.36f, -0.85f), P(0.36f, 0.85f), color, h * 0.18f, 0, t);
+        box(P(-0.36f, -0.85f), P(0.36f, 0.85f), h * 0.18f, t);
         line(P(-0.15f, 0.6f), P(0.15f, 0.6f), t * 0.8f);
         dot(P(0, -0.62f), h * 0.06f);
         break;

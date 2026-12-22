@@ -352,18 +352,6 @@ void render_thread_t::ecps_gui_t::apply_theme_fonts() {
     }
   }
 
-int render_thread_t::ecps_gui_t::push_chosen_button() {
-    if (theme.style == 1) {
-      // Lantern: a lighter grey pill, white text
-      gui::push_style_color(gui::col_button, fan::color(0.17f, 0.17f, 0.18f, 0.95f));
-      gui::push_style_color(gui::col_button_hovered, fan::color(0.22f, 0.22f, 0.23f, 1.f));
-      return 2;
-    }
-    gui::push_style_color(gui::col_button, fan::color(0.06f, 0.13f, 0.38f, 1.f));
-    gui::push_style_color(gui::col_button_hovered, fan::color(0.08f, 0.18f, 0.5f, 1.f));
-    return 2;
-  }
-
 void render_thread_t::ecps_gui_t::apply_global_colors() {
     const fan::color& A = theme.accent;
     fan::color shown_bg = theme_background_display();
@@ -482,7 +470,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
   }
 
 void render_thread_t::ecps_gui_t::render_theme_tab() {
-    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(3.f)));
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(8.f, settings_space(2.f)));
     gui::push_style_var(gui::style_var_frame_padding, fan::vec2(gui::get_style().FramePadding.x,
       std::max(gui::get_style().FramePadding.y, gui::get_font_size() * 0.22f)));
     gui::push_style_var(gui::style_var_frame_rounding, 5.f);
