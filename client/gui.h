@@ -580,7 +580,8 @@ struct ecps_gui_t {
   bool show_own_stream = false;
   // sharing and watching someone: your own shared screen small in the corner of the one you watch
   bool own_preview_corner = true;
-  // where the own preview was dragged, as a part of the stream area (below 0: the bottom right corner)
+  // where the own preview was dragged: 0 to 1 from the left/top edge of the stream area to the right/bottom one
+  // (below 0: the bottom right corner of the picture)
   fan::vec2 own_preview_at = fan::vec2(-1.f, -1.f);
   // how big the own preview is, as a part of the stream area (the wheel over it changes it)
   f32_t own_preview_size = 0.25f;

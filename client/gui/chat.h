@@ -1321,16 +1321,31 @@
     bool can_collapse = side_can_collapse(panels.front());
     bool alone = panels.size() == 1; // a title then, not a tab: nothing to choose
     f32_t collapse_room = can_collapse ? height + 4.f : 0.f;
-    f32_t width = (gui::get_content_region_avail().x - collapse_room - 4.f * (panels.size() - 1)) / panels.size();
+    f32_t all_width = gui::get_content_region_avail().x - collapse_room - 4.f * (panels.size() - 1);
+    f32_t even_width = std::max(all_width / panels.size(), 8.f);
+    // no room for every name: only icons, the open one keeps its name when that fits beside them
+    f32_t icon_size = height * 0.55f;
+    bool narrow = false;
+    for (int panel : panels) {
+      narrow |= !alone && gui::calc_text_size(side_panel_name(panel)).x + icon_size + 14.f > even_width;
+    }
+    f32_t icon_width = std::min(height * 1.2f, even_width);
+    f32_t open_width = std::max(all_width - icon_width * (panels.size() - 1), 8.f);
+    bool open_named = gui::calc_text_size(side_panel_name(shown)).x + icon_size + 14.f <= open_width;
     for (std::size_t panel_index = 0; panel_index < panels.size(); ++panel_index) {
       int panel = panels[panel_index];
       bool selected = panel == shown;
       const char* text = side_panel_name(panel);
+      bool named = !narrow || (selected && open_named);
+      f32_t width = !narrow || !open_named ? even_width : selected ? open_width : icon_width;
       fan::vec2 at = gui::get_cursor_screen_pos();
       gui::push_id(panel);
       bool clicked = gui::invisible_button("##side_tab", fan::vec2(width, height));
       gui::pop_id();
       bool hovered = gui::is_item_hovered();
+      if (hovered && !named) {
+        gui::set_tooltip(text);
+      }
       if (!is_fullscreen_stream && gui::is_item_active() && gui::is_mouse_dragging(0, 6.f)) {
         side_panel_moving = panel;
       }
@@ -1349,10 +1364,9 @@
       if (hovered && !alone) {
         list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, height * 0.3f);
       }
-      f32_t icon_size = height * 0.55f;
-      std::string shown_text = gui::fit_title(text, std::max(width - icon_size - 18.f, 10.f));
-      f32_t content = icon_size + 6.f + gui::calc_text_size(shown_text).x;
-      fan::vec2 start = at + fan::vec2(alone ? 6.f : std::max((width - content) * 0.5f, 4.f), 0);
+      std::string shown_text = named ? gui::fit_title(text, std::max(width - icon_size - 14.f, 10.f)) : std::string();
+      f32_t content = named ? icon_size + 6.f + gui::calc_text_size(shown_text).x : icon_size;
+      fan::vec2 start = at + fan::vec2(alone ? 6.f : std::max((width - content) * 0.5f, named ? 4.f : 0.f), 0);
       if (selected && !alone) {
         gui::tab_underline(fan::vec2(start.x, at.y), fan::vec2(start.x + content, at.y + height));
       }

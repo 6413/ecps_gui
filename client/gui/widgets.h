@@ -134,9 +134,6 @@
     // the wheel stays the preview's for a moment after a turn: a smaller one slides out from under the mouse, the next
     // turn then zoomed the stream instead
     std::chrono::steady_clock::time_point own_wheel_until{};
-    // let go: it glides from where it is to its corner
-    bool own_gliding = false;
-    fan::vec2 own_glide = 0;
     // its place in the stream area (min == max: not shown), the black bars leave it out
     fan::vec2 own_min = 0, own_max = 0;
 
@@ -210,29 +207,24 @@
         rt->network_frame.set_size(fan::vec2(0, 0));
       }
       // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it).
-      // Dragging it with the left button moves it, let go it glides to the nearest corner
+      // Dragging it with the left button moves it, it stays where it is let go
       fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
       // With nobody watched it sits in the corner of the empty area
       bool picture = rt->network_frame.get_image() != engine.default_texture;
       if (This->own_in_corner() &&
         rt->own_frame.get_image() != engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
         fan::vec2 own_half = gui::fit_size(available_area * This->own_preview_size, own_size);
-        // the corners of the shown picture, own_preview_at says which (its half of the area; not set: bottom right)
-        fan::vec2 inside_min(0.f), inside_max = available_area;
+        // own_preview_at: 0 at the left/top edge of the area, 1 at the right/bottom one, so at an edge it stays there
+        // when the window or the preview changes size. Not set: the bottom right corner of the shown picture
+        fan::vec2 inside_max = available_area;
         if (picture) {
-          inside_min = fan::vec2(std::max(position.x - half.x, 0.f), std::max(position.y - half.y, 0.f));
           inside_max = fan::vec2(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
         }
         fan::vec2 at = This->own_preview_at;
-        bool at_left = at.x >= 0.f && at.x < 0.5f;
-        bool at_top = at.y >= 0.f && at.y < 0.5f;
-        fan::vec2 own_corner(at_left ? inside_min.x + own_half.x + 12.f : inside_max.x - own_half.x - 12.f,
-          at_top ? inside_min.y + own_half.y + 12.f : inside_max.y - own_half.y - 12.f);
-        fan::vec2 own_center = own_corner;
-        if (own_gliding) {
-          own_glide += (own_corner - own_glide) * std::min(1.f, io.DeltaTime * 16.f);
-          own_center = own_glide;
-          own_gliding = std::abs(own_corner.x - own_glide.x) > 0.5f || std::abs(own_corner.y - own_glide.y) > 0.5f;
+        fan::vec2 room(std::max(available_area.x - own_half.x * 2.f, 1.f), std::max(available_area.y - own_half.y * 2.f, 1.f));
+        fan::vec2 own_center = inside_max - own_half - 12.f;
+        if (at.x >= 0.f && at.y >= 0.f) {
+          own_center = own_half + room * at;
         }
         bool over_own = over && std::abs(mouse.x - own_center.x) <= own_half.x && std::abs(mouse.y - own_center.y) <= own_half.y;
         // Ctrl+drag still pans the zoomed stream; in full screen a plain drag moves the preview too
@@ -248,11 +240,8 @@
           std::clamp(own_center.y, own_half.y, std::max(own_half.y, available_area.y - own_half.y)));
         if (own_dragging && !io.MouseDown[0]) {
           own_dragging = false;
-          own_gliding = true;
-          own_glide = own_center;
-          if (available_area.x > 0.f && available_area.y > 0.f) {
-            This->own_preview_at = own_center / available_area;
-          }
+          This->own_preview_at = fan::vec2(std::clamp((own_center.x - own_half.x) / room.x, 0.f, 1.f),
+            std::clamp((own_center.y - own_half.y) / room.y, 0.f, 1.f));
           This->save_ui_config();
         }
         own_hovered = over_own || own_dragging;
