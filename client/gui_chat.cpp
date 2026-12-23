@@ -572,7 +572,7 @@ void render_thread_t::ecps_gui_t::render_emoji_picker() {
     }
     if (gui::begin_tab_bar("##emoji_categories")) {
       for (const auto& category : categories) {
-        bool open = gui::begin_tab_item(utf8_of_codepoint(category.icon) + "##" + category.name);
+        bool open = gui::begin_tab_item(utf8_of_codepoint(category.icon) + "##" + category.name, nullptr, gui::tab_item_flags_no_tooltip);
         if (gui::is_item_hovered()) {
           gui::set_tooltip(category.name);
         }
@@ -2799,7 +2799,7 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
         label += "###";
         label += key;
         int flat = gui::push_flat_tab(open_tab == key);
-        bool open = gui::begin_tab_item(label, nullptr, flags);
+        bool open = gui::begin_tab_item(label, nullptr, flags | gui::tab_item_flags_no_tooltip); // its own tooltip has the icon's spaces in it
         gui::pop_style_color(flat);
         fan::vec2 min = gui::get_item_rect_min(), max = gui::get_item_rect_max();
         fan::vec2 c(named ? min.x + gui::get_style().FramePadding.x + icon_size * 0.5f : (min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
