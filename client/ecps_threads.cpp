@@ -512,7 +512,8 @@ fan::event::runv_t<bool> network_tick() {
     rate_window_start = ctime;
   }
   // and a tenth more for the repair packets sent after each frame (stream_fec_t)
-  double pace_bps = std::max<double>((double)rt->screen_encoder.config_.bitrate, encoder_bps) * 1.12;
+  double pace_bps = std::max({(double)rt->screen_encoder.config_.bitrate,
+    (double)ecps_backend.share_bitrate_now.load(std::memory_order_relaxed), encoder_bps}) * 1.12;
 
   double seconds_elapsed = static_cast<double>(DeltaTime) / 1000000000.0;
   double bits_to_add = seconds_elapsed * pace_bps * bucket_multiplier;

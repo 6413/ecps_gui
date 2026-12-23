@@ -609,6 +609,7 @@ uint64_t dynamic_config_t::get_adaptive_bitrate() {
   if (rt) {
     f64_t pixels = (f64_t)rt->screen_encoder.config_.width * rt->screen_encoder.config_.height;
     bitrate = (uint64_t)(bitrate * std::clamp(std::sqrt(pixels / (1920.0 * 1080.0)), 1.0, 3.0));
+    bitrate = std::min<uint64_t>(bitrate, (uint64_t)(rt->ecps_gui.stream_settings.max_bitrate_mbps * 1000000.f));
   }
   return bitrate;
 }

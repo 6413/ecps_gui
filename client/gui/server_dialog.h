@@ -127,6 +127,8 @@
     f32_t bitrate_mbps = 10;
     bool use_adaptive_bitrate = true;
     int bitrate_mode = 0;
+    // Automatic goes up to this for a hard picture
+    f32_t max_bitrate_mbps = 40;
 
     f32_t settings_panel_width = 350.0f;
     bool is_resizing = false;

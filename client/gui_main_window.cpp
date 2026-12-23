@@ -1099,8 +1099,32 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
               const char* bitrate_modes[] = { fan::tr("Automatic"), fan::tr("Manual") };
               if (gui::combo("##bitrate_mode", &gui_ptr->stream_settings.bitrate_mode, bitrate_modes, 2)) {
                 gui_ptr->stream_settings.use_adaptive_bitrate = gui_ptr->stream_settings.bitrate_mode == 0;
+                // the encoder kept the other choice's bitrate until something else changed it
+                rt->screen_encoder.config_.bitrate = (int)dynamic_config_t::get_adaptive_bitrate();
+                std::lock_guard<std::mutex> lock(rt->screen_encoder.mutex);
+                rt->screen_encoder.update_flags |= codec_update_e::rate_control;
+              }
+              if (gui::is_item_hovered()) {
+                gui::set_tooltip(fan::tr("Automatic sends more when the picture is hard, like grass and leaves in a game, and less when it is easy or viewers lose packets"));
               }
             });
+            if (gui_ptr->stream_settings.bitrate_mode == 0) {
+              gui::settings_row(fan::tr("Max Mbit/s"), [&] {
+                gui::slider("##max_bitrate", &gui_ptr->stream_settings.max_bitrate_mbps, 5.f, 100.f, gui::slider_flags_always_clamp);
+                if (gui::is_item_hovered()) {
+                  gui::set_tooltip(fan::tr("The most Automatic sends. Keep it under your upload speed"));
+                }
+                if (gui::is_item_deactivated_after_edit()) {
+                  gui_ptr->save_stream_settings_now();
+                }
+              });
+            }
+            if (ecps_backend.share_needs_bitrate.load(std::memory_order_relaxed)) {
+              settings_warning(gui_ptr->stream_settings.bitrate_mode == 1 ?
+                fan::tr("The picture loses detail at this bitrate. Raise it or pick Automatic") :
+                gui_ptr->video_codec == 0 ? fan::tr("The picture loses detail even at the most it may send. HEVC or AV1 look better") :
+                fan::tr("The picture loses detail even at the most it may send"));
+            }
             if (gui_ptr->stream_settings.bitrate_mode == 1) {
               gui::settings_row(fan::tr("Mbit/s"), [&] {
                 if (gui::slider("##bitrate_compact", &gui_ptr->stream_settings.bitrate_mbps, 0.5f, 50.0f, gui::slider_flags_always_clamp)) {

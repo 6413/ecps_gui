@@ -914,6 +914,7 @@ void render_thread_t::ecps_gui_t::save_stream_settings_now() {
     stream["fps"] = current.fps;
     stream["bitrate_mode"] = current.bitrate_mode;
     stream["bitrate_mbps"] = current.bitrate_mbps;
+    stream["max_bitrate_mbps"] = stream_settings.max_bitrate_mbps;
     stream["scaling"] = current.scaling_quality;
     stream["preset"] = current.preset;
     // by name: the list's order can change between versions

@@ -897,7 +897,8 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           // the 30 s average like the rest of the line, not the last second's sample (a short still moment read as 26/60)
           fan::number_text(perf_log.sent / seconds, 0) + "/" + std::to_string((int)rt->screen_encoder.config_.frame_rate) + " fps " +
           fan::bitrate_text(debug_sample.share_kbps) + ", capture " + fan::number_text(stage_times.capture.ms.load(), 1) +
-          " ms, encode " + fan::number_text(stage_times.encode.ms.load(), 1) + " ms (" + encoder_name + "), " +
+          " ms, encode " + fan::number_text(stage_times.encode.ms.load(), 1) + " ms (" + encoder_name + "), compression " +
+          fan::number_text(ecps_backend.share_compression.load(std::memory_order_relaxed), 0) + " (over 30 loses detail), " +
           std::to_string(queued) + " frames queued, the screen gave " + fan::number_text(perf_log.sum_new_frames / seconds, 1) +
           " new frames/s, " + fan::number_text(perf_log.sum_new_frames ? perf_log.sum_wait_ns / 1e6 / perf_log.sum_new_frames : 0.0, 1) +
           " ms each (waiting for the screen included)");
@@ -1151,7 +1152,10 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
           geometry.Resolution.y > geometry.Resolution.x ? fan::tr("  (portrait)") : fan::tr("  (landscape)")));
       row(fan::tr("Encoded as"), size_text(rt->screen_encoder.config_.width, rt->screen_encoder.config_.height) + " @ " +
         std::to_string((long long)rt->screen_encoder.config_.frame_rate) + " fps");
-      row(fan::tr("Bitrate"), fan::bitrate_text(rt->screen_encoder.config_.bitrate / 1000.0));
+      {
+        int now_bits = ecps_backend.share_bitrate_now.load(std::memory_order_relaxed);
+        row(fan::tr("Bitrate"), fan::bitrate_text((now_bits > 0 ? now_bits : rt->screen_encoder.config_.bitrate) / 1000.0));
+      }
       std::string used_encoder = rt->screen_encoder.encoder_.get_codec_name();
       row(fan::tr("Encoder"), (used_encoder.empty() ? rt->screen_encoder.name : used_encoder) + " (" +
         (rt->screen_encoder.encoder_.uses_gpu_frames() ? fan::tr("GPU frames") : fan::tr("CPU frames")) + ")");

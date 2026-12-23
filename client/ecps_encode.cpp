@@ -47,6 +47,86 @@ void run_encode_thread() {
 
   // The bitrate viewers' packet loss asks for (share_congestion_t): the chosen one times the scale, set on the
   // encoder from here, the thread that encodes. Back up 10% of the way per second once 3 s passed without a report
+  // Automatic bitrate: the encoder tells how hard it squeezed each frame. A picture that loses detail (grass, leaves)
+  // gets more, a fifth at a time up to the chosen most; an easy one goes back down slowly to the usual rate. Not while
+  // viewers lose packets: a lasting loss after going up means the line is full, it stays under that for 2 minutes
+  struct {
+    int bitrate = 0; // 0: the usual one
+    double sum = 0;
+    int count = 0;
+    uint64_t second_at = 0, changed_at = 0, easy_since = 0, bad_since = 0, line_full_at = 0;
+    int line_full = 0;
+    uint32_t cuts = 0;
+    bool told_up = false;
+  } quality;
+  auto follow_quality = [&](int usual) {
+    auto& encoder = rt->screen_encoder.encoder_;
+    auto& congestion = ecps_backend.share_congestion;
+    constexpr uint64_t second = 1'000'000'000ull;
+    uint64_t now = fan::event::now();
+    bool automatic = rt->ecps_gui.stream_settings.bitrate_mode == 0;
+    int most = std::max(usual, (int)(rt->ecps_gui.stream_settings.max_bitrate_mbps * 1e6f));
+    auto mbps = [](int bits) { return fan::number_text(bits / 1e6, 1); };
+    int current = automatic ? std::clamp(quality.bitrate, usual, most) : usual;
+
+    // more than the line takes: from where the cut left it, not the raised rate and the cut on top of each other
+    uint32_t cuts = congestion.cuts.load(std::memory_order_relaxed);
+    if (cuts != quality.cuts) {
+      quality.cuts = cuts;
+      if (current > usual) {
+        quality.line_full = std::max(usual, (int)(current * 0.85));
+        quality.line_full_at = now;
+        double left = current * (double)congestion.scale.load(std::memory_order_relaxed);
+        current = std::max(usual, (int)left);
+        congestion.scale.store((float)std::min(1.0, left / current), std::memory_order_relaxed);
+        quality.changed_at = now;
+        fan::print("share: the raised bitrate was too much for the line, down to " + mbps(current) + " Mb/s");
+      }
+    }
+    if (quality.line_full && now - quality.line_full_at > 120 * second) {
+      quality.line_full = 0;
+    }
+    if (quality.line_full) {
+      most = std::max(usual, std::min(most, quality.line_full));
+    }
+
+    if (now - quality.second_at >= second) {
+      float average = quality.count ? (float)(quality.sum / quality.count) : -1.f;
+      // a still picture sends next to no frames: nothing is known then, and nothing changes
+      bool known = quality.count >= 5;
+      quality.second_at = now;
+      quality.sum = 0;
+      quality.count = 0;
+      ecps_backend.share_compression.store(average, std::memory_order_relaxed);
+      bool bad = known && average > 30.f;
+      bool easy = known && average < 24.f;
+      quality.bad_since = bad ? quality.bad_since ? quality.bad_since : now : 0;
+      quality.easy_since = easy ? quality.easy_since ? quality.easy_since : now : 0;
+      bool line_ok = congestion.scale.load(std::memory_order_relaxed) >= 1.f &&
+        now - congestion.last_report.load(std::memory_order_relaxed) > 5 * second;
+      if (automatic && bad && line_ok && current < most && now - quality.bad_since >= second && now - quality.changed_at >= 2 * second) {
+        int next = std::min(most, (int)(current * 1.2));
+        fan::print("share: hard picture (compression " + fan::number_text(average, 0) + "), bitrate " + mbps(current) +
+          " -> " + mbps(next) + " Mb/s");
+        current = next;
+        quality.changed_at = now;
+        quality.told_up = true;
+      }
+      else if (current > usual && easy && now - quality.easy_since >= 10 * second && now - quality.changed_at >= 5 * second) {
+        current = std::max(usual, (int)(current * 0.9));
+        quality.changed_at = now;
+      }
+      if (quality.told_up && current <= usual) {
+        quality.told_up = false;
+        fan::print("share: the picture is easy again, bitrate back at " + mbps(usual) + " Mb/s");
+      }
+      // the hint in the settings: bad for 10 s with nothing more to give
+      ecps_backend.share_needs_bitrate.store(bad && now - quality.bad_since > 10 * second && (!automatic || current >= most) &&
+        !rt->ecps_gui.lossless, std::memory_order_relaxed);
+    }
+    quality.bitrate = current;
+    return current;
+  };
   auto follow_congestion = [&] {
     auto& congestion = ecps_backend.share_congestion;
     uint64_t now = fan::event::now();
@@ -60,8 +140,16 @@ void run_encode_thread() {
     }
     auto& encoder = rt->screen_encoder.encoder_;
     ecps_backend.share_intra_refresh.store(encoder.uses_intra_refresh(), std::memory_order_relaxed);
-    int chosen = rt->screen_encoder.config_.bitrate;
+    bool lossless = rt->ecps_gui.lossless;
+    // Automatic: worked out here every time, so it is right however the size, the frame rate or the mode changed
+    int chosen = !lossless && rt->ecps_gui.stream_settings.bitrate_mode == 0 ?
+      (int)dynamic_config_t::get_adaptive_bitrate() : rt->screen_encoder.config_.bitrate;
+    if (!lossless) {
+      chosen = follow_quality(chosen);
+      scale = congestion.scale.load(std::memory_order_relaxed);
+    }
     int wanted = std::max(500'000, (int)(chosen * scale));
+    ecps_backend.share_bitrate_now.store(wanted, std::memory_order_relaxed);
     int active = encoder.active_bitrate();
     if (active > 0 && std::abs(active - wanted) > wanted / 50) {
       encoder.set_active_bitrate(wanted);
@@ -278,6 +366,10 @@ void run_encode_thread() {
 
       if (encoded_size > 0 && encoded_data) {
         ++stats.frames;
+        if (float squeezed = rt->screen_encoder.encoder_.compression(); squeezed >= 0.f) {
+          quality.sum += squeezed;
+          ++quality.count;
+        }
         ecps_backend.share_frames_encoded.fetch_add(1, std::memory_order_relaxed);
         stats.bytes += encoded_size;
         if (rt->ecps_gui.show_own_stream) {
@@ -360,6 +452,11 @@ void run_encode_thread() {
         // stopped: let go of the capture, so the next Start asks which screen or window to share again.
         // A source chosen with "Choose..." is kept, it is what the next share uses
         was_streaming = false;
+        quality = {};
+        quality.cuts = ecps_backend.share_congestion.cuts.load(std::memory_order_relaxed);
+        ecps_backend.share_bitrate_now.store(0, std::memory_order_relaxed);
+        ecps_backend.share_compression.store(-1.f, std::memory_order_relaxed);
+        ecps_backend.share_needs_bitrate.store(false, std::memory_order_relaxed);
         // the next share starts at the full size, the memory is checked again from there
         gpu_memory_told_small = false;
         if (gpu_memory_step != 0) {

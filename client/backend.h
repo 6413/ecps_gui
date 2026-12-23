@@ -281,6 +281,11 @@ inline struct ecps_backend_t {
   // the shared picture's size while the graphics card's memory is full (ecps_encode.cpp follow_gpu_memory):
   // 100 = as chosen, 75 or 50 = that percent of it. Shown as a note over the stream view
   std::atomic<int> share_gpu_memory_percent{100};
+  // Automatic bitrate (ecps_encode.cpp follow_quality): what the stream is sent at now, how hard the encoder has to
+  // squeeze the picture (libav_encoder_t::compression, -1 unknown), and whether it stays bad with nothing left to give
+  std::atomic<int> share_bitrate_now{0};
+  std::atomic<float> share_compression{-1.f};
+  std::atomic<bool> share_needs_bitrate{false};
   // Sharing: viewers that lose packets report it (ChannelFlag::LossReport, once a second while they lose), the
   // bitrate goes down for a while. scale is the part of the chosen bitrate sent now; it comes back up step by step
   // once the reports stop. Only loss that goes on (reports in two seconds in a row) lowers it: a one second burst
