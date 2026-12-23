@@ -295,6 +295,9 @@ inline struct ecps_backend_t {
     std::atomic<float> scale{1.f};
     std::atomic<uint64_t> last_report{0};   // fan::event::now time
     std::atomic<uint64_t> last_loss_second{0};
+    std::atomic<uint64_t> last_cut{0};
+    // next to nothing was sent in one of the last two seconds (a still screen, ecps_encode.cpp)
+    std::atomic<bool> sending_little{false};
     std::atomic<uint32_t> bursts{0};        // single seconds of loss that did not lower the bitrate
     std::atomic<uint32_t> cuts{0};
     std::atomic<int> last_percent{0};
@@ -313,6 +316,18 @@ inline struct ecps_backend_t {
         bursts.fetch_add(1, std::memory_order_relaxed);
         return;
       }
+      // a still screen sends few packets: a handful lost read as 28%, and the bitrate went down though the line was
+      // nearly empty. Going back into the game then began with a bad picture
+      if (sending_little.load(std::memory_order_relaxed)) {
+        bursts.fetch_add(1, std::memory_order_relaxed);
+        return;
+      }
+      // what was already on its way is still lost and reported after a cut: counted again, one loss took the bitrate
+      // from 25.9 to 11.7 Mb/s in two seconds. A loss that really goes on cuts again after this
+      if (now - last_cut.load(std::memory_order_relaxed) < 2'500'000'000ull) {
+        return;
+      }
+      last_cut.store(now, std::memory_order_relaxed);
       float factor = percent >= 10 ? 0.6f : percent >= 4 ? 0.75f : 0.85f;
       scale.store(std::max(0.25f, scale.load(std::memory_order_relaxed) * factor), std::memory_order_relaxed);
       cuts.fetch_add(1, std::memory_order_relaxed);

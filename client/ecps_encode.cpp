@@ -48,17 +48,54 @@ void run_encode_thread() {
   // The bitrate viewers' packet loss asks for (share_congestion_t): the chosen one times the scale, set on the
   // encoder from here, the thread that encodes. Back up 10% of the way per second once 3 s passed without a report
   // Automatic bitrate: the encoder tells how hard it squeezed each frame. A picture that loses detail (grass, leaves)
-  // gets more, a fifth at a time up to the chosen most; an easy one goes back down slowly to the usual rate. Not while
+  // gets more, 15% at a time up to the chosen most; an easy one goes back down slowly to the usual rate. Not while
   // viewers lose packets: a lasting loss after going up means the line is full, it stays under that for 2 minutes
   struct {
     int bitrate = 0; // 0: the usual one
     double sum = 0;
     int count = 0;
-    uint64_t second_at = 0, changed_at = 0, easy_since = 0, bad_since = 0, line_full_at = 0;
+    uint64_t second_at = 0, changed_at = 0, easy_since = 0, hard_since = 0, bad_since = 0, line_full_at = 0;
     int line_full = 0;
     uint32_t cuts = 0;
     bool told_up = false;
   } quality;
+  // what was sent in the last seconds, for the log when viewers lose packets: a big keyframe or scene change going out
+  // in one burst, or just more than the line takes
+  struct {
+    struct second_t { uint64_t bytes = 0, biggest = 0; int keyframes = 0; bool biggest_key = false; } seconds[4];
+    uint64_t at = 0;
+    uint64_t total = 0; // bytes, all of them
+    void add(uint64_t bytes, bool keyframe) {
+      uint64_t now = fan::event::now() / 1'000'000'000ull;
+      for (uint64_t i = std::max(at + 1, now >= 3 ? now - 3 : 0); i <= now; ++i) {
+        seconds[i % 4] = {};
+      }
+      at = now;
+      total += bytes;
+      auto& s = seconds[now % 4];
+      s.bytes += bytes;
+      s.keyframes += keyframe;
+      if (bytes > s.biggest) {
+        s.biggest = bytes;
+        s.biggest_key = keyframe;
+      }
+    }
+    std::string text() const {
+      second_t all;
+      for (auto& s : seconds) {
+        all.bytes = std::max(all.bytes, s.bytes);
+        all.keyframes += s.keyframes;
+        if (s.biggest > all.biggest) {
+          all.biggest = s.biggest;
+          all.biggest_key = s.biggest_key;
+        }
+      }
+      return "last seconds: at most " + fan::number_text(all.bytes * 8 / 1e6, 1) + " Mb in one, biggest frame " +
+        fan::number_text(all.biggest / 1024.0, 0) + " KB" + (all.biggest_key ? " (keyframe)" : "") + ", " +
+        std::to_string(all.keyframes) + " keyframes, compression " +
+        fan::number_text(ecps_backend.share_compression.load(std::memory_order_relaxed), 0);
+    }
+  } recent;
   auto follow_quality = [&](int usual) {
     auto& encoder = rt->screen_encoder.encoder_;
     auto& congestion = ecps_backend.share_congestion;
@@ -77,10 +114,12 @@ void run_encode_thread() {
         quality.line_full = std::max(usual, (int)(current * 0.85));
         quality.line_full_at = now;
         double left = current * (double)congestion.scale.load(std::memory_order_relaxed);
+        // first only the raise is taken back, below the usual rate it goes when the loss goes on there
         current = std::max(usual, (int)left);
-        congestion.scale.store((float)std::min(1.0, left / current), std::memory_order_relaxed);
+        congestion.scale.store(1.f, std::memory_order_relaxed);
         quality.changed_at = now;
-        fan::print("share: the raised bitrate was too much for the line, down to " + mbps(current) + " Mb/s");
+        fan::print("share: the raised bitrate was too much for the line, down to " + mbps(current) + " Mb/s (" +
+          recent.text() + ")");
       }
     }
     if (quality.line_full && now - quality.line_full_at > 120 * second) {
@@ -98,14 +137,17 @@ void run_encode_thread() {
       quality.sum = 0;
       quality.count = 0;
       ecps_backend.share_compression.store(average, std::memory_order_relaxed);
+      // Tarkov's grass at 18 Mb/s is at 27 to 30
+      bool hard = known && average > 27.f;
       bool bad = known && average > 30.f;
-      bool easy = known && average < 24.f;
+      bool easy = known && average < 22.f;
+      quality.hard_since = hard ? quality.hard_since ? quality.hard_since : now : 0;
       quality.bad_since = bad ? quality.bad_since ? quality.bad_since : now : 0;
       quality.easy_since = easy ? quality.easy_since ? quality.easy_since : now : 0;
       bool line_ok = congestion.scale.load(std::memory_order_relaxed) >= 1.f &&
         now - congestion.last_report.load(std::memory_order_relaxed) > 5 * second;
-      if (automatic && bad && line_ok && current < most && now - quality.bad_since >= second && now - quality.changed_at >= 2 * second) {
-        int next = std::min(most, (int)(current * 1.2));
+      if (automatic && hard && line_ok && current < most && now - quality.hard_since >= second && now - quality.changed_at >= 2 * second) {
+        int next = std::min(most, (int)(current * 1.15));
         fan::print("share: hard picture (compression " + fan::number_text(average, 0) + "), bitrate " + mbps(current) +
           " -> " + mbps(next) + " Mb/s");
         current = next;
@@ -150,6 +192,18 @@ void run_encode_thread() {
     }
     int wanted = std::max(500'000, (int)(chosen * scale));
     ecps_backend.share_bitrate_now.store(wanted, std::memory_order_relaxed);
+    {
+      static uint64_t window_at = 0, window_total = 0;
+      static bool little_before = false;
+      if (now - window_at >= 1'000'000'000ull) {
+        double bits = (recent.total - window_total) * 8.0 / ((now - window_at) / 1e9);
+        bool little = bits < wanted / 3.0;
+        congestion.sending_little.store(little || little_before, std::memory_order_relaxed);
+        little_before = little;
+        window_at = now;
+        window_total = recent.total;
+      }
+    }
     int active = encoder.active_bitrate();
     if (active > 0 && std::abs(active - wanted) > wanted / 50) {
       encoder.set_active_bitrate(wanted);
@@ -160,16 +214,20 @@ void run_encode_thread() {
     uint32_t cuts = congestion.cuts.load(std::memory_order_relaxed);
     uint32_t bursts = congestion.bursts.load(std::memory_order_relaxed);
     auto mbps = [](int bits) { return fan::number_text(bits / 1e6, 1); };
+    if (cuts != told_cuts && scale >= 1.f) {
+      told_cuts = cuts; // only the raise was taken back, follow_quality said it
+    }
     if (cuts != told_cuts) {
       told_cuts = cuts;
       told_lowered = true;
       fan::print("share: viewers keep losing packets (" + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
-        "%), sending at " + mbps(wanted) + " of " + mbps(chosen) + " Mb/s until it stops");
+        "%), sending at " + mbps(wanted) + " of " + mbps(chosen) + " Mb/s until it stops (" + recent.text() + ")");
     }
     if (bursts != told_bursts) {
       told_bursts = bursts;
       fan::print("share: viewers lost " + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
-        "% of packets for a moment, the bitrate stays (a short burst, " + std::to_string(bursts) + " so far)");
+        "% of packets for a moment, the bitrate stays (" +
+        (congestion.sending_little.load(std::memory_order_relaxed) ? "a still screen, little is sent, " : "a short burst, ") + std::to_string(bursts) + " so far; " + recent.text() + ")");
     }
     if (told_lowered && scale >= 1.f) {
       told_lowered = false;
@@ -366,6 +424,7 @@ void run_encode_thread() {
 
       if (encoded_size > 0 && encoded_data) {
         ++stats.frames;
+        recent.add(encoded_size, rt->screen_encoder.current_packet_.is_keyframe);
         if (float squeezed = rt->screen_encoder.encoder_.compression(); squeezed >= 0.f) {
           quality.sum += squeezed;
           ++quality.count;
