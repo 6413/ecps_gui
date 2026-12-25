@@ -342,6 +342,7 @@ void run_encode_thread() {
       }
     #endif
       // waits for the next frame of the desktop, but a failed read returns at once
+      rt->ecps_gui.apply_hdr_light(rt->screen_encoder.mdscr);
       bool read_ok = rt->screen_encoder.screen_read();
     #if defined(_WIN32)
       // the window that was shared closed: stop sharing instead of silently switching the viewers to the desktop

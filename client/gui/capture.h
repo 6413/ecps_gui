@@ -693,28 +693,6 @@
     }
   }
 
-  // the HDR brightness slider, in the Advanced fold: it only exists on an HDR screen
-  void render_hdr_light() {
-    auto* rt = get_render_thread();
-    if (!rt) {
-      return;
-    }
-    auto& capture = rt->screen_encoder.mdscr;
-    capture.hdr_exposure = hdr_exposure;
-    if (!capture.hdr_active.load()) {
-      return;
-    }
-    gui::settings_row(fan::tr("HDR light"), [&] {
-      gui::slider("##hdr_brightness", &hdr_exposure, 0.2f, 2.f, gui::slider_flags_always_clamp);
-      if (gui::is_item_hovered()) {
-        gui::set_tooltip(fan::tr("How bright the HDR picture looks"));
-      }
-      if (gui::is_item_deactivated_after_edit()) {
-        save_ui_config();
-      }
-    });
-  }
-
   // The host's pointer goes to the viewers apart from the picture. Windows hands out the picture without it, and
   // a pointer the host's system doesn't show (a game hides it) must not show for the viewers either.
   // Linux hosts have the portal draw it into the picture, so they send nothing

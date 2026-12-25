@@ -4,6 +4,37 @@
   // so it shows exactly what the viewers get. The encode thread makes a small copy a few times a second, about the
   // size the preview is drawn at, each pixel the average of the frame pixels it covers so text stays readable
 
+  // how bright an HDR screen is shared, for the captures that can change it (not on the Linux desktop)
+  void apply_hdr_light(auto& capture) {
+    if constexpr (requires { capture.hdr_exposure; }) {
+      capture.hdr_exposure = hdr_exposure;
+    }
+  }
+  // its slider, in the Advanced fold: only while an HDR screen is shared
+  void render_hdr_light() {
+    auto* rt = get_render_thread();
+    if (!rt) {
+      return;
+    }
+    [this](auto& capture) {
+      if constexpr (requires { capture.hdr_active; }) {
+        apply_hdr_light(capture);
+        if (!capture.hdr_active.load()) {
+          return;
+        }
+        gui::settings_row(fan::tr("HDR light"), [&] {
+          gui::slider("##hdr_brightness", &hdr_exposure, 0.2f, 2.f, gui::slider_flags_always_clamp);
+          if (gui::is_item_hovered()) {
+            gui::set_tooltip(fan::tr("How bright the HDR picture looks"));
+          }
+          if (gui::is_item_deactivated_after_edit()) {
+            save_ui_config();
+          }
+        });
+      }
+    }(rt->screen_encoder.mdscr);
+  }
+
   bool preview_own_share = false;
   f32_t hdr_exposure = 1.f;                          // how bright a tone mapped HDR screen comes out (Windows)
   int preview_fps = 5;                               // how often the preview is updated
