@@ -6,12 +6,15 @@
   xmake,
   pkg-config,
   mold,
+  cmake,
   libuv,
   openssl,
   # sources, pinned by the flake
   ecpsSrc,
   fanSrc,
   thirdParty,
+  # libdatachannel and its submodules
+  rtc,
 }:
 
 let
@@ -24,7 +27,8 @@ clangStdenv.mkDerivation {
 
   src = ecpsSrc;
 
-  nativeBuildInputs = [ xmake pkg-config mold ];
+  nativeBuildInputs = [ xmake pkg-config mold cmake ];
+  dontUseCmakeConfigure = true; # only for libdatachannel
 
   # _FORTIFY_SOURCE makes glibc's clang path wrap fprintf & co. in static inline
   # overloads, which libstdc++'s std module can't export
@@ -77,6 +81,7 @@ clangStdenv.mkDerivation {
       {"logical-name": "std.compat", "source-path": "$(dirname $std_cc)/std.compat.cc", "is-std-library": true}
     ]}
     EOF
+    plain_cflags="$NIX_CFLAGS_COMPILE"
     export NIX_CFLAGS_COMPILE="$NIX_CFLAGS_COMPILE -B$TMPDIR/stdmod -isystem$(dirname $(dirname $std_cc))/backward"
     clang++ -print-file-name=libstdc++.modules.json
 
@@ -87,6 +92,15 @@ clangStdenv.mkDerivation {
       fi
     done
     export ECPS_EXTRA_CFLAGS="$NIX_CFLAGS_COMPILE $wrapper_flags -resource-dir=$(clang++ -print-resource-dir)"
+
+    # libdatachannel, with fan's changes to usrsctp, without the module flags above
+    cp -r --no-preserve=mode ${rtc.libdatachannel} rtc-src
+    for d in libjuice usrsctp plog; do rm -rf rtc-src/deps/$d; done
+    cp -r --no-preserve=mode ${rtc.libjuice} rtc-src/deps/libjuice
+    cp -r --no-preserve=mode ${rtc.usrsctp} rtc-src/deps/usrsctp
+    cp -r --no-preserve=mode ${rtc.plog} rtc-src/deps/plog
+    (unset ECPS_EXTRA_CFLAGS; NIX_CFLAGS_COMPILE=$plain_cflags JOBS=$NIX_BUILD_CORES bash fan/web/libdatachannel.sh $PWD/rtc $PWD/rtc-src)
+    export ECPS_RTC=$PWD/rtc
 
     bash ecps_gui/nix/build-ecps-server.sh fan ecps_gui clang
     runHook postBuild

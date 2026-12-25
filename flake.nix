@@ -8,7 +8,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/0bb2eedc20e4739f29e8045034f2828ad7054f8f";
 
     # fan engine and the header-only repos its install.sh would clone
-    fan = { url = "github:6413/fan/3ece8a3547d07138a1b634a32f2aa3eefc7d6ed4"; flake = false; };
+    fan = { url = "github:6413/fan/4ce7e6bda78434ec60b0cf7e62cca50cd0b05f37"; flake = false; };
     WITCH = { url = "github:7244/WITCH/47add180b8c401b8220bcc880748f37b111fd53d"; flake = false; };
     BCOL = { url = "github:7244/BCOL/48de3320c1de4e34f908b5546330e73e33953fbf"; flake = false; };
     BLL = { url = "github:7244/BLL/06ae42a7d8ec242a0fe5dd28d07bde3c4e52dd3a"; flake = false; };
@@ -22,6 +22,12 @@
     VulkanUtilityLibraries = { url = "github:KhronosGroup/Vulkan-Utility-Libraries/c010c19e796035e92fb3b0462cb887518a41a7c1"; flake = false; };
     # must match the utility headers above (fan's xmake.lua pins the same SDK), vulkan-sdk-1.4.335.0
     VulkanHeaders = { url = "github:KhronosGroup/Vulkan-Headers/2fa203425eb4af9dfc6b03f97ef72b0b5bcb8350"; flake = false; };
+
+    # WebRTC for the server, the stream to browsers: libdatachannel v0.25.0 and what its submodules pin
+    libdatachannel = { url = "github:paullouisageneau/libdatachannel/af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc"; flake = false; };
+    libjuice = { url = "github:paullouisageneau/libjuice/9924b454794e00237192c799b7d07d9c7b00af2e"; flake = false; };
+    usrsctp = { url = "github:sctplab/usrsctp/6a768c4618ca2442cfda21064075f84ff94c1863"; flake = false; };
+    plog = { url = "github:SergiusTheBest/plog/94899e0b926ac1b0f4750bfbd495167b4a6ae9ef"; flake = false; };
 
     # versions fan's xmake.lua pins: lunasvg v2.4.1, box2d v3.1.1
     lunasvg = { url = "github:sammycage/lunasvg/4166d0cccfc059b39d5ecfc372524375e59448f9"; flake = false; };
@@ -56,6 +62,7 @@
         ecpsSrc = self;
         fanSrc = inputs.fan;
         thirdParty = { inherit (inputs) WITCH BCOL BLL BVEC BDBT bcontainer; };
+        rtc = { inherit (inputs) libdatachannel libjuice usrsctp plog; };
       };
     in {
       packages.${system} = {

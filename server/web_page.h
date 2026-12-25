@@ -55,6 +55,9 @@ namespace web_page {
       options.port = (uint16_t)v;
     }
     options.target_port = port;
+    // the udp port next to the server's own, for the stream: fan sends it over WebRTC there (WEB_RTC_PORT, 0: never)
+    std::string rtc = env("WEB_RTC_PORT");
+    options.rtc_port = rtc.empty() ? (uint16_t)(port + 1) : (uint16_t)std::atoi(rtc.c_str());
     options.loop = loop;
     options.log = [](const std::string& line) {
       fan::print(line);

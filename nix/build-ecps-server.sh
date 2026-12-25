@@ -34,6 +34,12 @@ pkgs="libuv openssl"
 cflags="$(pkg-config --cflags $pkgs) ${ECPS_EXTRA_CFLAGS:-}"
 ldflags="$(pkg-config --libs $pkgs) ${ECPS_EXTRA_LDFLAGS:-}"
 
+# WebRTC for the browsers' streams: ECPS_RTC is where fan's web/libdatachannel.sh put it. Without it they get WebSockets
+if [ -n "${ECPS_RTC:-}" ]; then
+  cflags="$cflags -DFAN_WEB_RTC -I$ECPS_RTC/include"
+  ldflags="$ldflags -L$ECPS_RTC/lib -ldatachannel-static -ljuice-static -lusrsctp -lssl -lcrypto"
+fi
+
 # xmake dedups repeated flag tokens, which turns "-isystem a -isystem b" into
 # "-isystem a b"; join path flags with their argument so nothing gets dropped
 join_flags() {

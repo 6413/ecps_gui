@@ -6,7 +6,8 @@
 # What it does: the ecps server gives out the page itself (on 127.0.0.1:8080, from /opt/ecps/web-src/web), and
 # Caddy puts it on https (browsers only decode video on https pages) with a free certificate. Without a domain of your own the address is
 # https://<ip-with-dashes>.sslip.io, set DOMAIN=your.domain before running to use your own.
-# The VCN security list is separate: add ingress rules for TCP 80 and TCP 443 from 0.0.0.0/0 in the console.
+# The VCN security list is separate: add ingress rules for TCP 80 and TCP 443 from 0.0.0.0/0 in the console, and
+# UDP 43255 for the stream over WebRTC (without it browsers get it over the page's own connection, slower when packets get lost).
 #
 # Update the server and the web page to the newest commit later: sudo ecps-server-update (or sudo ecps-update)
 # Settings: /etc/ecps/web.env, then: sudo systemctl restart ecps-server
