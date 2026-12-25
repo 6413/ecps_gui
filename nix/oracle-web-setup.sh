@@ -3,14 +3,14 @@
 # Run once on an instance that has the server (oracle-cloud-init.sh):
 #   curl -sL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | sudo bash
 #
-# What it does: the ecps server starts the web gateway itself (on 127.0.0.1:8080, from /opt/ecps/web-src/web), and
+# What it does: the ecps server gives out the page itself (on 127.0.0.1:8080, from /opt/ecps/web-src/web), and
 # Caddy puts it on https (browsers only decode video on https pages) with a free certificate. Without a domain of your own the address is
 # https://<ip-with-dashes>.sslip.io, set DOMAIN=your.domain before running to use your own.
 # The VCN security list is separate: add ingress rules for TCP 80 and TCP 443 from 0.0.0.0/0 in the console.
 #
 # Update the server and the web page to the newest commit later: sudo ecps-server-update (or sudo ecps-update)
-# Page password: /etc/ecps/web.env (WEB_PASSWORD, empty means none), then: sudo systemctl restart ecps-server
-# Logs: journalctl -u ecps-server -f (the gateway's lines are there too)      journalctl -u ecps-caddy -f
+# Settings: /etc/ecps/web.env, then: sudo systemctl restart ecps-server
+# Logs: journalctl -u ecps-server -f      journalctl -u ecps-caddy -f
 set -euo pipefail
 exec > >(tee -a /var/log/ecps-web-setup.log) 2>&1
 echo "=== ecps web setup $(date)"
@@ -44,19 +44,17 @@ id ecps >/dev/null 2>&1 || useradd --system --home-dir /var/lib/ecps --create-ho
 mkdir -p /opt/ecps /etc/ecps /var/lib/ecps-web/caddy
 chown -R ecps:ecps /var/lib/ecps-web
 
-# ---- settings, kept when this runs again. The password is made once, change it in the file
+# ---- settings, kept when this runs again
 if [ ! -f /etc/ecps/web.env ]; then
   cat > /etc/ecps/web.env <<EOF
 WEB_HOST=127.0.0.1
 WEB_PORT=8080
-ECPS_KNOWN_HOSTS=/var/lib/ecps-web/known_hosts
-WEB_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)
 EOF
   chmod 640 /etc/ecps/web.env
   chgrp ecps /etc/ecps/web.env
 fi
-# what the stream links made in the app start with
-sed -i '/^ECPS_WEB_ADDRESS=/d' /etc/ecps/web.env
+# what the stream links made in the app start with. The other two were for the page's gateway, which is gone
+sed -i '/^ECPS_WEB_ADDRESS=/d; /^WEB_PASSWORD=/d; /^ECPS_KNOWN_HOSTS=/d' /etc/ecps/web.env
 echo "ECPS_WEB_ADDRESS=https://$DOMAIN" >> /etc/ecps/web.env
 
 cat > /etc/ecps/Caddyfile <<EOF
@@ -66,27 +64,22 @@ $DOMAIN {
 }
 EOF
 
-# ---- the update command for the web page: newest commit, build, restart
+# ---- the update command for the web page: newest commit (the page comes built), restart
 cat > /usr/local/bin/ecps-web-update <<EOF
 #!/bin/bash
 set -euo pipefail
-$NIX build --refresh nixpkgs#nodejs_22 --out-link /opt/ecps/node
-$NIX build nixpkgs#caddy --out-link /opt/ecps/caddy
+$NIX build --refresh nixpkgs#caddy --out-link /opt/ecps/caddy
 if [ -d /opt/ecps/web-src/.git ]; then
   git -C /opt/ecps/web-src fetch --depth 1 origin HEAD
   git -C /opt/ecps/web-src reset --hard FETCH_HEAD
 else
   git clone --depth 1 $REPO /opt/ecps/web-src
 fi
-cd /opt/ecps/web-src/web
-export PATH=/opt/ecps/node/bin:\$PATH
-npm ci --no-audit --no-fund
-npm run build
 # SELinux (Oracle Linux) only lets systemd start programs labelled as programs
 if command -v getenforce >/dev/null && [ "\$(getenforce)" = "Enforcing" ]; then
-  chcon -t bin_t "\$(readlink -f /opt/ecps/node/bin/node)" "\$(readlink -f /opt/ecps/caddy/bin/caddy)" || true
+  chcon -t bin_t "\$(readlink -f /opt/ecps/caddy/bin/caddy)" || true
 fi
-# the server starts the gateway: a restart brings both up on the new commit
+# a server built from the same commit goes with the page
 systemctl restart ecps-server 2>/dev/null || true
 systemctl reload-or-restart ecps-caddy 2>/dev/null || true
 echo "web page updated: \$(git -C /opt/ecps/web-src log -1 --format='%h %s' | cut -c1-80)"
@@ -111,12 +104,12 @@ EOF
 chmod +x /usr/local/bin/ecps-update
 ln -sf /usr/local/bin/ecps-update /usr/bin/ecps-update
 
-# ---- the server starts the gateway: it is told where the page and node are, and the page's settings
+# ---- the server is told where the page is, and the page's settings
 mkdir -p /etc/systemd/system/ecps-server.service.d
 cat > /etc/systemd/system/ecps-server.service.d/web.conf <<EOF
 [Service]
 EnvironmentFile=-/etc/ecps/web.env
-Environment=ECPS_WEB_DIR=/opt/ecps/web-src/web ECPS_NODE=/opt/ecps/node/bin/node
+Environment=ECPS_WEB_DIR=/opt/ecps/web-src/web
 EOF
 # an earlier setup ran the gateway as its own service
 if [ -f /etc/systemd/system/ecps-web.service ]; then
@@ -163,6 +156,5 @@ elif command -v iptables >/dev/null; then
 fi
 
 echo "=== the web page: https://$DOMAIN"
-echo "page password: $(grep ^WEB_PASSWORD= /etc/ecps/web.env | cut -d= -f2-)  (empty means none, change it in /etc/ecps/web.env)"
 echo "Remember the VCN security list: ingress TCP 80 and TCP 443 from 0.0.0.0/0"
 echo "Update everything later: sudo ecps-update"

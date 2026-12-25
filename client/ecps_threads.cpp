@@ -1,8 +1,9 @@
 // The render thread, the decode thread and the two event-loop tasks main starts
 #include "gui_std.h" // precompiled, first
+// before the import: clang takes a header the module has too only in this order
+#include "startup_time.h"
 #include "app_state.h"
 #include "ecps_threads.h"
-#include "startup_time.h"
 
 
 void run_render_thread(std::promise<void>& render_thread_promise) {

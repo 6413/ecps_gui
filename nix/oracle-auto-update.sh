@@ -11,7 +11,7 @@ set -euo pipefail
 state=/var/lib/ecps-auto-update
 mkdir -p $state
 # only what the server and the web page are built from: a client-only change doesn't update the server
-paths="server prot.h web web_gui flake.nix nix/server.nix compile_server.sh"
+paths="server prot.h web flake.nix nix/server.nix compile_server.sh"
 # a copy of the history without the files, small and fast to fetch
 if [ ! -d $state/repo ]; then
   git clone -q --filter=blob:none --no-checkout https://github.com/6413/ecps_gui.git $state/repo

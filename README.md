@@ -54,42 +54,26 @@ Control turns off when the stream stops.
 
 ## Web version
 
-Browsers connect through a small gateway that runs next to the ecps server.
-It needs Node.js.
+The same client also runs in a browser: fan builds it for the browser, there is no separate web
+code. The ecps server gives out the page itself and passes the page's connections on to its own port.
 
-On Windows, with the ecps server running, double-click `web/start_web.bat`. It builds
-the page if needed, starts the gateway and opens the page. `web/start_web_tunnel.bat`
-also opens an HTTPS tunnel for phones, and prints the link in its window. The password
-and ports are at the top of both files.
+The page is in `web/`, built. With that folder next to the server (or above it, as in this
+repository) the server prints `web page: http://127.0.0.1:8080` when it starts. Open that on the
+same machine. Other devices need https in front of it, browsers ask for that: `nix/oracle-web-setup.sh`
+sets up Caddy on a Linux server.
 
-The steps by hand:
+| Setting (environment) | |
+| --- | --- |
+| `ECPS_WEB=0` | no web page |
+| `ECPS_WEB_DIR` | where the page is |
+| `WEB_HOST`, `WEB_PORT` | where it listens, `127.0.0.1` and `8080` |
+| `ECPS_WEB_ADDRESS` | the page's own address, stream links start with it |
 
-1. Start the ecps server.
-2. Build the page once, and again after changing the web code:
+It needs a browser with WebGPU and WebCodecs: Chrome, Edge and other Chromium browsers.
+
+After changing the client, build the page again, on Linux or in WSL. `FAN` is a checkout of fan
+where `bash web/setup.sh` has run once:
 
 ```bash
-cd web
-npm install
-npm run build
+FAN=~/fan bash nix/build-web.sh
 ```
-
-3. Start the gateway from the `web` folder:
-
-```bash
-ECPS_HOST=127.0.0.1 ECPS_PORT=43254 WEB_PASSWORD=choose-one npm run gateway
-```
-
-In PowerShell:
-
-```powershell
-$env:ECPS_HOST = '127.0.0.1'
-$env:ECPS_PORT = '43254'
-$env:WEB_PASSWORD = 'choose-one'
-npm run gateway
-```
-
-4. Open http://localhost:8080 on the same machine.
-
-`ECPS_HOST` and `ECPS_PORT` are the ecps server's address. An empty `WEB_PASSWORD`
-means no password. Phones and other devices need an HTTPS link, see
-[web/README.md](web/README.md) for that and for all the settings.

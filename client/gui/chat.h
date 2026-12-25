@@ -855,16 +855,7 @@
   }
 
   static void chat_open_path(const std::string& path) {
-  #if defined(_WIN32)
-    ShellExecuteW(nullptr, L"open", ecps_backend_t::file_fs_path(path).wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-  #else
-    std::string quoted = "'";
-    for (char c : path) {
-      quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    quoted += "'";
-    std::system(("xdg-open " + quoted + " >/dev/null 2>&1 &").c_str());
-  #endif
+    fan::open_with_system(path);
   }
 
   // a copy of a file where the user picks

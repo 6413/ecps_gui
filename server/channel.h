@@ -598,12 +598,18 @@ void Channel_SendSessionList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_Channel
   }
 }
 
-void Channel_SendChannelList(NET_TCP_peer_t *peer, uint32_t ID) {
+// one who came by a stream link is told only of the channel the link leads to
+void Channel_SendChannelList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_SessionID_t Viewer) {
+  auto &viewer = g_pile->SessionList[Viewer];
   std::vector<Protocol_S2C_t::ChannelInfo_t> infos;
   auto nr = g_pile->ChannelList.GetNodeFirst();
   while (nr != g_pile->ChannelList.dst) {
     auto n = g_pile->ChannelList.GetNodeByReference(nr);
     Protocol_ChannelID_t channel_id(nr);
+    if (viewer.CameByLink && viewer.CameToChannel != channel_id.i) {
+      nr = n->NextNodeReference;
+      continue;
+    }
 
     Protocol_S2C_t::ChannelInfo_t info{};
     info.ChannelID = channel_id;
@@ -646,8 +652,8 @@ void Channel_BroadcastSessionList(Protocol_ChannelID_t ChannelID) {
 }
 
 void Channel_BroadcastChannelList() {
-  ForEachConnectedSession([](NET_TCP_peer_t *peer, Protocol_SessionID_t) {
-    Channel_SendChannelList(peer, 0);
+  ForEachConnectedSession([](NET_TCP_peer_t *peer, Protocol_SessionID_t Viewer) {
+    Channel_SendChannelList(peer, 0, Viewer);
   });
 }
 

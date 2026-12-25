@@ -561,6 +561,10 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       detail = fan::tr("Connect to a server to see its channels");
       action = 3;
     }
+    else if (ecps_backend.link_inactive) {
+      title = fan::tr("This link is not on");
+      detail = fan::tr("Its maker ended it or is away. Try again later or ask for a new one");
+    }
     else {
       title = fan::tr("Not in a channel");
       detail = fan::tr("Join or create one in the channels panel");

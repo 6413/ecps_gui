@@ -1,11 +1,13 @@
 // Clipboard helpers for the chat.
 #include "gui_std.h" // precompiled, first
-#define ECPS_CORE_ONLY
-#include "app_state.h"
 #if !defined(_WIN32)
-// clang doesn't see these two through the ecps.core import here (MSVC does): the header itself, the same entities
+// clang doesn't see these two through the ecps.core import here (MSVC does): the header itself, the same entities.
+// Before that import, clang takes a header the module has too only in this order
+import fan;
 #include "expected_task.h"
 #endif
+#define ECPS_CORE_ONLY
+#include "app_state.h"
 
 
 #if defined(_WIN32)
@@ -202,34 +204,20 @@ bool clipboard_set_image(const std::string& path, void* window) {
 
 
 #if !defined(_WIN32)
-// an image on the clipboard on Linux: Wayland's wl-paste, or xclip on X11. The window library only gives text, so
-// the programs are asked for a PNG. Empty if there is none, or neither program is installed
+// an image on the clipboard, saved for the chat. Empty if there is none
 std::string clipboard_image_file() {
+  auto png = fan::get_clipboard_image();
+  if (png.empty()) {
+    return {};
+  }
   std::error_code ec;
   auto folder = std::filesystem::temp_directory_path(ec) / "ecps";
   std::filesystem::create_directories(folder, ec);
   auto path = folder / ("image-" + std::to_string((long long)std::time(nullptr)) + ".png");
-  const std::string out = "\"" + path.string() + "\"";
-  const char* commands[] = {
-    "wl-paste --no-newline --type image/png",
-    "xclip -selection clipboard -t image/png -o",
-  };
-  for (const char* command : commands) {
-    // only when the clipboard really has an image: the programs say a wrong type with a failure and no output
-    std::string full = std::string(command) + " > " + out + " 2>/dev/null";
-    if (std::system(full.c_str()) != 0) {
-      continue;
-    }
-    std::ifstream in(path, std::ios::binary);
-    std::uint8_t head[8] = {};
-    in.read((char*)head, 8);
-    static const std::uint8_t signature[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
-    if (in.gcount() == 8 && std::memcmp(head, signature, 8) == 0) {
-      return path.string();
-    }
-  }
-  std::filesystem::remove(path, ec);
-  return {};
+  std::ofstream out(path, std::ios::binary);
+  out.write((const char*)png.data(), (std::streamsize)png.size());
+  out.close();
+  return out ? path.string() : std::string();
 }
 
 // asking for the picture takes a clipboard program here, so there is no quick check: the read is always tried in the
@@ -238,8 +226,7 @@ bool clipboard_has_image() {
   return false;
 }
 
-// a picture from the chat onto the clipboard: Wayland's wl-copy or xclip on X11, as PNG. Those programs stay in the
-// background holding it (both fork by themselves), so this returns right away
+// a picture from the chat onto the clipboard, as PNG
 bool clipboard_set_image(const std::string& path, void*) {
   std::string png = path;
   std::error_code ec;
@@ -256,16 +243,7 @@ bool clipboard_set_image(const std::string& path, void*) {
     png = (std::filesystem::temp_directory_path(ec) / "ecps_clipboard.png").string();
     fan::stb::write(png, loaded->data.get(), fan::vec2i((int)loaded->size.x, (int)loaded->size.y), loaded->channels);
   }
-  // single quotes around the path, a quote in it closed and escaped
-  std::string quoted = "'";
-  for (char c : png) {
-    quoted += c == '\'' ? std::string("'\''") : std::string(1, c);
-  }
-  quoted += "'";
-  bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
-  std::string command = wayland ? "wl-copy --type image/png < " + quoted + " 2>/dev/null" :
-    "xclip -selection clipboard -t image/png -i " + quoted + " 2>/dev/null";
-  return std::system(command.c_str()) == 0;
+  return fan::set_clipboard_image(png);
 }
 #endif
 

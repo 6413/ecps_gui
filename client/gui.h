@@ -230,6 +230,10 @@ struct ecps_gui_t {
         port = config["server"]["port"];
       }
     }
+    if (std::string_view start = ecps_backend.start_server; start.rfind(':') != std::string_view::npos) {
+      ip = start.substr(0, start.rfind(':'));
+      port = start.substr(start.rfind(':') + 1);
+    }
     if (ip.size() && port.size()) {
       backend_queue([=]() -> fan::event::task_t {
         auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
@@ -237,6 +241,10 @@ struct ecps_gui_t {
           co_return;
         }
         if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
+          co_return;
+        }
+        // the link's own channel is asked for once we are in it
+        if (ecps_backend.came_by_link()) {
           co_return;
         }
         // no channel is made for you, pick one from the list or make your own with "Add new"

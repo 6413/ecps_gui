@@ -891,6 +891,89 @@ inline struct ecps_backend_t {
     }
   }
 
+  // ---- someone else's stream link ----
+  // The program was started with one ("ecps <link>", the web page passes its own): after every login it gets us into
+  // its channel, without the password, and its maker's stream is the one watched
+  struct opened_link_t {
+    std::optional<std::array<std::uint8_t, Protocol::LinkKeySize>> key;
+    std::uint32_t request_id = (std::uint32_t)-1;
+    std::uint32_t streamer = 0; // the session of its maker, 0 until the server said it
+    bool select = false; // the gui goes to its channel, once
+    Protocol_ChannelID_t channel_id = 0;
+  } opened_link; // under link_mutex
+  std::atomic<bool> link_inactive {false}; // the server knows no such link: it was ended, or its maker is away
+  // the server to connect to at the start instead of the saved one: "ecps --server=ip:port"
+  std::string start_server;
+
+  bool open_stream_link(std::string_view text) {
+    std::size_t at = text.rfind("#s=");
+    if (at == std::string_view::npos || text.size() - at - 3 != Protocol::LinkKeySize * 2) {
+      return false;
+    }
+    std::array<std::uint8_t, Protocol::LinkKeySize> key;
+    for (std::size_t i = 0; i < key.size(); ++i) {
+      const char* digits = text.data() + at + 3 + i * 2;
+      if (auto [end, error] = std::from_chars(digits, digits + 2, key[i], 16); error != std::errc() || end != digits + 2) {
+        return false;
+      }
+    }
+    std::lock_guard<std::mutex> lock(link_mutex);
+    opened_link = {};
+    opened_link.key = key;
+    return true;
+  }
+  bool came_by_link() const {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    return opened_link.key.has_value();
+  }
+  std::uint32_t link_streamer() const {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    return opened_link.streamer;
+  }
+  void forget_opened_link() {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    opened_link = {};
+  }
+  // the channel to go to, once
+  std::optional<Protocol_ChannelID_t> take_link_channel() {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    if (!std::exchange(opened_link.select, false)) {
+      return std::nullopt;
+    }
+    return opened_link.channel_id;
+  }
+  fan::event::task_t join_opened_link() {
+    Protocol_C2S_t::JoinChannelLink_t rest;
+    {
+      std::lock_guard<std::mutex> lock(link_mutex);
+      if (!opened_link.key) {
+        co_return;
+      }
+      std::memcpy(rest.Key, opened_link.key->data(), sizeof(rest.Key));
+      opened_link.streamer = 0;
+    }
+    link_inactive = false;
+    std::uint32_t id = co_await tcp_write(Protocol_C2S_t::JoinChannelLink, &rest, sizeof(rest));
+    std::lock_guard<std::mutex> lock(link_mutex);
+    opened_link.request_id = id;
+  }
+  // the server's answer to it: true when this was one
+  bool on_link_joined(std::uint32_t request_id, Protocol_ChannelID_t channel_id) {
+    {
+      std::lock_guard<std::mutex> lock(link_mutex);
+      if (!opened_link.key || opened_link.request_id != request_id || find_channel(channel_id)) {
+        return false;
+      }
+      opened_link.channel_id = channel_id;
+      opened_link.select = true;
+    }
+    channel_info_t ci;
+    ci.join_request_id = request_id;
+    channel_added(channel_id, std::move(ci));
+    did_just_join = true;
+    return true;
+  }
+
   // ---- who wrote a chat message, over sessions ----
   // a secret of this install (config "author_key"): the server keeps a hash of it with each message sent, so the
   // messages stay ours to edit and delete after a restart, an update or a reconnect. Over udp with every keep
@@ -1139,19 +1222,11 @@ inline struct ecps_backend_t {
     else {
       ci.join_request_id = co_await tcp_write(Protocol_C2S_t::JoinChannel, &channel_id, sizeof(channel_id));
     }
-    ci.channel_id = channel_id;
-    ci.joined_at.start();
     ci.is_own = is_own_channel;
-    channel_info.emplace_back(ci);
+    channel_added(channel_id, std::move(ci));
     if (auto it = std::find(joins_on_the_way.begin(), joins_on_the_way.end(), key); it != joins_on_the_way.end()) {
       joins_on_the_way.erase(it);
     }
-    voice_probes.set((std::uint32_t)channel_id.i, 0, 5);
-    chat_probes.set((std::uint32_t)channel_id.i, 0,
-      Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Chat_Probe_t>());
-    draw_probes.set((std::uint32_t)channel_id.i, 0,
-      Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Draw_t>());
-    view_need_keyframe = true;
     co_await send_idr_request(channel_id);
     did_just_join = !is_own_channel;
   }
@@ -1905,6 +1980,19 @@ inline struct ecps_backend_t {
   std::vector<channel_info_t> channel_info;
   // joins written to the server but not yet in channel_info: a second join of the same channel meanwhile is not sent
   std::vector<std::uint32_t> joins_on_the_way;
+
+  // joined, or on the way: what every join sets up
+  void channel_added(Protocol_ChannelID_t channel_id, channel_info_t ci) {
+    ci.channel_id = channel_id;
+    ci.joined_at.start();
+    channel_info.emplace_back(std::move(ci));
+    voice_probes.set((std::uint32_t)channel_id.i, 0, 5);
+    chat_probes.set((std::uint32_t)channel_id.i, 0,
+      Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Chat_Probe_t>());
+    draw_probes.set((std::uint32_t)channel_id.i, 0,
+      Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Draw_t>());
+    view_need_keyframe = true;
+  }
 
   channel_info_t* find_channel(Protocol_ChannelID_t channel_id) {
     for (auto& channel : channel_info) {

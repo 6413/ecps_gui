@@ -1,2 +1,0 @@
-build/
-# dist is kept: the server (and Oracle, which builds from git) serves it as the main web page

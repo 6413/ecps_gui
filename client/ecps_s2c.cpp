@@ -126,6 +126,7 @@ ecps_backend_t::ecps_backend_t() {
     co_await backend.udp_write(0, ProtocolUDP::C2S_t::KeepAlive, {}, 0, 0);
     // at once, so the first messages of this session already carry it
     co_await backend.send_author_key();
+    co_await backend.join_opened_link();
   };
 
   s2c(CreateChannel_OK) {
@@ -143,6 +144,10 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(JoinChannel_OK) {
     s2c_read(JoinChannel_OK);
+    if (backend.on_link_joined(base.ID, msg->ChannelID)) {
+      (void)co_await ecps_expected(backend.request_channel_list());
+      (void)co_await ecps_expected(backend.request_channel_session_list(msg->ChannelID));
+    }
     // the join this answers, by its request: an auto join without a password can be on its way next to the one with it
     ecps_backend_t::channel_info_t* answered = nullptr;
     for (auto& entry : backend.channel_info) {
@@ -178,6 +183,10 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(JoinChannel_Error) {
     s2c_read(JoinChannel_Error);
+    if (msg->Reason == Protocol::JoinChannel_Error_Reason_t::LinkInactive) {
+      backend.link_inactive = true;
+      co_return;
+    }
     // the channel was added when the join was sent, it has to go again
     for (const auto& channel : backend.channel_info) {
       if (channel.join_request_id == base.ID) {
@@ -433,6 +442,12 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(Channel_Link) {
     s2c_read(Channel_Link);
+    // the answer to one who came by a link: whose stream it is
+    if (msg->On != 0 && msg->Session.i != backend.session_id.i) {
+      std::lock_guard<std::mutex> lock(backend.link_mutex);
+      backend.opened_link.streamer = (std::uint32_t)msg->Session.i;
+      co_return;
+    }
     std::string address(std::begin(msg->Address), std::find(std::begin(msg->Address), std::end(msg->Address), 0));
     backend.on_stream_link(msg->On != 0, std::move(address));
     co_return;

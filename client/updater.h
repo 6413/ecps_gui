@@ -449,6 +449,10 @@ struct updater_t {
   // count against the 60 an hour its API allows without an account (the API is what check() reads); only when one
   // of them shows something new does the full check() run. A background look that fails changes nothing on screen
   void auto_check() {
+    // without curl, git or nix there is nothing to look with, and nothing to install
+    if (!fan::can_start_programs) {
+      return;
+    }
     auto now = std::chrono::steady_clock::now();
     if (auto_check_running.load() || now < next_auto_check) {
       return;

@@ -269,6 +269,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"No answer: the server needs an update for links", "Ei vastausta: palvelin pitää päivittää linkkejä varten"},
   {"Whoever opens it in a browser watches your stream right away, without an account or the channel's password. They can't control your computer", "Linkin avannut näkee striimisi heti selaimessa, ilman tunnusta tai kanavan salasanaa. Hän ei voi ohjata konettasi"},
   {"The link stops working and those who came by it are sent out", "Linkki lakkaa toimimasta ja sillä tulleet poistetaan kanavalta"},
+  {"This link is not on", "Tämä linkki ei ole päällä"},
+  {"Its maker ended it or is away. Try again later or ask for a new one", "Sen tekijä lopetti sen tai on poissa. Kokeile myöhemmin uudelleen tai pyydä uusi"},
   {"Sharing their screen", "Jakaa näyttöään"},
   {"Leave the voice chat", "Poistu puhekanavalta"},
   {"Join the voice chat (your mic starts muted)", "Liity puhekanavalle (mikrofonisi on aluksi mykistetty)"},

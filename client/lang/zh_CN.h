@@ -269,6 +269,8 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"No answer: the server needs an update for links", "没有回应：服务器需要更新才能使用链接"},
   {"Whoever opens it in a browser watches your stream right away, without an account or the channel's password. They can't control your computer", "任何人在浏览器中打开它即可立即观看你的直播，无需账号或频道密码。他们无法控制你的电脑"},
   {"The link stops working and those who came by it are sent out", "链接将失效，通过它进入的人会被移出"},
+  {"This link is not on", "此链接未开启"},
+  {"Its maker ended it or is away. Try again later or ask for a new one", "创建者已关闭它或不在线。请稍后再试，或索取新链接"},
   {"Sharing their screen", "正在共享屏幕"},
   {"Leave the voice chat", "离开语音聊天"},
   {"Join the voice chat (your mic starts muted)", "加入语音聊天（你的麦克风开始时为静音）"},

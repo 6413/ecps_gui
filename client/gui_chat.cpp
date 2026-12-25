@@ -2358,9 +2358,11 @@ void render_thread_t::ecps_gui_t::render_chat_file_actions(const std::string& te
       if (gui::button(fan::tr("Open##chat_file_open") + id)) {
         chat_open_path(kept);
       }
-      gui::same_line();
-      if (gui::button(fan::tr("Show in folder##chat_file_folder") + id)) {
-        chat_open_path(ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(kept).parent_path()));
+      if (fan::can_start_programs) {
+        gui::same_line();
+        if (gui::button(fan::tr("Show in folder##chat_file_folder") + id)) {
+          chat_open_path(ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(kept).parent_path()));
+        }
       }
       return;
     }
@@ -2383,9 +2385,11 @@ void render_thread_t::ecps_gui_t::render_chat_file_actions(const std::string& te
       if (gui::button(fan::tr("Open##chat_file_open") + id)) {
         chat_open_path(found->path);
       }
-      gui::same_line();
-      if (gui::button(fan::tr("Show in folder##chat_file_folder") + id)) {
-        chat_open_path(ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(found->path).parent_path()));
+      if (fan::can_start_programs) {
+        gui::same_line();
+        if (gui::button(fan::tr("Show in folder##chat_file_folder") + id)) {
+          chat_open_path(ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(found->path).parent_path()));
+        }
       }
     }
     else if (ecps_backend_t::file_state_finished(found->state)) {

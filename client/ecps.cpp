@@ -23,6 +23,16 @@ int main(int argc, char** argv) {
   if (argc >= 2 && std::string_view(argv[1]) == "--make-update") {
     return make_update_command(argc, argv);
   }
+  // a stream link to open, and the server it is on
+  for (int i = 1; i < argc; ++i) {
+    std::string_view arg = argv[i];
+    if (arg.starts_with("--server=")) {
+      ecps_backend.start_server = arg.substr(9);
+    }
+    else {
+      ecps_backend.open_stream_link(arg);
+    }
+  }
 #if defined(_WIN32)
   // config.json, the settings, known_hosts, fonts and chats are found next to the exe. Started from the Start menu
   // search or a shortcut, Windows can give another working folder and the app would read and write somewhere else

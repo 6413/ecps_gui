@@ -725,7 +725,7 @@ case Protocol_C2S_t::Channel_ScreenShare_Share_InformationToViewCursor:{
   goto StateDone_gt;
 }
 case Protocol_C2S_t::RequestChannelList: {
-  Channel_SendChannelList(peer, BasePacket->ID);
+  Channel_SendChannelList(peer, BasePacket->ID, SessionID);
   
   goto StateDone_gt;
 }

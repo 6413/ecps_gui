@@ -17,7 +17,7 @@
   #include <sys/stat.h>
   #include <unistd.h>
 #endif
-#include <filesystem> // web_gateway.h: before the imports, a later include clashes with them
+#include <filesystem> // web_page.h: before the imports, a later include clashes with them
 
 // WITCH EV (the TCP/UDP loop) on libuv everywhere, which fan.event uses anyway: no libev needed on Linux
 #define EV_set_backend 1
@@ -40,8 +40,9 @@ import fan.event.types;
 import fan.time;
 import fan.print;
 import fan.network.crypto;
+import fan.network.web_relay;
 
-#include "web_gateway.h"
+#include "web_page.h"
 
 #include "Base.h"
 #include "../client/version.h"
@@ -783,7 +784,11 @@ int main(int argc, char** argv) {
   /* commands come from a terminal or a pipe. Under systemd stdin is /dev/null, which libuv (WITCH EV) can't poll:
      watching it aborted the server at start */
   bool stdin_pollable = true;
-#if !defined(_WIN32)
+#if defined(_WIN32)
+  // only a console: the read of anything else (a pipe, no input at all) aborted the server at its first event
+  DWORD console_mode;
+  stdin_pollable = GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &console_mode) != 0;
+#else
   {
     struct stat stdin_stat;
     stdin_pollable = isatty(0) || (fstat(0, &stdin_stat) == 0 &&
@@ -838,8 +843,7 @@ int main(int argc, char** argv) {
   EV_event_start(&g_pile->listener, &g_pile->TCP->ev);
 
   // the web page ships with the server and runs with it
-  web_gateway::start(&g_pile->listener, port);
-  std::atexit(web_gateway::stop);
+  web_page::start(g_pile->listener.loop, port, argv[0]);
 
   g_pile->InputSize = 0;
 

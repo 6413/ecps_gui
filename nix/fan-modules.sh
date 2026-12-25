@@ -23,7 +23,7 @@ while IFS= read -r file; do
   if [[ -n $name ]]; then
     file_of[$name]=$file
   fi
-done < <(cd "$fan_src" && find fan -name '*.ixx' | sort)
+done < <(cd "$fan_src" && find fan -name '*.ixx' -not -path 'fan/web/*' | sort)
 
 declare -A seen
 queue=()

@@ -563,6 +563,13 @@ void render_thread_t::ecps_gui_t::remember_last_channel(const std::string& name)
   }
 
 void render_thread_t::ecps_gui_t::update_auto_join() {
+    // one who came by a stream link is there for that stream: no other channel is joined, nor is this one kept as the last
+    if (ecps_backend.came_by_link()) {
+      if (auto channel = ecps_backend.take_link_channel()) {
+        selected_channel_id = *channel;
+      }
+      return;
+    }
     {
       std::lock_guard<std::mutex> lock(ecps_backend.rejoin_mutex);
       for (auto& name : ecps_backend.rejoin_after_reconnect) {
@@ -1233,7 +1240,12 @@ void render_thread_t::ecps_gui_t::update_watch() {
       return;
     }
     const streamer_option_t* pick = &options.front();
+    std::uint32_t linked = ecps_backend.link_streamer();
     for (const auto& option : options) {
+      if (linked && option.session == linked) {
+        pick = &option;
+        break;
+      }
       if (option.channel.i == selected_channel_id.i) {
         pick = &option;
         break;
