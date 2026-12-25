@@ -111,7 +111,7 @@
         continue;
       }
       selected_channel_id = channel.channel_id;
-      set_watch(channel.channel_id, others.front());
+      set_watch(channel.channel_id, others.front(), true);
       if (window_handler.current_tab == 0) {
         window_handler.main_tab = 1;
       }

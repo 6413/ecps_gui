@@ -250,7 +250,8 @@
     return options;
   }
 
-  void set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source);
+  // by_itself: not picked by the user, so who they picked before is not forgotten
+  void set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source, bool by_itself = false);
 
 
   // keeps what is watched sensible: still sharing, else the next one (the selected channel's first)
@@ -316,6 +317,12 @@
   bool watch_active = false;
   std::uint32_t watch_channel = 0;
   std::uint32_t watch_source = 0;
+  std::string watch_name; // of the one watched, as last seen
+  // The one watched left while watched: an update of theirs, a lost connection. They come back with a new session, so
+  // the name says who it is (the server has each once). Back to them when they share again within 5 minutes
+  std::string watch_return;
+  std::chrono::steady_clock::time_point watch_return_at;
+  void remember_watched();
   // Nobody picked: no stream comes. The server is told to send this client its own screen, which it never sends
   // back, so nothing comes and an older server needs no change. The channels it was told in
   bool watch_nobody = false;

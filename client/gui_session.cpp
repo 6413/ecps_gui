@@ -1132,6 +1132,7 @@ void render_thread_t::ecps_gui_t::set_watch_nobody() {
     ecps_flick("watching nobody");
     watch_nobody = true;
     watch_nobody_sent.clear();
+    watch_return.clear();
     watch_active = false;
     if (show_own_stream) {
       set_own_stream_shown(false);
@@ -1143,12 +1144,16 @@ void render_thread_t::ecps_gui_t::set_watch_nobody() {
     update_watch();
   }
 
-void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
+void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source, bool by_itself) {
     ecps_flick("watching session {} in channel {} (before: {}session {} in channel {})", source, (int)channel_id.i,
       watch_active ? "" : "nothing, ", watch_source, watch_channel);
     watch_nobody = false;
     watch_nobody_sent.clear();
     watch_active = true;
+    if (!by_itself) {
+      watch_return.clear();
+    }
+    watch_name.clear();
     watch_channel = (std::uint32_t)channel_id.i;
     watch_source = source;
     ecps_backend.view_resync = true;
@@ -1214,8 +1219,18 @@ void render_thread_t::ecps_gui_t::update_stale_picture() {
     }
   }
 
+void render_thread_t::ecps_gui_t::remember_watched() {
+    // who was watched first stays the one to go back to, also when the one shown meanwhile leaves too
+    if (!watch_active || !watch_return.empty() || watch_name.empty() || watch_name == fan::trf("user {}", watch_source)) {
+      return;
+    }
+    watch_return = watch_name;
+    watch_return_at = std::chrono::steady_clock::now();
+  }
+
 void render_thread_t::ecps_gui_t::update_watch() {
     if (ecps_backend.session_id.i == 0) {
+      remember_watched();
       watch_active = false;
       // a new connection starts watching again
       watch_nobody = false;
@@ -1235,12 +1250,29 @@ void render_thread_t::ecps_gui_t::update_watch() {
       return;
     }
     auto options = streamer_options();
-    if (watch_active) {
+    if (!watch_return.empty() && std::chrono::steady_clock::now() - watch_return_at > std::chrono::minutes(5)) {
+      watch_return.clear();
+    }
+    if (!watch_return.empty()) {
       for (const auto& option : options) {
-        if ((std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
+        if (option.name == watch_return) {
+          watch_return.clear();
+          if (!watch_active || (std::uint32_t)option.channel.i != watch_channel || option.session != watch_source) {
+            ecps_flick("the one watched before is back");
+            set_watch(option.channel, option.session, true);
+          }
           return;
         }
       }
+    }
+    if (watch_active) {
+      for (const auto& option : options) {
+        if ((std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
+          watch_name = option.name;
+          return;
+        }
+      }
+      remember_watched();
     }
     if (options.empty()) {
       watch_active = false;
@@ -1258,7 +1290,7 @@ void render_thread_t::ecps_gui_t::update_watch() {
         break;
       }
     }
-    set_watch(pick->channel, pick->session);
+    set_watch(pick->channel, pick->session, true);
   }
 
 void render_thread_t::ecps_gui_t::update_stream_state() {
