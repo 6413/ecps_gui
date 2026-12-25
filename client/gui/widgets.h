@@ -153,7 +153,7 @@
       bool ctrl = engine.window.is_key_down(fan::key_left_control) || engine.window.is_key_down(fan::key_right_control);
       // in full screen there is nothing else for the wheel to do: it zooms without Ctrl
       bool zoom_mod = ctrl || fullscreen;
-      if (over) {
+      if (over && rt->network_frame.get_image() != engine.default_texture) {
         gui::use_ctrl_wheel();
       }
       // the wheel over your own preview makes it bigger or smaller (where it was last frame)

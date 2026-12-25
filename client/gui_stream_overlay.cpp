@@ -574,15 +574,13 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     f32_t sign = gui::get_font_size() * 3.2f;
     gui::draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, area.y * 0.5f - gui::get_font_size() * 1.8f - sign * 0.5f),
       sign, gui::with_style_alpha(0xff383838u));
-    fan::vec2 detail_size = gui::calc_text_size(detail);
     {
       gui::text_scale_t big(1.3f, gui::font::bold);
       fan::vec2 title_size = gui::calc_text_size(title);
       gui::set_cursor_pos(fan::vec2((area.x - title_size.x) / 2, area.y / 2 - title_size.y));
       gui::text(title);
     }
-    gui::set_cursor_pos_x((area.x - detail_size.x) / 2);
-    gui::text_disabled(detail);
+    gui::text_centered_disabled(detail);
     if (action == 0) {
       return;
     }
