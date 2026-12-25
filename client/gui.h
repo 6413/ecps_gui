@@ -405,6 +405,9 @@ struct ecps_gui_t {
 
   // mini player: the window shrinks to the stream alone, kept above other windows in a corner of the screen
   void set_mini_player(bool on) {
+    if (on && !fan::window_t::moves_itself) {
+      return;
+    }
     if (on == is_mini_player) {
       return;
     }

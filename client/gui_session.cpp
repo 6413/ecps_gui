@@ -50,13 +50,16 @@ void render_thread_t::ecps_gui_t::update_username() {
   }
 
 void render_thread_t::ecps_gui_t::render_username_popup() {
+    f32_t popup_width = std::max(380.f, gui::get_font_size() * 20.f);
     if (username_popup_requested) {
       username_popup_requested = false;
       username_input = ecps_backend.get_current_username();
       username_error.clear();
-      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(190, 90));
+      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(popup_width / 2, 90));
       gui::open_popup(fan::tr("Change name###change_name"));
     }
+    // a width of its own: on its first frame the wrapped text made it as high as the window, and it went to the top
+    gui::set_next_window_size(fan::vec2(popup_width, 0.f));
     if (!gui::begin_popup(fan::tr("Change name###change_name"))) {
       return;
     }
@@ -115,6 +118,8 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
       std::pow(shown_bg.r, 2.2f) * 2.f, std::pow(shown_bg.g, 2.2f) * 2.f, std::pow(shown_bg.b, 2.2f) * 2.f, 0.98f));
     gui::push_style_color(gui::col_text, fan::color(0.9f, 0.9f, 0.9f, 1.f));
     gui::push_style_color(gui::col_text_disabled, fan::color(0.6f, 0.6f, 0.65f, 1.f));
+    // a width of its own, see render_username_popup
+    gui::set_next_window_size(fan::vec2(std::max(380.f, gui::get_font_size() * 20.f), 0.f));
     if (!gui::begin_popup_modal(fan::tr("New channel###new_channel"), gui::window_flags_always_auto_resize | gui::window_flags_no_saved_settings)) {
       gui::pop_style_color(3);
       return;
@@ -180,13 +185,15 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
     if (open_now) {
       password_popup_open = true;
       password_input.clear();
-      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(190, 80));
+      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(std::max(380.f, gui::get_font_size() * 20.f) / 2, 80));
       gui::open_popup(fan::tr("Channel password###channel_password"));
     }
     if (!password_popup_open) {
       return;
     }
     // modal: it stays in front, and open, until Join or Cancel
+    // a width of its own, see render_username_popup
+    gui::set_next_window_size(fan::vec2(std::max(380.f, gui::get_font_size() * 20.f), 0.f));
     if (!gui::begin_popup_modal(fan::tr("Channel password###channel_password"), gui::window_flags_always_auto_resize | gui::window_flags_no_saved_settings)) {
       password_popup_open = false;
       return;
@@ -1356,7 +1363,7 @@ void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
       return;
     }
 
-    f32_t picker_width = std::max(180.f, gui::calc_text_size(watch_preview(options)).x + frame_height * 1.8f);
+    f32_t picker_width = std::min<f32_t>(std::max(180.f, gui::calc_text_size(watch_preview(options)).x + frame_height * 1.8f), area_size.x - 16.f);
     gui::push_style_var(gui::style_var_alpha, std::max(top_overlay_alpha, 0.02f));
     gui::set_cursor_pos(fan::vec2(area_size.x - picker_width - 14.f, 10.f + stream_top_offset() + gui::get_scroll_y()));
     render_watch_picker(picker_width);

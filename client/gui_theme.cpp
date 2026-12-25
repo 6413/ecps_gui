@@ -498,9 +498,10 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     settings_section_icon(icon_e::palette, fan::tr("THEMES"));
     settings_group_begin();
     f32_t swatch = std::round(gui::get_frame_height() * 1.15f);
+    f32_t line_end = gui::get_cursor_screen_pos().x + gui::get_content_region_avail().x;
     const auto& presets = theme_presets();
     for (std::size_t i = 0; i < presets.size(); ++i) {
-      if (i > 0 && gui::get_content_region_avail().x >= swatch + 10.f) {
+      if (i > 0 && gui::get_item_rect_max().x + gui::get_style().ItemSpacing.x + swatch <= line_end) {
         gui::same_line();
       }
       fan::vec2 at = gui::get_cursor_screen_pos();
@@ -599,7 +600,12 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         });
       }
       if (has_image) {
-        gui::same_line(0, 6.f);
+        // under it when both do not fit beside the label
+        f32_t line_end = gui::get_cursor_screen_pos().x + gui::get_content_region_avail().x;
+        f32_t remove_width = gui::calc_text_size(fan::tr("Remove##theme_background_image"), nullptr, true).x + gui::get_style().FramePadding.x * 2.f;
+        if (gui::get_item_rect_max().x + 6.f + remove_width <= line_end) {
+          gui::same_line(0, 6.f);
+        }
         if (gui::button(fan::tr("Remove##theme_background_image"))) {
           // background_image_loaded keeps the old path: emptied too, the two matched and the picture stayed up
           background_image.clear();
@@ -626,7 +632,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
           info.channels = 4;
           previews[i] = owner->engine.image_load(info, builtin_background_properties());
         }
-        if (i > 0 && gui::get_content_region_avail().x >= size.x + 8.f) {
+        if (i > 0 && gui::get_item_rect_max().x + gui::get_style().ItemSpacing.x + size.x <= line_end) {
           gui::same_line(0, 6.f);
         }
         std::string id = std::string("builtin:") + builtin_backgrounds[i].name;

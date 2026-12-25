@@ -502,7 +502,8 @@ void render_thread_t::ecps_gui_t::render_emoji_picker() {
         }
       }
     }
-    gui::set_next_window_size(fan::vec2(gui::get_frame_height() * 13.f, gui::get_frame_height() * 12.f));
+    fan::vec2 screen = gui::get_io().DisplaySize;
+    gui::set_next_window_size(fan::vec2(std::min(gui::get_frame_height() * 13.f, screen.x - 16.f), std::min(gui::get_frame_height() * 12.f, screen.y - 16.f)));
     if (!gui::begin_popup("##emoji_picker")) {
       return;
     }
@@ -570,9 +571,17 @@ void render_thread_t::ecps_gui_t::render_emoji_picker() {
       grid(recent_emojis);
       gui::separator();
     }
-    if (gui::begin_tab_bar("##emoji_categories")) {
+    // as much around each icon as there is room for: they were cut off
+    f32_t tab_room = gui::get_content_region_avail().x / categories.size() - gui::get_style().ItemInnerSpacing.x - gui::get_font_size() - 2.f;
+    fan::vec2 tab_padding(std::clamp(std::floor(tab_room * 0.5f), 1.f, gui::get_style().FramePadding.x), gui::get_style().FramePadding.y);
+    gui::push_style_var(gui::style_var_frame_padding, tab_padding);
+    bool categories_open = gui::begin_tab_bar("##emoji_categories");
+    gui::pop_style_var();
+    if (categories_open) {
       for (const auto& category : categories) {
+        gui::push_style_var(gui::style_var_frame_padding, tab_padding);
         bool open = gui::begin_tab_item(utf8_of_codepoint(category.icon) + "##" + category.name, nullptr, gui::tab_item_flags_no_tooltip);
+        gui::pop_style_var();
         if (gui::is_item_hovered()) {
           gui::set_tooltip(category.name);
         }
@@ -2773,7 +2782,13 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
       return;
     }
     int flat_bar = gui::push_flat_tab(true);
+    // in a narrow panel the icons come closer together, one cut short left stray dots beside it
+    f32_t tab_pad = std::clamp(std::floor((gui::get_content_region_avail().x / 6.f - gui::get_font_size() * 1.3f -
+      gui::get_style().ItemInnerSpacing.x - 6.f) * 0.5f), 1.f, gui::get_style().FramePadding.x);
+    fan::vec2 tab_padding(tab_pad, gui::get_style().FramePadding.y);
+    gui::push_style_var(gui::style_var_frame_padding, tab_padding);
     bool settings_tabs_open = gui::begin_tab_bar("SettingsTabs");
+    gui::pop_style_var();
     gui::pop_style_color(flat_bar);
     if (settings_tabs_open) {
       // each tab with a small icon before its name, as the Lantern launcher's menu has. The icon is at the tab's left,
@@ -2788,7 +2803,7 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
       f32_t names = 0.f, icons = 0.f;
       for (const char* key : {"Stream", "Camera", "Audio", "Chat", "Profile", "Theme"}) {
         names += gui::calc_text_size(fan::tr(key)).x;
-        icons += icon_room + gui::get_style().FramePadding.x * 2.f + gui::get_style().ItemInnerSpacing.x + 2.f;
+        icons += icon_room + tab_pad * 2.f + gui::get_style().ItemInnerSpacing.x + 2.f;
       }
       f32_t tabs_room = gui::get_content_region_avail().x;
       bool all_names = icons + names <= tabs_room;
@@ -2803,10 +2818,12 @@ void render_thread_t::ecps_gui_t::render_settings_search() {
         label += "###";
         label += key;
         int flat = gui::push_flat_tab(open_tab == key);
+        gui::push_style_var(gui::style_var_frame_padding, tab_padding);
         bool open = gui::begin_tab_item(label, nullptr, flags | gui::tab_item_flags_no_tooltip); // its own tooltip has the icon's spaces in it
+        gui::pop_style_var();
         gui::pop_style_color(flat);
         fan::vec2 min = gui::get_item_rect_min(), max = gui::get_item_rect_max();
-        fan::vec2 c(named ? min.x + gui::get_style().FramePadding.x + icon_size * 0.5f : (min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+        fan::vec2 c(named ? min.x + tab_pad + icon_size * 0.5f : (min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
         if (!named && gui::is_item_hovered()) {
           gui::set_tooltip(fan::tr(key));
         }

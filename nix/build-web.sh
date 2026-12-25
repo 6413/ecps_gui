@@ -23,5 +23,6 @@ python3 -u web/build.py $(ls "$client"/*.cpp | grep -v gui_pch) --engine $mode -
   --title=ecps --args=--server=127.0.0.1:43254 --out="$WORK" \
   --data="$client/fonts@/data/fonts,$client/images@/data/images,$FAN/icons@/data/icons"
 mkdir -p "$OUT"
-cp "$WORK"/index.html "$WORK"/index.js "$WORK"/index.wasm "$WORK"/index.data "$OUT"/
+# all of them: index.aw.js and index.ww.js are the sound's, without them the page is silent
+cp "$WORK"/index.* "$OUT"/
 echo "the page is in $OUT"

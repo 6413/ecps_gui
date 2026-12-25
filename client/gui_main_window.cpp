@@ -15,6 +15,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
       gui::set_next_window_pos(window_pos);
       gui::set_next_window_size(window_size);
       gui::set_next_window_bg_alpha(0.99);
+      // the chat's field gets the keyboard while its panel still slides in from outside: the window went after it
+      gui::set_next_window_scroll(0);
       gui.push_theme();
       if (gui::begin(fan::tr("Channel Browser###channel_browser"), &p_open,
         gui::window_flags_no_docking |
@@ -389,7 +391,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         channels_browsing = false;
       }
       joined_seen = ecps_backend.channel_info.size();
-      bool has_selection = gui_ptr->selected_channel_id.i != (uint16_t)-1;
+      // one that was deleted meanwhile, or a server that is gone, is no selection
+      bool has_selection = ecps_backend.is_channel_available(gui_ptr->selected_channel_id) || ecps_backend.is_channel_joined(gui_ptr->selected_channel_id);
       bool already_in_selected = has_selection && ecps_backend.is_channel_joined(gui_ptr->selected_channel_id);
       if (already_in_selected && !channels_browsing) {
         render_joined_channel_view();
@@ -509,7 +512,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
-      bool has_selection = gui_ptr->selected_channel_id.i != (uint16_t)-1;
+      // one that was deleted meanwhile, or a server that is gone, is no selection
+      bool has_selection = ecps_backend.is_channel_available(gui_ptr->selected_channel_id) || ecps_backend.is_channel_joined(gui_ptr->selected_channel_id);
       bool already_in_selected = has_selection && ecps_backend.is_channel_joined(gui_ptr->selected_channel_id);
       bool is_host_of_selected = already_in_selected && ecps_backend.is_current_user_host_of_channel(gui_ptr->selected_channel_id);
       // alone in the panel it needs no frame of its own, it was a box in a box
@@ -519,7 +523,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
       gui::same_line(0, 0);
       gui::begin_group();
 
-        if (gui_ptr->selected_channel_id.i != (uint16_t)-1) {
+        if (has_selection) {
           std::string channel_name = "Channel " + std::to_string(gui_ptr->selected_channel_id.i);
           for (const auto& channel : ecps_backend.available_channels) {
             if (channel.channel_id.i == gui_ptr->selected_channel_id.i) {

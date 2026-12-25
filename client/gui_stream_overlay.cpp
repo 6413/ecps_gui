@@ -261,7 +261,30 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     if (icon_only) {
       button_width = gui::pill_button_width("");
     }
+    // even that is too wide: the buttons close together without the lines between, then without the ones that matter
+    // least, then smaller. The channels, sharing, the chat and the settings are always there
+    bool narrow = button_width > share_room;
+    bool show_mini = fan::window_t::moves_itself, show_volume = true, show_fullscreen = true;
+    f32_t gap = 8.f, button = frame_height;
     f32_t dock_total = dock_fixed + button_width;
+    if (narrow) {
+      gap = 2.f;
+      f32_t room = area_size.x - 16.f - dock_pad * 2.f;
+      auto total = [&] {
+        int count = 4 + show_mini + show_volume + show_fullscreen;
+        return count * button + (count - 1) * gap;
+      };
+      for (bool* least : {&show_mini, &show_volume, &show_fullscreen}) {
+        if (total() > room) {
+          *least = false;
+        }
+      }
+      if (total() > room) {
+        button = std::max(18.f, std::floor((room - gap * 3.f) / 4.f));
+      }
+      button_width = button;
+      dock_total = total();
+    }
     f32_t dock_x = std::max(8.f + dock_pad, std::round((area_size.x - dock_total) * 0.5f));
     auto* dock_list = gui::get_window_draw_list();
     {
@@ -272,29 +295,36 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     }
     // a faint line between the groups: what you hear and see, sharing, the panels and views
     auto dock_split = [&] {
+      if (narrow) {
+        gui::same_line(0, gap);
+        return;
+      }
       gui::same_line(0, 8.f);
       fan::vec2 at = gui::get_cursor_screen_pos();
       gui::dummy(fan::vec2(1.f, frame_height));
       dock_list->AddLine(at + fan::vec2(0.f, frame_height * 0.22f), at + fan::vec2(0.f, frame_height * 0.78f), gui::with_style_alpha(0x30ffffffu), 1.f);
       gui::same_line(0, 8.f);
     };
+    y += (frame_height - button) * 0.5f;
     gui::set_cursor_pos(fan::vec2(dock_x, y));
     if (gui::icon_button("##btn_channels", icon_e::server, panel_shown(side_channels) ? fan::tr("Hide the channels") : fan::tr("Show the channels"),
-      frame_height, icon_style_e::overlay)) {
+      button, icon_style_e::overlay)) {
       toggle_side_panel(side_channels);
     }
     if (panel_shown(side_channels)) {
       gui::active_mark(gui::get_item_rect_min(), gui::get_item_rect_max());
     }
     // the speaker sits by the channels, the panel and full screen icons come after the share button
-    gui::same_line(0, 8.f);
+    if (show_volume) {
+      gui::same_line(0, gap);
+    }
     fan::vec2 volume_at = gui::get_cursor_screen_pos();
     bool volume_muted = stream_settings.audio_volume <= 0.f;
-    if (gui::icon_button("##btn_stream_volume", volume_muted ? icon_e::speaker_muted : icon_e::speaker,
-      volume_muted ? fan::tr("Unmute") : fan::tr("Mute"), frame_height, icon_style_e::overlay)) {
+    if (show_volume && gui::icon_button("##btn_stream_volume", volume_muted ? icon_e::speaker_muted : icon_e::speaker,
+      volume_muted ? fan::tr("Unmute") : fan::tr("Mute"), button, icon_style_e::overlay)) {
       toggle_audio_volume();
     }
-    if (gui::is_item_hovered()) {
+    if (show_volume && gui::is_item_hovered()) {
       // while it is already up, opening it again every frame restarted the popup and made the mixer flash
       if (!gui::is_popup_open("##stream_volume")) {
         gui::open_popup("##stream_volume");
@@ -311,14 +341,16 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
         stream_volume_popup_until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
       }
     }
-    render_pen_button(frame_height);
+    if (!narrow) {
+      render_pen_button(frame_height);
+    }
     dock_split();
     if (icon_only) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = stream_button_renderer_t::share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
       if (gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, "",
-        sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_width, 0.f) && can_share) {
+        sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_width, button) && can_share) {
         stream_button_renderer_t::set_sharing(!sharing);
       }
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
@@ -330,19 +362,25 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     }
 
     dock_split();
-    render_side_chat_button("##btn_chat", frame_height);
-    gui::same_line(0, 8.f);
-    render_side_settings_button("##btn_settings", frame_height);
-    gui::same_line(0, 8.f);
-    if (gui::icon_button("##btn_mini_player", icon_e::pin, fan::tr("Mini player: the stream alone, on top of other windows"), frame_height, icon_style_e::overlay)) {
-      set_mini_player(true);
+    render_side_chat_button("##btn_chat", button);
+    gui::same_line(0, gap);
+    render_side_settings_button("##btn_settings", button);
+    if (show_mini) {
+      gui::same_line(0, gap);
+      if (gui::icon_button("##btn_mini_player", icon_e::pin, fan::tr("Mini player: the stream alone, on top of other windows"), button, icon_style_e::overlay)) {
+        set_mini_player(true);
+      }
     }
-    gui::same_line(0, 8.f);
-    if (gui::icon_button("##btn_fullscreen", icon_e::fullscreen, fan::tr("Full screen"), frame_height, icon_style_e::overlay)) {
-      set_fullscreen_stream(true);
+    if (show_fullscreen) {
+      gui::same_line(0, gap);
+      if (gui::icon_button("##btn_fullscreen", icon_e::fullscreen, fan::tr("Full screen"), button, icon_style_e::overlay)) {
+        set_fullscreen_stream(true);
+      }
     }
     dock_width = gui::get_item_rect_max().x - (area_pos.x + dock_x);
-    dock_fixed_width = std::max(1.f, dock_width - button_width);
+    if (!narrow) {
+      dock_fixed_width = std::max(1.f, dock_width - button_width);
+    }
     gui::pop_style_var();
     render_stream_volume_popup(volume_at, frame_height);
   }
@@ -572,13 +610,22 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     // a big faint screen over the words
     f32_t sign = gui::get_font_size() * 3.2f;
-    gui::draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, area.y * 0.5f - gui::get_font_size() * 1.8f - sign * 0.5f),
-      sign, gui::with_style_alpha(0xff383838u));
+    // the words end in the middle of the view, higher when what is under them would reach the bar at the bottom
+    f32_t line = gui::get_text_line_height_with_spacing();
+    f32_t bar = area.y - gui::get_frame_height() * 1.9f - 12.f;
+    f32_t under = gui::wrap_to_window(detail).size() * line + (action ? gui::get_frame_height() + 12.f : 0.f);
+    f32_t middle = std::min(area.y * 0.5f, bar - under);
+    f32_t top;
     {
       gui::text_scale_t big(1.3f, gui::font::bold);
-      fan::vec2 title_size = gui::calc_text_size(title);
-      gui::set_cursor_pos(fan::vec2((area.x - title_size.x) / 2, area.y / 2 - title_size.y));
-      gui::text(title);
+      top = std::max(4.f, middle - gui::wrap_to_window(title).size() * gui::get_text_line_height_with_spacing());
+      gui::set_cursor_pos_y(top);
+      gui::text_centered_wrapped(title);
+    }
+    f32_t sign_y = top - gui::get_font_size() * 0.5f - sign * 0.5f;
+    if (sign_y - sign * 0.5f > 4.f) {
+      gui::draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, sign_y), sign,
+        gui::with_style_alpha(0xff383838u));
     }
     gui::text_centered_disabled(detail);
     if (action == 0) {
@@ -586,10 +633,14 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     gui::dummy(fan::vec2(0, 6.f));
     if (action == 4) {
-      f32_t share_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(false));
+      bool compact = gui::pill_button_width(stream_button_renderer_t::share_button_text(false)) > area.x - 16.f;
+      f32_t share_width = gui::pill_button_width(stream_button_renderer_t::share_button_text(compact));
+      if (share_width > area.x - 8.f || gui::get_cursor_pos_y() + gui::get_frame_height() > bar) {
+        return; // the bar has it
+      }
       gui::set_cursor_pos_x((area.x - share_width) / 2);
       gui::push_id("empty_view"); // the bar at the bottom has the same button in this window
-      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(share_width, 0), false);
+      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(share_width, 0), compact);
       gui::pop_id();
       return;
     }
