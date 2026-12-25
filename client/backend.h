@@ -604,7 +604,11 @@ inline struct ecps_backend_t {
           p.data = stream_data + header_size;
           p.size = relative_size - header_size;
           view.assembler.set_rtt_ms(ping_ms);
+          auto restarts = view.assembler.stats.restarts;
           view.assembler.on_packet(p, fan::event::now());
+          if (view.assembler.stats.restarts != restarts) {
+            view.playout.reset(); // another stream: its times are another computer's
+          }
           view.SyncStats();
         }
         else if (bp.Command == ProtocolUDP::S2C_t::Channel_ScreenShare_View_AudioData) {

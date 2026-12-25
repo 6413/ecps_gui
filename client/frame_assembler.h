@@ -132,6 +132,7 @@ struct frame_assembler_t {
     timed_stream = false;
     started = false;
     loss_pending = true;
+    behind_frames = 0;
   }
 
   void on_packet(const packet_t& p, std::uint64_t now) {
@@ -164,9 +165,18 @@ struct frame_assembler_t {
       }
       // behind what was handed on: a resend that came too late, or a duplicate
       ++stats.late;
-      learn_lateness(sequence, now);
-      return;
+      if (!numbering_went_back(sequence, now)) {
+        learn_lateness(sequence, now);
+        return;
+      }
+      ++stats.restarts;
+      reset();
+      started = true;
+      next = sequence;
+      newest = sequence;
+      ahead = 0;
     }
+    behind_frames = 0;
     if (ahead >= restart_distance) {
       ++stats.restarts;
       reset();
@@ -296,6 +306,26 @@ struct frame_assembler_t {
   }
 
 private:
+  // Frame after frame comes with numbers behind the one waited for, and nothing else: this is another stream. Packets of
+  // the stream watched before can still be on the way when the watch changes, they come after the reset and it starts
+  // from their numbers. The new stream's then counted as late until they caught up, no picture for up to half a minute.
+  // Resends of old frames are no such row: they come between packets that are not late
+  bool numbering_went_back(std::uint16_t sequence, std::uint64_t now) {
+    if (behind_frames == 0) {
+      behind_since = now;
+      behind_last = sequence;
+      behind_frames = 1;
+    }
+    else if (sequence != behind_last && distance(behind_last, sequence) < restart_distance) {
+      behind_last = sequence;
+      ++behind_frames;
+    }
+    return behind_frames >= 8 && now - behind_since >= 100'000'000ull;
+  }
+  std::uint32_t behind_frames = 0;
+  std::uint16_t behind_last = 0;
+  std::uint64_t behind_since = 0;
+
   struct slot_t {
     bool used = false;
     std::uint16_t sequence = 0;

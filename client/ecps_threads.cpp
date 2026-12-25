@@ -313,16 +313,34 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
           video && !render_thread_instance.engine.window.is_minimized()) {
           least_fps = std::clamp((f64_t)video->fps, 20.0, 60.0);
         }
+        // While sharing, the wait is cut in pieces to send where the pointer is: it was sent once per draw, so the
+        // viewers saw it move 30 times a second when this window was behind another one
+        auto with_pointer = [&](auto end, auto wait) {
+          while (ecps_backend.is_streaming_to_any_channel()) {
+            auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(12);
+            if (until >= end) {
+              break;
+            }
+            if (wait(until)) {
+              return;
+            }
+            render_thread_instance.ecps_gui.update_host_cursor();
+          }
+          wait(end);
+        };
         f32_t stream_fps = render_thread_instance.ecps_gui.debug_sample.decoded_fps;
         if (stream_fps > 1.f) {
           // a stream playing: drawn when its next frame arrives, so exactly as often as it has frames (a fixed 1.25x
           // timer drew 80 times a second for 60 and showed each frame up to a tick late), and at least 20 times a
           // second for the rest of the window. Never more than 240, a burst of frames is shown as they come
           std::this_thread::sleep_until(last_draw + at_fps(240.0));
-          render_thread_instance.latest_frame.wait(last_draw + at_fps(least_fps));
+          with_pointer(last_draw + at_fps(least_fps), [&](auto until) { return render_thread_instance.latest_frame.wait(until); });
         }
         else {
-          std::this_thread::sleep_until(last_draw + at_fps(std::max(30.0, least_fps)));
+          with_pointer(last_draw + at_fps(std::max(30.0, least_fps)), [](auto until) {
+            std::this_thread::sleep_until(until);
+            return false;
+          });
         }
       }
       last_draw = std::chrono::steady_clock::now();

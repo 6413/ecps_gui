@@ -1390,7 +1390,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       // a side pushed against its edge: a grip there brings it back
       f32_t grip = gui_ptr->side_grip_size;
       f32_t strip = gui_ptr->side_strip_width();
-      f32_t strip_gap = 8.f;
       bool right_grip = gui_ptr->side_hidden[0] && !gui_ptr->panels_docked(0).empty();
       bool bottom_grip = gui_ptr->side_hidden[1] && !gui_ptr->panels_docked(1).empty();
       bool left_grip = gui_ptr->side_hidden[2] && !gui_ptr->panels_docked(2).empty();
@@ -1441,29 +1440,37 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       };
       // the window's own clip stops at half its padding
       gui::push_clip_rect(gui::get_window_pos(), view_max, false);
-      f32_t x = std::max(origin.x, left_shown > 0.f ? view_min.x + left_shown + handle : origin.x);
+      // the stream reaches the panels, or the window's edges. What a panel is dragged by lies over the stream's edge
+      f32_t x = view_min.x + left_shown;
+      auto edge = [&](int side, fan::vec2 at) {
+        gui::set_cursor_screen_pos(at);
+        gui::push_style_var(gui::style_var_window_padding, fan::vec2(0, 0));
+        gui::set_next_window_bg_alpha(0);
+        gui::begin_child(("##side_edge_" + std::to_string(side)).c_str(), fan::vec2(handle, side_height), false,
+          gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
+        gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), side);
+        gui::end_child();
+        gui::pop_style_var();
+      };
       if (left) {
         panel(2, fan::vec2(view_min.x + left_shown - left_width, view_min.y), fan::vec2(left_width, side_height));
-        gui::set_cursor_screen_pos(fan::vec2(view_min.x + left_shown, view_min.y));
-        gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 2);
-        x = view_min.x + left_shown + handle;
       }
       else if (left_grip) {
         gui::set_cursor_screen_pos(fan::vec2(view_min.x, view_min.y + under_bar));
         gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 2, left_shown);
-        x = view_min.x + left_shown + strip_gap;
       }
       else if (left_shown > 0.f) {
         docked_glass(gui::get_window_draw_list(), view_min + fan::vec2(0.f, under_bar), fan::vec2(view_min.x + left_shown, view_min.y + side_height), 2, true);
       }
-      f32_t stream_end = right ? view_max.x - right_shown - handle : right_grip ? view_max.x - right_shown - strip_gap
-        : right_shown > 0.f ? std::min(origin.x + area.x, view_max.x - right_shown - handle) : origin.x + area.x;
+      f32_t stream_end = view_max.x - right_shown;
       f32_t stream_width = std::max(stream_end - x, 50.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
       render_stream_area("##stream_display_split", fan::vec2(stream_width, std::max(top_height, 50.f)));
+      if (left) {
+        edge(2, fan::vec2(x, view_min.y));
+      }
       if (right) {
-        gui::set_cursor_screen_pos(fan::vec2(stream_end, view_min.y));
-        gui_ptr->render_side_panel_handle(fan::vec2(handle, side_height), 0);
+        edge(0, fan::vec2(stream_end - handle, view_min.y));
         panel(0, fan::vec2(view_max.x - right_shown, view_min.y), fan::vec2(right_width, side_height));
       }
       else if (right_grip) {
