@@ -164,7 +164,7 @@ struct top_bar_t {
       }
     }
 
-    // three dots: the version, updates and what the bar shows are in its menu, looked at too rarely for a place here
+    // three dots: updates and what the bar shows are in its menu, looked at too rarely for a place here
     right -= 6.f + frame_height;
     gui::set_cursor_pos(fan::vec2(right, row_y));
     {
@@ -184,6 +184,25 @@ struct top_bar_t {
       }
       // the About popup drops down from the bar's bottom edge, its right side lined up with the dots
       about_anchor = fan::vec2(at.x + frame_height, top.y + bar_height);
+    }
+
+    // the version, dim. A click opens the same dropdown. A narrow window needs the room for what goes out and comes in
+    {
+      std::string version = std::string("v") + ecps_version + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string());
+      fan::vec2 size = gui::calc_text_size(version);
+      if (width > gui::get_font_size() * 40.f) {
+        right -= 8.f + size.x;
+        gui::set_cursor_pos(fan::vec2(right, row_y));
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        if (gui::invisible_button("##top_bar_version", fan::vec2(size.x, frame_height))) {
+          gui.about_popup_requested = true;
+        }
+        bool hovered = gui::is_item_hovered();
+        if (hovered) {
+          gui::set_tooltip(fan::tr("About and updates"));
+        }
+        list->AddText(fan::vec2(at.x, at.y + text_y - row_y), faded(hovered ? 0xffffffffu : 0xff9a9a9au), version.c_str());
+      }
     }
 
     // an update to get: a download icon in the accent colour next to the version, it opens the same dropdown
