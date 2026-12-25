@@ -34,6 +34,9 @@ pkgs="libuv openssl"
 cflags="$(pkg-config --cflags $pkgs) ${ECPS_EXTRA_CFLAGS:-}"
 ldflags="$(pkg-config --libs $pkgs) ${ECPS_EXTRA_LDFLAGS:-}"
 
+# char has no sign on ARM, the code was written where it has one
+if [ "$(uname -m)" = aarch64 ]; then cflags="$cflags -fsigned-char"; fi
+
 # WebRTC for the browsers' streams: ECPS_RTC is where fan's web/libdatachannel.sh put it. Without it they get WebSockets
 if [ -n "${ECPS_RTC:-}" ]; then
   cflags="$cflags -DFAN_WEB_RTC -I$ECPS_RTC/include"

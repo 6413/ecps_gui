@@ -2,9 +2,10 @@
 # Oracle Cloud cloud-init: sets up the ecps server on a new instance.
 # Paste this whole file into "Advanced options > Initialization script > Paste cloud-init script".
 #
-# What it does: installs Nix, builds the server from github:6413/ecps_gui (x86_64 only, the flake has no ARM
-# build), runs it as a systemd service on port 43254 (TCP and UDP), and opens that port in the instance firewall.
-# The VCN security list is separate: add ingress rules for TCP 43254 and UDP 43254 from 0.0.0.0/0 in the console.
+# What it does: installs Nix, builds the server from github:6413/ecps_gui (AMD, Intel or ARM,
+# the ARM shape VM.Standard.A1.Flex is the better free one), runs it as a systemd service on port 43254 (TCP and UDP), and opens that port in the instance firewall.
+# The VCN security list is separate: add ingress rules for TCP 43254, UDP 43254 and UDP 43255
+# (the stream to browsers) from 0.0.0.0/0 in the console.
 #
 # Progress: sudo tail -f /var/log/ecps-setup.log     Server log: journalctl -u ecps-server -f
 # Updates itself every 10 minutes when GitHub has a new commit, or by hand: sudo ecps-update (server and web page)
@@ -18,10 +19,10 @@ PORT=43254
 FLAKE=github:6413/ecps_gui
 WEB=1
 
-if [ "$(uname -m)" != "x86_64" ]; then
-  echo "This instance is $(uname -m). The ecps flake builds for x86_64 only: pick an AMD or Intel shape."
-  exit 1
-fi
+case "$(uname -m)" in
+  x86_64|aarch64) ;;
+  *) echo "This instance is $(uname -m). The ecps server builds for x86_64 and aarch64 only."; exit 1 ;;
+esac
 
 # ---- swap: the build compiles C++ modules with clang, 1 GB of memory (the free micro shape) is not enough
 if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 6000000 ] && ! swapon --show | grep -q /swapfile; then
@@ -109,11 +110,13 @@ systemctl enable --now ecps-server
 if command -v firewall-cmd >/dev/null && systemctl is-active --quiet firewalld; then
   firewall-cmd --permanent --add-port=$PORT/tcp
   firewall-cmd --permanent --add-port=$PORT/udp
+  firewall-cmd --permanent --add-port=$((PORT + 1))/udp # the stream to browsers (WebRTC)
   firewall-cmd --reload
 elif command -v iptables >/dev/null; then
   for proto in tcp udp; do
     iptables -C INPUT -p $proto --dport $PORT -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p $proto --dport $PORT -j ACCEPT
   done
+  iptables -C INPUT -p udp --dport $((PORT + 1)) -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p udp --dport $((PORT + 1)) -j ACCEPT
   if command -v netfilter-persistent >/dev/null; then
     netfilter-persistent save
   elif [ -d /etc/iptables ]; then
@@ -123,7 +126,7 @@ fi
 
 echo "=== ecps server is running on port $PORT"
 systemctl --no-pager status ecps-server || true
-echo "Remember the VCN security list: ingress TCP $PORT and UDP $PORT from 0.0.0.0/0"
+echo "Remember the VCN security list: ingress TCP $PORT, UDP $PORT and UDP $((PORT + 1)) from 0.0.0.0/0"
 
 # ---- the web page, from the same repo
 if [ "$WEB" = 1 ]; then

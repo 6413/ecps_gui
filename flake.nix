@@ -9,7 +9,7 @@
 
     # fan engine and the header-only repos its install.sh would clone
     fan = { url = "github:6413/fan/ce2741a38b39bf8026a02b6db36ac65edea43726"; flake = false; };
-    WITCH = { url = "github:7244/WITCH/47add180b8c401b8220bcc880748f37b111fd53d"; flake = false; };
+    WITCH = { url = "github:7244/WITCH/9aa7d8fb34e0492ccfc1624e594f0b19d7e34b87"; flake = false; };
     BCOL = { url = "github:7244/BCOL/48de3320c1de4e34f908b5546330e73e33953fbf"; flake = false; };
     BLL = { url = "github:7244/BLL/06ae42a7d8ec242a0fe5dd28d07bde3c4e52dd3a"; flake = false; };
     BVEC = { url = "github:7244/BVEC/79138022d089d7fb7ea16d9fb510c3b057a68f99"; flake = false; };
@@ -56,7 +56,9 @@
             VulkanMemoryAllocator VulkanUtilityLibraries;
         };
       };
-      ecps-server = pkgs.callPackage ./nix/server.nix {
+      # the server also runs on ARM (Oracle's free Ampere machines), the client is x86_64 only
+      arm = "aarch64-linux";
+      server-for = pkgs: pkgs.callPackage ./nix/server.nix {
         llvmPackages = pkgs.llvmPackages_latest;
         gccForLibs = pkgs.gcc15.cc;
         ecpsSrc = self;
@@ -64,10 +66,16 @@
         thirdParty = { inherit (inputs) WITCH BCOL BLL BVEC BDBT bcontainer; };
         rtc = { inherit (inputs) libdatachannel libjuice usrsctp plog; };
       };
+      ecps-server = server-for pkgs;
+      ecps-server-arm = server-for nixpkgs.legacyPackages.${arm};
     in {
       packages.${system} = {
         inherit ecps ecps-server;
         default = ecps;
+      };
+      packages.${arm} = {
+        ecps-server = ecps-server-arm;
+        default = ecps-server-arm;
       };
 
       apps.${system} = {
@@ -79,6 +87,10 @@
           type = "app";
           program = "${ecps-server}/bin/ecps-server";
         };
+      };
+      apps.${arm}.server = {
+        type = "app";
+        program = "${ecps-server-arm}/bin/ecps-server";
       };
 
       overlays.default = final: prev: { inherit (self.packages.${system}) ecps ecps-server; };

@@ -138,7 +138,7 @@ clangStdenv.mkDerivation {
     description = "ECPS relay server (headless, no window or GPU dependencies)";
     homepage = "https://github.com/6413/ecps_gui";
     license = lib.licenses.mit;
-    platforms = [ "x86_64-linux" ];
+    platforms = [ "x86_64-linux" "aarch64-linux" ];
     mainProgram = "ecps-server";
   };
 }

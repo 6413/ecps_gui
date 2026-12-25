@@ -123,6 +123,7 @@
     // goes back to the whole picture
     f32_t zoom = 1.f;
     fan::vec2 offset = 0;
+    static constexpr f32_t native_up_to = 1.04f; // an area this much bigger than the stream shows it at its own size
 
     // the picture's center (in the stream area) and half size as last placed
     fan::vec2 shown_position = 0;
@@ -188,12 +189,15 @@
 
       // Close to its own size (an area up to 4% bigger than the stream): pixel for pixel instead,
       // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft. Up to
-      // 12% left a wide empty border around a 1080p stream in a 1440p window: past 4% it fills the area
+      // 12% left a wide empty border around a 1080p stream in a 1440p window: past 4% it fills the area.
+      // Not with a gap at the left and right of it: a side panel takes that (process_stream_settings), with none open
+      // the picture is stretched over it
       fan::vec2 position = center + offset;
       fan::vec2 native = fan::vec2(rt->screen_decoder.decoded_size) * 0.5f;
       if (zoom <= 1.f && native.x > 0.f && native.y > 0.f) {
         f32_t scale = half.x / native.x;
-        if (scale >= 0.97f && scale <= 1.04f && native.x * 2.f <= available_area.x + 1.f && native.y * 2.f <= available_area.y + 1.f) {
+        bool gap = half.x * 2.f >= available_area.x - 1.f && available_area.x - native.x * 2.f > 2.f;
+        if (!gap && scale >= 0.97f && scale <= native_up_to && native.x * 2.f <= available_area.x + 1.f && native.y * 2.f <= available_area.y + 1.f) {
           half = native;
         }
       }

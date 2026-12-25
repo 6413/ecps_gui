@@ -1418,6 +1418,18 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       right_width = std::round(right_width);
       left_width = std::round(left_width);
       f32_t right_shut = right_grip ? strip : 0.f, left_shut = left_grip ? strip : 0.f;
+      // Room a little wider than the stream: it is shown at its own size there, for sharp text (setup_network_frame), and
+      // left a gap at both sides. A side panel takes that. What it was dragged to stays as it is, so past the few
+      // pixels it follows the mouse again
+      if (auto* rt = get_render_thread(); rt && (left || right) && gui_ptr->network_frame_helper.zoom <= 1.f &&
+        rt->network_frame.get_image() != engine.default_texture) {
+        fan::vec2 native = fan::vec2(rt->screen_decoder.decoded_size);
+        f32_t room = view_max.x - view_min.x - (left ? left_width : left_shut) - (right ? right_width : right_shut);
+        if (native.x > 0.f && room > native.x && room <= native.x * network_frame_helper_t::native_up_to && native.y <= top_height + 1.f) {
+          bool to_right = right && (!left || gui_ptr->side_resizing_side == 0);
+          (to_right ? right_width : left_width) += std::floor(room - native.x);
+        }
+      }
       f32_t right_shown = std::round(right_shut + (right_width - right_shut) * right_slide);
       f32_t left_shown = std::round(left_shut + (left_width - left_shut) * left_slide);
       // the auto-hide bar comes down over the top: the side panels move under it, the stream stays (its overlays move)
