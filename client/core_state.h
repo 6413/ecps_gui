@@ -444,6 +444,35 @@ struct voice_chat_t {
   static constexpr std::int16_t max_concealed = 3;
   static constexpr std::int16_t max_late = 50;
 
+  // Every step a voice takes, counted: where one stops on its way shows in the debug panel. Written from the
+  // microphone's thread, the network's and the GUI's
+  struct debug_t {
+    std::atomic<std::uint64_t> recorded{0}, too_quiet{0}, key_up{0}, encoded{0}, encode_failed{0}, queue_full{0};
+    std::atomic<std::uint64_t> no_channel{0}, sent{0}, send_failed{0}, asked_again{0}, reports{0}, passes{0};
+    std::atomic<std::uint64_t> came{0}, other_channel{0}, while_deafened{0}, too_late{0};
+    std::atomic<std::int64_t> recorded_ms{0}, encoded_ms{0}, sent_ms{0}, report_ms{0}, came_ms{0};
+    // the loudest of the last moments: as recorded, and after echo cancelling and noise suppression
+    std::atomic<f32_t> raw_peak{0.f}, clean_peak{0.f};
+    // where the network's pass is, and since when: it waits there when it hangs
+    std::atomic<const char*> step{"not running"};
+    std::atomic<std::int64_t> step_ms{0}, slowest_ms{0};
+    std::atomic<std::uint64_t> sent_at_report{0};
+
+    std::mutex mutex;
+    std::unordered_map<std::string, std::string> states;
+    std::deque<std::pair<std::int64_t, std::string>> events;
+    std::string last_error;
+    std::int64_t looked_ms = 0;
+  };
+  debug_t debug;
+  // names and values of all of it, the last changes after them
+  std::vector<std::pair<std::string, std::string>> debug_values(const std::function<std::string(int, std::uint32_t)>& name_of);
+  // once a second: notes what changed since, in the panel and the log
+  void debug_watch();
+  void debug_note(const std::string& text);
+  void debug_step(const char* step);
+  void debug_failed(const std::string& error);
+
   fan::audio::microphone_capture_t capture;
   fan::audio::opus_encoder_t encoder;
   fan::audio::echo_canceller_t echo;

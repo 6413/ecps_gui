@@ -86,6 +86,36 @@ struct udp_stats_t {
   }
 }g_udp_stats;
 
+// Voice of each session on its way through, in the log every 30 s while it talks and at once when it starts being
+// refused: tells apart a voice that never came here from one that was not passed on
+struct voice_stats_t {
+  struct entry_t {
+    uint64_t came = 0, passed = 0, bad_channel = 0, not_in_voice = 0, no_address = 0;
+    uint64_t printed_came = 0, printed_refused = 0;
+    std::chrono::steady_clock::time_point printed;
+    uint64_t refused() const { return bad_channel + not_in_voice + no_address; }
+  };
+  std::unordered_map<uint32_t, entry_t> entries;
+
+  entry_t& of(Protocol_SessionID_t session) { return entries[(uint32_t)session.i]; }
+
+  void report(Protocol_SessionID_t session, Protocol_ChannelID_t channel, size_t members) {
+    auto& e = of(session);
+    auto now = std::chrono::steady_clock::now();
+    bool refused = e.refused() != e.printed_refused;
+    if (now - e.printed < std::chrono::seconds(refused ? 5 : 30)) {
+      return;
+    }
+    fan::print("voice: session " + std::to_string((uint32_t)session.i) + " channel " + std::to_string((uint32_t)channel.i) + ": " +
+      std::to_string(e.came - e.printed_came) + " packets since the last line, passed on " + std::to_string(e.passed) + " in all to " +
+      std::to_string(members) + " in the voice chat, refused: wrong channel " + std::to_string(e.bad_channel) + ", not in the voice chat " +
+      std::to_string(e.not_in_voice) + ", listener without an address " + std::to_string(e.no_address));
+    e.printed = now;
+    e.printed_came = e.came;
+    e.printed_refused = e.refused();
+  }
+}g_voice_stats;
+
 template <typename T>
 void
 UDP_send(
@@ -557,6 +587,9 @@ static bool udp_read_one() {
       break;
     }
     if (IsAnythingInvalid(SessionID, RestPacket->ChannelID, RestPacket->ChannelSessionID) == true) {
+      ++g_voice_stats.of(SessionID).came;
+      ++g_voice_stats.of(SessionID).bad_channel;
+      g_voice_stats.report(SessionID, RestPacket->ChannelID, 0);
       break;
     }
     auto VoiceData = (uint8_t*)&RestPacket[1];

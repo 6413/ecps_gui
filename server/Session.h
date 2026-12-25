@@ -49,6 +49,7 @@ Protocol_SessionID_t OpenFromTCPPeer(NET_TCP_peer_t *peer){
   Session->Watching = 0;
   Username_AssignDefault(SessionID, peer->sdstaddr.ip);
 
+  g_voice_stats.of(SessionID) = {}; /* a number is used again after its session is gone */
   Session->UDP.Address.ip = 0;
   Session->UDP.Crypto = {};
   Session->UDP.RecoveryWindowAt = 0;

@@ -255,7 +255,11 @@ void ScreenShare_VoicePacket(Protocol_ChannelID_t ChannelID, Protocol_SessionID_
     return;
   }
   auto ChannelData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[ChannelID].Buffer;
+  auto &Stats = g_voice_stats.of(Source);
+  ++Stats.came;
   if(std::find(ChannelData->Voice.begin(), ChannelData->Voice.end(), (uint32_t)Source.i) == ChannelData->Voice.end()){
+    ++Stats.not_in_voice;
+    g_voice_stats.report(Source, ChannelID, ChannelData->Voice.size());
     return;
   }
   ProtocolUDP::S2C_t::Channel_Voice_Data_t cd;
@@ -263,11 +267,17 @@ void ScreenShare_VoicePacket(Protocol_ChannelID_t ChannelID, Protocol_SessionID_
   cd.SessionID = Source;
   for(uint32_t Member : ChannelData->Voice){
     Protocol_SessionID_t Target((Protocol_SessionID_t::Type)Member);
-    if(Target == Source || g_pile->SessionList[Target].UDP.Address.ip == 0){
+    if(Target == Source){
+      continue;
+    }
+    if(g_pile->SessionList[Target].UDP.Address.ip == 0){
+      ++Stats.no_address;
       continue;
     }
     UDP_send(Target, 0, ProtocolUDP::S2C_t::Channel_Voice_Data, cd, Data, DataSize);
+    ++Stats.passed;
   }
+  g_voice_stats.report(Source, ChannelID, ChannelData->Voice.size());
 }
 
 /* a listener's report to a speaker, both in the channel's voice chat: passed on to the speaker only */

@@ -1277,6 +1277,19 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       }
     }
 
+    settings_section_icon(icon_e::chip, fan::tr("Voice chat"));
+    for (const auto& [name, value] : voice_chat.debug_values([this](int channel, std::uint32_t session) {
+      return session_label(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)std::max(channel, 0) }, session) + " " + std::to_string(session);
+    })) {
+      row(fan::tr(name.c_str()), value);
+    }
+    if (auto sound = fan::audio::debug(); !sound.empty()) {
+      settings_section_icon(icon_e::chip, fan::tr("Sound"));
+      for (const auto& [name, value] : sound) {
+        row(fan::tr(name.c_str()), value);
+      }
+    }
+
     settings_section_icon(icon_e::chip, fan::tr("Channels"));
     if (ecps_backend.channel_info.empty()) {
       gui::text_wrapped_disabled(fan::tr("Not in any channel"));
