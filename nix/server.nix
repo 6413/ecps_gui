@@ -7,6 +7,7 @@
   pkg-config,
   mold,
   cmake,
+  writeText,
   libuv,
   openssl,
   # sources, pinned by the flake
@@ -20,6 +21,36 @@
 let
   # fan uses `import std`, which needs clang >= 20 and libstdc++ >= 15
   clangStdenv = overrideCC llvmPackages.stdenv (llvmPackages.clang.override { inherit gccForLibs; });
+
+  # WebRTC for the browsers' streams, with fan's changes to usrsctp. A build of its own that only depends on what the
+  # two files say, not on fan's commit: a small server took ten minutes for it with every update
+  rtcScript = writeText "libdatachannel.sh" (builtins.readFile "${fanSrc}/web/libdatachannel.sh");
+  rtcPatch = writeText "usrsctp.patch" (builtins.readFile "${fanSrc}/web/usrsctp.patch");
+  libdatachannel = clangStdenv.mkDerivation {
+    pname = "libdatachannel-fan";
+    version = "0.25.0";
+    dontUnpack = true;
+    dontUseCmakeConfigure = true; # the script does it
+    nativeBuildInputs = [ cmake ];
+    buildInputs = [ openssl ];
+    buildPhase = ''
+      runHook preBuild
+      mkdir web
+      cp ${rtcScript} web/libdatachannel.sh
+      cp ${rtcPatch} web/usrsctp.patch
+      cp -r --no-preserve=mode ${rtc.libdatachannel} src
+      for d in libjuice usrsctp plog; do rm -rf src/deps/$d; done
+      cp -r --no-preserve=mode ${rtc.libjuice} src/deps/libjuice
+      cp -r --no-preserve=mode ${rtc.usrsctp} src/deps/usrsctp
+      cp -r --no-preserve=mode ${rtc.plog} src/deps/plog
+      JOBS=$NIX_BUILD_CORES bash web/libdatachannel.sh $PWD/made $PWD/src
+      runHook postBuild
+    '';
+    installPhase = ''
+      mkdir -p $out
+      cp -r made/lib made/include $out/
+    '';
+  };
 in
 clangStdenv.mkDerivation {
   pname = "ecps-server";
@@ -27,8 +58,7 @@ clangStdenv.mkDerivation {
 
   src = ecpsSrc;
 
-  nativeBuildInputs = [ xmake pkg-config mold cmake ];
-  dontUseCmakeConfigure = true; # only for libdatachannel
+  nativeBuildInputs = [ xmake pkg-config mold ];
 
   # _FORTIFY_SOURCE makes glibc's clang path wrap fprintf & co. in static inline
   # overloads, which libstdc++'s std module can't export
@@ -81,7 +111,6 @@ clangStdenv.mkDerivation {
       {"logical-name": "std.compat", "source-path": "$(dirname $std_cc)/std.compat.cc", "is-std-library": true}
     ]}
     EOF
-    plain_cflags="$NIX_CFLAGS_COMPILE"
     export NIX_CFLAGS_COMPILE="$NIX_CFLAGS_COMPILE -B$TMPDIR/stdmod -isystem$(dirname $(dirname $std_cc))/backward"
     clang++ -print-file-name=libstdc++.modules.json
 
@@ -93,14 +122,7 @@ clangStdenv.mkDerivation {
     done
     export ECPS_EXTRA_CFLAGS="$NIX_CFLAGS_COMPILE $wrapper_flags -resource-dir=$(clang++ -print-resource-dir)"
 
-    # libdatachannel, with fan's changes to usrsctp, without the module flags above
-    cp -r --no-preserve=mode ${rtc.libdatachannel} rtc-src
-    for d in libjuice usrsctp plog; do rm -rf rtc-src/deps/$d; done
-    cp -r --no-preserve=mode ${rtc.libjuice} rtc-src/deps/libjuice
-    cp -r --no-preserve=mode ${rtc.usrsctp} rtc-src/deps/usrsctp
-    cp -r --no-preserve=mode ${rtc.plog} rtc-src/deps/plog
-    (unset ECPS_EXTRA_CFLAGS; NIX_CFLAGS_COMPILE=$plain_cflags JOBS=$NIX_BUILD_CORES bash fan/web/libdatachannel.sh $PWD/rtc $PWD/rtc-src)
-    export ECPS_RTC=$PWD/rtc
+    export ECPS_RTC=${libdatachannel}
 
     bash ecps_gui/nix/build-ecps-server.sh fan ecps_gui clang
     runHook postBuild
