@@ -538,6 +538,10 @@ ScreenShare_CanSendMidiToHost(
   ChannelList_NodeReference_t ChannelID,
   Protocol_SessionID_t SessionID
 ){
+  /* the link lets anyone who has it watch, not drive the machine */
+  if(Link_IsGuest(ChannelID, SessionID)){
+    return false;
+  }
   auto Channel = &g_pile->ChannelList[ChannelID];
   auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
 
@@ -565,6 +569,10 @@ ScreenShare_CanControlHost(
   ChannelList_NodeReference_t ChannelID,
   Protocol_SessionID_t SessionID
 ){
+  /* the link lets anyone who has it watch, not drive the machine */
+  if(Link_IsGuest(ChannelID, SessionID)){
+    return false;
+  }
   auto Channel = &g_pile->ChannelList[ChannelID];
   auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
 

@@ -88,6 +88,9 @@ function bridge(ws) {
   let transfers = null
   let authed = false
   let streamBlocked = false
+  // came by a stream link (its key): no page password, and only the link's own channel. The server opens nothing
+  // else for the key, here the rest of the page's commands is closed too
+  let link = null
 
   const send = message => {
     if (ws.readyState == ws.OPEN) {
@@ -95,6 +98,7 @@ function bridge(ws) {
     }
   }
 
+  let lastChannels = []
   const start = () => {
     ecps = new EcpsClient(ecpsHost, ecpsPort, knownHostsPath)
     transfers = new FileTransfers(ecps, send, (handle, data) => {
@@ -106,8 +110,21 @@ function bridge(ws) {
       }
     })
     ecps.on('file', (command, body) => transfers.onFile(command, body))
-    ecps.on('ready', async () => send({ t: 'ready', sessionId: ecps.sessionId, recorder: await transcodeAvailable }))
-    ecps.on('channels', channels => send({ t: 'channels', channels }))
+    ecps.on('ready', async () => {
+      send({ t: 'ready', sessionId: ecps.sessionId, recorder: await transcodeAvailable })
+      if (link) {
+        ecps.joinLink(link)
+      }
+    })
+    // the other channels are not for one who came by a link
+    ecps.on('channels', channels => {
+      lastChannels = channels
+      send({ t: 'channels', channels: link ? channels.filter(c => c.id == ecps.channel?.id) : channels })
+    })
+    ecps.on('link', info => {
+      send({ t: 'channels', channels: lastChannels.filter(c => c.id == info.channel) })
+      send({ t: 'link', ...info })
+    })
     ecps.on('users', list => send({ t: 'users', ...list }))
     ecps.on('streamers', list => send({ t: 'streamers', ...list }))
     for (const t of ['joined', 'created', 'kicked']) {
@@ -153,13 +170,25 @@ function bridge(ws) {
     ecps.connect()
   }
 
+  const notByLink = new Set(['join', 'share', 'setPassword', 'users', 'rename', 'deleteChannel', 'hostPointer', 'hostButton', 'hostKey'])
   const onControl = message => {
+    if ((link && notByLink.has(message.t)) || (!authed && message.t != 'hello')) {
+      return
+    }
     switch (message.t) {
       case 'hello': {
         if (authed) {
           break
         }
-        if (password && !passwordMatches(String(message.password ?? ''))) {
+        if (typeof message.link == 'string') {
+          if (!/^[0-9a-f]{32}$/.test(message.link)) {
+            send({ t: 'channelError', reason: 'linkInactive' })
+            ws.close()
+            break
+          }
+          link = Buffer.from(message.link, 'hex')
+        }
+        else if (password && !passwordMatches(String(message.password ?? ''))) {
           send({ t: 'denied' })
           ws.close()
           break

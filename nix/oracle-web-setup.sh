@@ -55,6 +55,9 @@ EOF
   chmod 640 /etc/ecps/web.env
   chgrp ecps /etc/ecps/web.env
 fi
+# what the stream links made in the app start with
+sed -i '/^ECPS_WEB_ADDRESS=/d' /etc/ecps/web.env
+echo "ECPS_WEB_ADDRESS=https://$DOMAIN" >> /etc/ecps/web.env
 
 cat > /etc/ecps/Caddyfile <<EOF
 $DOMAIN {

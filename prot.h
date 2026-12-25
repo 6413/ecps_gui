@@ -149,15 +149,20 @@ struct Protocol {
     InvalidChannelType,
     InvalidChannelID,
     PasswordRequired,
-    WrongPassword
+    WrongPassword,
+    LinkInactive
   };
   inline static const char* JoinChannel_Error_Reason_String[] = {
     "InvalidChannelType",
     "InvalidChannelID",
     "PasswordRequired",
-    "WrongPassword"
+    "WrongPassword",
+    "LinkInactive"
   };
   static constexpr std::size_t ChannelPasswordMax = 64;
+  // the secret in a stream link, and the server's own web address the link starts with
+  static constexpr std::size_t LinkKeySize = 16;
+  static constexpr std::size_t LinkAddressMax = 96;
   // a chat message's text, UTF-8. Longer text goes as a file
   static constexpr std::size_t ChatTextMax = 1024;
   // the messages a channel keeps for those who join later
@@ -283,6 +288,17 @@ struct ProtocolUDP {
       uint8_t Kind;
       Protocol_ChannelID_t ChannelID;
       uint32_t Value;
+    );
+    /* a link to this session's stream: whoever has Key gets into this channel without its password and watches this
+       session. The client makes the key, the server keeps only a keyed hash of it, for as long as this session is
+       in the channel. So it goes with every keep alive while the link is on, and works again after a restart of
+       either side. On 0 ends it and sends out those who came by it. Answered with a Channel_Link over tcp, an older
+       server ignores it */
+    __dme(Channel_Link_Set,
+      Protocol_ChannelID_t ChannelID;
+      Protocol_ChannelSessionID_t ChannelSessionID;
+      uint8_t On;
+      uint8_t Key[Protocol::LinkKeySize];
     );
   }C2S;
   struct S2C_t : __dme_inherit(S2C_t) {
@@ -558,6 +574,11 @@ struct Protocol_C2S_t : __dme_inherit(Protocol_C2S_t){
     char Bio[Protocol::ProfileBioMax];
     uint8_t Data[Protocol::ProfileChunkMax];
   );
+  /* joins the channel a stream link leads to (Channel_Link_Set). Answered like JoinChannel, and after the OK with a
+     Channel_Link that says whose stream it is. An older server closes the connection on it */
+  __dme(JoinChannelLink,
+    uint8_t Key[Protocol::LinkKeySize];
+  );
 };
 
 #ifndef __ecps_client
@@ -832,6 +853,14 @@ struct Protocol_S2C_t : __dme_inherit(Protocol_S2C_t, S2C_callback_t) {
     uint16_t BioLength;
     char Bio[Protocol::ProfileBioMax];
     uint8_t Data[Protocol::ProfileChunkMax];
+  );
+  /* to the one who made a stream link: whether it is on, and the web address it starts with (empty: this server has
+     none). To one who came by a link: Session is whose stream it leads to. Only to sessions that used links */
+  __dme(Channel_Link,
+    Protocol_ChannelID_t ChannelID;
+    uint8_t On;
+    Protocol_SessionID_t Session;
+    char Address[Protocol::LinkAddressMax];
   );
 };
 

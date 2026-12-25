@@ -126,6 +126,7 @@ UDP_send(
 #include "Session.h"
 #include "TCPPeer.h"
 
+#include "Link.h"
 #include "ScreenShare.h"
 #include "FileTransfer.h"
 #include "Profile.h"
@@ -645,6 +646,18 @@ static bool udp_read_one() {
       break;
     }
     Channel_Delete(RestPacket->ChannelID);
+    break;
+  }
+  case ProtocolUDP::C2S_t::Channel_Link_Set: {
+    auto RestPacket = (ProtocolUDP::C2S_t::Channel_Link_Set_t*)&BasePacket[1];
+    IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
+    if (RestPacketSize < sizeof(*RestPacket)) {
+      break;
+    }
+    if (IsAnythingInvalid(SessionID, RestPacket->ChannelID, RestPacket->ChannelSessionID) == true) {
+      break;
+    }
+    Link_Set(SessionID, RestPacket->ChannelID, RestPacket->Key, RestPacket->On != 0);
     break;
   }
   case ProtocolUDP::C2S_t::Session_AuthorKey: {

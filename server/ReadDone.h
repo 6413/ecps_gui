@@ -199,12 +199,31 @@ case Protocol_C2S_t::CreateChannel:{
 
   goto StateDone_gt;
 }
+case Protocol_C2S_t::JoinChannelLink:
 case Protocol_C2S_t::JoinChannelPassword:
 case Protocol_C2S_t::JoinChannel:{
 
   /* JoinChannelPassword begins with the same ChannelID */
-  auto Request = (Protocol_C2S_t::JoinChannel_t *)RestPacket;
-  Protocol_ChannelID_t ChannelID = Request->ChannelID;
+  bool ByLink = BasePacket->Command == Protocol_C2S_t::JoinChannelLink;
+  std::array<uint8_t, 32> LinkHash{};
+  Protocol_SessionID_t LinkOwner = Protocol_SessionID_t((Protocol_SessionID_t::Type)-1);
+  Protocol_ChannelID_t ChannelID;
+  if(ByLink){
+    auto WithLink = (Protocol_C2S_t::JoinChannelLink_t *)RestPacket;
+    if(!Link_Hash(WithLink->Key, LinkHash) || !Link_Find(LinkHash, SessionID, &LinkOwner, &ChannelID)){
+      Protocol_S2C_t::JoinChannel_Error_t rest;
+      rest.Reason = Protocol::JoinChannel_Error_Reason_t::LinkInactive;
+      TCP_WriteCommand(
+        peer,
+        BasePacket->ID,
+        Protocol_S2C_t::JoinChannel_Error,
+        rest);
+      goto StateDone_gt;
+    }
+  }
+  else{
+    ChannelID = ((Protocol_C2S_t::JoinChannel_t *)RestPacket)->ChannelID;
+  }
   char Password[Protocol::ChannelPasswordMax] = {};
   if(BasePacket->Command == Protocol_C2S_t::JoinChannelPassword){
     auto WithPassword = (Protocol_C2S_t::JoinChannelPassword_t *)RestPacket;
@@ -223,7 +242,7 @@ case Protocol_C2S_t::JoinChannel:{
   }
   auto Channel = &g_pile->ChannelList[ChannelID];
 
-  if(Channel_HasPassword(ChannelID) && GetChannelHost(ChannelID) != SessionID && !Channel_CheckPassword(ChannelID, Password)){
+  if(!ByLink && Channel_HasPassword(ChannelID) && GetChannelHost(ChannelID) != SessionID && !Channel_CheckPassword(ChannelID, Password)){
     Protocol_S2C_t::JoinChannel_Error_t rest;
     rest.Reason = Password[0] == 0
       ? Protocol::JoinChannel_Error_Reason_t::PasswordRequired
@@ -247,10 +266,21 @@ case Protocol_C2S_t::JoinChannel:{
         TCP_WriteCommand(peer, BasePacket->ID, CI);
         goto StateDone_gt;
       }
-      Channel_ReclaimHost(ChannelID, SessionID);
+      /* a name is anyone's to pick: one who came by a link doesn't become the host with the owner's */
+      if(!ByLink){
+        Channel_ReclaimHost(ChannelID, SessionID);
+      }
 
       break;
     }
+  }
+  if(ByLink){
+    Session->CameByLink = true;
+    Session->CameToChannel = ChannelID.i;
+    Session->CameByHash = LinkHash;
+  }
+  else if(Session->CameToChannel == ChannelID.i){
+    Session->CameByLink = false;
   }
 
   {
@@ -263,6 +293,9 @@ case Protocol_C2S_t::JoinChannel:{
       BasePacket->ID,
       Protocol_S2C_t::JoinChannel_OK,
       jc);
+  }
+  if(ByLink){
+    Link_Tell(SessionID, ChannelID, true, LinkOwner);
   }
 
   Channel_BroadcastSessionList(ChannelID);

@@ -70,8 +70,17 @@
   std::atomic<bool> passwords_dirty { false };
   // the messages this install wrote (ecps_backend.own_chat) changed: saved to the config with the passwords
   std::atomic<bool> own_chat_dirty { false };
+  // the stream link (ecps_backend.link) changed, saved the same way
+  std::atomic<bool> stream_link_dirty { false };
   // the author key from the config, made the first time; and the messages written before
   void load_author_identity();
+  void load_stream_link();
+  void render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id);
+  // Copy was pressed: the link goes to the clipboard once the server has answered
+  bool link_copy_wanted = false;
+  std::chrono::steady_clock::time_point link_copy_since {};
+  std::chrono::steady_clock::time_point link_note_until {};
+  std::string link_note;
 
   // ---- joining channels by themselves --------------------------------------------------------------------------
 

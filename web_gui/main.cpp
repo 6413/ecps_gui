@@ -16,10 +16,8 @@ extern "C" {
   void ecps_ws_open();
   void ecps_ws_send(const char* text);
   char* ecps_js(const char* cmd, const char* arg);
-  int ecps_video_supported();
-  void ecps_video_reset();
-  int ecps_video_update(int device, int* size);
-  int ecps_video_frames();
+  void ecps_pip_frame(void* frame);
+  char* ecps_link_key();
   int ecps_pip_supported();
   void ecps_pip_toggle();
   int ecps_pip_open();
@@ -367,9 +365,15 @@ struct ecps_web_t {
     pen_line.reset();
     zoom = 1.f;
     pan = 0;
-    ecps_video_reset();
+    video.reset();
   }
   void pick_watched() {
+    // came by a link: its stream, unless another one was picked by hand
+    if (link_host && !link_opened && std::ranges::contains(streamers, *link_host)) {
+      link_opened = true;
+      watch(*link_host);
+      return;
+    }
     std::vector<std::uint32_t> others;
     std::ranges::copy_if(streamers, std::back_inserter(others), [&](std::uint32_t id) { return id != session_id; });
     if (watched && std::ranges::contains(others, *watched)) {
@@ -405,13 +409,20 @@ struct ecps_web_t {
   void on_open() {
     suppress_disconnect = false;
     notified_offers.clear();
+    if (!link_key.empty()) {
+      send({{"t", "hello"}, {"link", link_key}});
+      return;
+    }
     send({{"t", "hello"}, {"password", gateway_password}});
   }
   void on_close() {
     bool was_online = status == status_e::online;
     // the connection dropped (a server update, the network): back into the channel after the reconnect, as the
     // app does. Your own channel went with the session, a new one is opened for the share to go on in
-    if (was_online && !suppress_disconnect && current && !pending_join && !pending_create) {
+    // a link gets back in by itself, and to its stream
+    link_host.reset();
+    link_opened = false;
+    if (link_key.empty() && was_online && !suppress_disconnect && current && !pending_join && !pending_create) {
       if (is_host()) {
         rejoin_create = sharing;
       }
@@ -497,9 +508,14 @@ struct ecps_web_t {
       reset_extras();
       tab = 0;
       auto it = std::ranges::find(channels, *current, &channel_t::id);
-      if (t == "joined" && it != channels.end() && it->host != 0xffffffff && it->host != session_id) {
+      if (link_key.empty() && t == "joined" && it != channels.end() && it->host != 0xffffffff && it->host != session_id) {
         watch(it->host);
       }
+    }
+    else if (t == "link") {
+      link_note.clear();
+      link_host = (std::uint32_t)m["session"].get<std::int64_t>();
+      pick_watched();
     }
     else if (t == "streamers") {
       if (current && m["channel"].get<int>() == *current) {
@@ -527,7 +543,12 @@ struct ecps_web_t {
       watch_stop();
       current.reset();
       reset_extras();
-      error = "the host stopped sharing";
+      if (!link_key.empty()) {
+        link_note = "This link was turned off";
+      }
+      else {
+        error = "the host stopped sharing";
+      }
     }
     else if (t == "name") {
       my_name = m["name"].get<std::string>();
@@ -580,7 +601,12 @@ struct ecps_web_t {
     }
     else if (t == "channelError") {
       std::string reason = m["reason"].get<std::string>();
-      if (reason == "passwordRequired" || reason == "wrongPassword") {
+      if (reason == "linkInactive") {
+        // the one who made it is away, or turned it off. Tried again every few seconds: they may come back
+        link_note = "This link isn't active right now. The stream opens here if that changes";
+        link_retry_at = engine.time + 5;
+      }
+      else if (reason == "passwordRequired" || reason == "wrongPassword") {
         lock_prompt = (std::uint16_t)m["channel"].get<int>();
         lock_password.clear();
         lock_message = reason == "wrongPassword" ? "Wrong password" : "This channel has a password";
@@ -1478,11 +1504,14 @@ struct ecps_web_t {
     if (current) {
       auto* c = current_channel();
       gui::text(accent_color, c ? c->name : "channel " + std::to_string(*current));
-      gui::same_line();
-      gui::set_cursor_pos_x(gui::get_window_size().x - gui::calc_button_width("Leave") - gui::get_style().WindowPadding.x);
-      if (gui::button("Leave")) {
-        error.clear();
-        fresh_session();
+      // a link leads to this channel only, leaving it would come straight back
+      if (link_key.empty()) {
+        gui::same_line();
+        gui::set_cursor_pos_x(gui::get_window_size().x - gui::calc_button_width("Leave") - gui::get_style().WindowPadding.x);
+        if (gui::button("Leave")) {
+          error.clear();
+          fresh_session();
+        }
       }
       if (gui::begin_tab_bar("##channel_tabs")) {
         if (gui::begin_tab_item("Users")) {
@@ -2008,9 +2037,15 @@ struct ecps_web_t {
     fan::vec2 avail = gui::get_content_region_avail();
     fan::vec2 at = gui::get_cursor_screen_pos();
     std::int32_t video_size[2] = {};
-    int view = ecps_video_update((int)(std::uintptr_t)engine.device, video_size);
+    video.update(engine.device);
+    if (video.take_keyframe_request()) {
+      send({{"t", "keyframe"}});
+    }
+    auto view = (std::uintptr_t)video.view();
+    video_size[0] = (std::int32_t)video.size().x;
+    video_size[1] = (std::int32_t)video.size().y;
     if (view) {
-      int frames = ecps_video_frames();
+      int frames = (int)video.frames();
       f64_t now = engine.time;
       if (stats_at == 0) {
         stats_at = now;
@@ -2023,8 +2058,14 @@ struct ecps_web_t {
       }
     }
     std::string_view note;
-    if (!ecps_video_supported()) {
+    if (!link_note.empty()) {
+      note = link_note;
+    }
+    else if (!fan::web::video_decoder_t::supported()) {
       note = "This browser can't decode video (needs WebCodecs, on https or localhost)";
+    }
+    else if (!current && !link_key.empty()) {
+      note = "Opening the stream";
     }
     else if (!current) {
       note = "Join a channel to watch, or share to make one";
@@ -2032,8 +2073,11 @@ struct ecps_web_t {
     else if (!watched) {
       note = sharing ? "You are sharing, nobody else is" : "Nobody is sharing";
     }
+    else if (link_host && !std::ranges::contains(streamers, *link_host)) {
+      note = "The stream has not started yet, it shows here when it does";
+    }
     else if (!view) {
-      note = "Waiting for the stream";
+      note = video.error().empty() ? std::string_view("Waiting for the stream") : std::string_view(video_error = video.error());
     }
     bool over_picture = false;
     if (avail.x < 1 || avail.y < 1) {
@@ -2792,6 +2836,13 @@ struct ecps_web_t {
     if (status == status_e::offline && engine.time >= reconnect_at) {
       connect();
     }
+    if (link_retry_at && engine.time >= link_retry_at) {
+      link_retry_at = 0;
+      if (status == status_e::online && !current) {
+        suppress_disconnect = true;
+        connect();
+      }
+    }
     read_bridge();
     render_backdrop();
     fan::vec2 vs = engine.viewport_get_size();
@@ -2842,6 +2893,14 @@ struct ecps_web_t {
   }
 
   engine_t engine;
+  fan::web::video_decoder_t video;
+  std::string video_error;
+  // opened with a stream link: its key, whose stream it is once inside, and what to say while there is none
+  std::string link_key;
+  std::optional<std::uint32_t> link_host;
+  bool link_opened = false;
+  f64_t link_retry_at = 0;
+  std::string link_note;
   theme_t theme;
   fan::color panel_color;
   fan::color accent_color;
@@ -3021,6 +3080,9 @@ static ecps_web_t* app = nullptr;
 extern "C" {
   EMSCRIPTEN_KEEPALIVE void ecps_on_open() { app->on_open(); }
   EMSCRIPTEN_KEEPALIVE void ecps_on_close() { app->on_close(); }
+  EMSCRIPTEN_KEEPALIVE void ecps_on_video(const std::uint8_t* data, int size, int keyframe) {
+    app->video.decode({data, (std::size_t)size}, keyframe != 0);
+  }
   EMSCRIPTEN_KEEPALIVE void ecps_on_text(const char* text) { app->on_text(text); }
 }
 
@@ -3028,6 +3090,10 @@ int main() {
   ecps_clipboard_init();
   ecps_web_t ecps;
   app = &ecps;
+  ecps.video.on_picture = ecps_pip_frame;
+  char* link = ecps_link_key();
+  ecps.link_key = link ? link : "";
+  std::free(link);
   ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
   platform.Platform_GetClipboardTextFn = clipboard_read;
   platform.Platform_SetClipboardTextFn = clipboard_write;

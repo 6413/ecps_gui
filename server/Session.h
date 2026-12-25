@@ -37,6 +37,8 @@ Protocol_SessionID_t OpenFromTCPPeer(NET_TCP_peer_t *peer){
 
   Session->AccountID = Protocol_AccountID_t::GetInvalid();
   Session->HasAuthorKey = false;
+  Session->HasLink = false;
+  Session->CameByLink = false;
 
   Session->ChannelList.Open();
 

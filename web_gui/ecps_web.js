@@ -1,19 +1,8 @@
-// browser side of the web gui: the gateway's websocket and the stream's H.264 decoding (WebCodecs) into a WebGPU
-// texture the gui draws. Text messages go to C++ (ecps_on_text), video never leaves JS
+// browser side of the web gui: the gateway's websocket, pictures, sounds and the mini player. Text messages and video
+// go to C++ (ecps_on_text, ecps_on_video), fan decodes the video
 addToLibrary({
   $ecps: {
     ws: null,
-    decoder: null,
-    codec: null,
-    waitKey: true,
-    work: null,
-    pending: null,
-    texture: null,
-    view: 0,
-    width: 0,
-    height: 0,
-    timestamp: 0,
-    frames: 0,
     clipboard: '',
     sound: null,
     // filled in by ecps_clipboard_init: an object literal here is flattened to a plain object by the library's
@@ -99,82 +88,6 @@ addToLibrary({
         ecps.ws.send(JSON.stringify(message))
       }
     },
-    findSps: function(data) {
-      for (let i = 0; i + 7 < data.length; ++i) {
-        if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 && (data[i + 3] & 0x1f) == 7) {
-          return data.subarray(i + 3)
-        }
-      }
-      return null
-    },
-    supported: async function(config) {
-      for (const candidate of [{ ...config, hardwareAcceleration: 'prefer-hardware' }, config]) {
-        if ((await VideoDecoder.isConfigSupported(candidate).catch(() => null))?.supported) {
-          return candidate
-        }
-      }
-      return null
-    },
-    configure: async function(data) {
-      const sps = ecps.findSps(data)
-      if (!sps) {
-        return
-      }
-      const hex = v => v.toString(16).padStart(2, '0')
-      const codec = `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}`
-      if (codec == ecps.codec && ecps.decoder?.state == 'configured') {
-        return
-      }
-      const config = await ecps.supported({ codec, optimizeForLatency: true })
-      if (!config) {
-        console.error(`this browser can't decode ${codec}`)
-        return
-      }
-      ecps.closeDecoder()
-      ecps.decoder = new VideoDecoder({
-        output: frame => {
-          if (ecps.pip) {
-            ecps.pipFrame(frame)
-          }
-          ecps.pending?.close()
-          ecps.pending = frame
-        },
-        error: () => {
-          ecps.codec = null
-          ecps.waitKey = true
-          ecps.send({ t: 'keyframe' })
-        }
-      })
-      ecps.decoder.configure(config)
-      ecps.codec = codec
-    },
-    decode: async function(bytes) {
-      const keyframe = (bytes[0] & 1) != 0
-      const data = bytes.subarray(1)
-      if (keyframe) {
-        ecps.waitKey = false
-        await ecps.configure(data)
-      }
-      if (ecps.waitKey || ecps.decoder?.state != 'configured') {
-        return
-      }
-      // a slow device skips to the next keyframe instead of falling behind
-      if (ecps.decoder.decodeQueueSize > 8) {
-        ecps.waitKey = true
-        ecps.send({ t: 'keyframe' })
-        return
-      }
-      ecps.decoder.decode(new EncodedVideoChunk({ type: keyframe ? 'key' : 'delta', timestamp: ecps.timestamp++, data }))
-    },
-    closeDecoder: function() {
-      ecps.pending?.close()
-      ecps.pending = null
-      if (ecps.decoder && ecps.decoder.state != 'closed') {
-        ecps.decoder.close()
-      }
-      ecps.decoder = null
-    },
-
     // The mini player: the browser's picture-in-picture window, the app's mini player in a page. It shows a video
     // element, so the decoded frames also go into a track for it: a MediaStreamTrackGenerator where the browser has
     // one, else a canvas drawn with each frame and captured
@@ -205,8 +118,8 @@ addToLibrary({
       }
       else {
         pip.canvas = document.createElement('canvas')
-        pip.canvas.width = Math.max(ecps.width ?? 0, 16)
-        pip.canvas.height = Math.max(ecps.height ?? 0, 16)
+        pip.canvas.width = 16
+        pip.canvas.height = 16
         pip.context = pip.canvas.getContext('2d')
         track = pip.canvas.captureStream().getVideoTracks()[0]
       }
@@ -249,6 +162,13 @@ addToLibrary({
     }
     else {
       ecps.pipOpen()
+    }
+  },
+  // a decoded picture (fan::web::video_decoder_t::on_picture) for its window
+  ecps_pip_frame__deps: ['$ecps', '$Emval'],
+  ecps_pip_frame: handle => {
+    if (ecps.pip) {
+      ecps.pipFrame(Emval.toValue(handle))
     }
   },
   ecps_pip_open__deps: ['$ecps'],
@@ -305,7 +225,7 @@ addToLibrary({
     return ecps.ownView ?? 0
   },
 
-  ecps_ws_open__deps: ['$ecps', '$stringToNewUTF8', 'free', 'ecps_on_open', 'ecps_on_text', 'ecps_on_close'],
+  ecps_ws_open__deps: ['$ecps', '$stringToNewUTF8', 'malloc', 'free', 'ecps_on_video', 'ecps_on_open', 'ecps_on_text', 'ecps_on_close'],
   ecps_ws_open: () => {
     ecps.ws?.close()
     const socket = new WebSocket(`${location.protocol == 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`)
@@ -329,7 +249,10 @@ addToLibrary({
       const bytes = new Uint8Array(e.data)
       // only bit 0 (keyframe) set: video. Audio, files and recordings have their own high bits
       if (bytes.length > 1 && (bytes[0] & 0xfe) == 0) {
-        ecps.work = (ecps.work ?? Promise.resolve()).then(() => ecps.decode(bytes)).catch(() => {})
+        const at = _malloc(bytes.length - 1)
+        HEAPU8.set(bytes.subarray(1), at)
+        _ecps_on_video(at, bytes.length - 1, bytes[0] & 1)
+        _free(at)
       }
     }
     socket.onclose = () => {
@@ -340,6 +263,10 @@ addToLibrary({
       }
     }
   },
+
+  // the key of the stream link the page was opened with (#s=...), empty without one
+  ecps_link_key__deps: ['$stringToNewUTF8'],
+  ecps_link_key: () => stringToNewUTF8(/^#s=([0-9a-f]{32})$/.exec(location.hash)?.[1] ?? ''),
 
   ecps_ws_send__deps: ['$ecps'],
   ecps_ws_send: text => {
@@ -386,49 +313,6 @@ addToLibrary({
       ecps.copyToSystem(ecps.clipboard)
     }
   },
-
-  ecps_video_supported: () => typeof VideoDecoder != 'undefined',
-
-  ecps_video_reset__deps: ['$ecps'],
-  ecps_video_reset: () => {
-    ecps.closeDecoder()
-    ecps.codec = null
-    ecps.waitKey = true
-  },
-
-  // the newest decoded frame into the texture; returns the texture view for the gui, 0 before the first frame
-  ecps_video_update__deps: ['$ecps', '$WebGPU'],
-  ecps_video_update: (device_id, size) => {
-    const frame = ecps.pending
-    if (frame) {
-      ecps.pending = null
-      const device = WebGPU.mgrDevice.get(device_id)
-      const w = frame.displayWidth, h = frame.displayHeight
-      if (w != ecps.width || h != ecps.height) {
-        ecps.texture?.destroy()
-        if (ecps.view) {
-          WebGPU.mgrTextureView.release(ecps.view)
-        }
-        ecps.texture = device.createTexture({
-          size: [w, h],
-          format: 'rgba8unorm',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
-        })
-        ecps.view = WebGPU.mgrTextureView.create(ecps.texture.createView())
-        ecps.width = w
-        ecps.height = h
-      }
-      device.queue.copyExternalImageToTexture({ source: frame }, { texture: ecps.texture }, [w, h])
-      frame.close()
-      ecps.frames++
-    }
-    HEAP32[size >> 2] = ecps.width
-    HEAP32[(size >> 2) + 1] = ecps.height
-    return ecps.view
-  },
-
-  ecps_video_frames__deps: ['$ecps'],
-  ecps_video_frames: () => ecps.frames,
 
   // pictures in the chat: bridge.js keeps the received (or sent) file's bytes, these decode them once and give the
   // gui a texture. state 1 is decoding, 2 ready, 3 failed; the size is 0 until it is decoded

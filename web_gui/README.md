@@ -25,7 +25,10 @@ cd web
 WEB_DIST=../web_gui/dist ECPS_HOST=127.0.0.1 ECPS_PORT=43254 WEB_PASSWORD=choose-one npm run gateway
 ```
 
-Video decoding (WebCodecs) needs https or localhost, and the page needs a WebGPU browser.
+A stream link (`/#s=<key>`, made in the app with "Copy stream link") opens the page right in its maker's stream, without
+the page's or the channel's password. The links start with `ECPS_WEB_ADDRESS`, set it for the server.
+
+Video decoding (fan.web.video: H.264, HEVC and AV1 through WebCodecs) needs https or localhost, and the page needs a WebGPU browser.
 
 ## What it does
 

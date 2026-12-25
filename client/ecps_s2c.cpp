@@ -136,7 +136,7 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(CreateChannel_Error) {
     s2c_read(CreateChannel_Error);
-    fan::print("the server refused to create the channel:", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 4]);
+    fan::print("the server refused to create the channel:", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 5]);
     backend.finish_request(base.ID, Protocol_ChannelID_t((uint16_t)-1));
     co_return;
   };
@@ -181,7 +181,7 @@ ecps_backend_t::ecps_backend_t() {
     // the channel was added when the join was sent, it has to go again
     for (const auto& channel : backend.channel_info) {
       if (channel.join_request_id == base.ID) {
-        fan::print("could not join channel", (uint64_t)channel.channel_id.i, ":", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 4]);
+        fan::print("could not join channel", (uint64_t)channel.channel_id.i, ":", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 5]);
         backend.did_just_join = false;
         auto channel_id = channel.channel_id;
         std::string name = backend.channel_name_of(channel_id);
@@ -428,6 +428,13 @@ ecps_backend_t::ecps_backend_t() {
     std::string bio(msg->Bio, std::min<std::size_t>(msg->BioLength, sizeof(msg->Bio)));
     backend.on_profile_data(msg->ProfileID, msg->Revision, msg->Total, msg->Offset, msg->Data,
       (std::uint16_t)std::min<std::size_t>(msg->Size, sizeof(msg->Data)), std::move(bio));
+    co_return;
+  };
+
+  s2c(Channel_Link) {
+    s2c_read(Channel_Link);
+    std::string address(std::begin(msg->Address), std::find(std::begin(msg->Address), std::end(msg->Address), 0));
+    backend.on_stream_link(msg->On != 0, std::move(address));
     co_return;
   };
 

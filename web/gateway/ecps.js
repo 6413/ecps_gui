@@ -35,11 +35,13 @@ export const C2S = {
   SetChannelPassword: 32,
   // only after the server answered the chat probe: an older one closes the connection on it
   ChatSend: 33,
+  // the channel a stream link leads to, without its password. The server and this gateway are released together
+  JoinChannelLink: 35,
   // the bits are: 1 in the voice chat, 2 microphone muted, 4 tell me who is muted
   VoiceJoin: 30
 }
 // why a join failed, the server's JoinChannel_Error_Reason_t
-const JOIN_ERROR = ['invalidType', 'invalidChannel', 'passwordRequired', 'wrongPassword']
+const JOIN_ERROR = ['invalidType', 'invalidChannel', 'passwordRequired', 'wrongPassword', 'linkInactive']
 const CHANNEL_PASSWORD_MAX = 64
 export const S2C = {
   KeepAlive: 0,
@@ -65,17 +67,18 @@ export const S2C = {
   ChatHistoryEnd: 33,
   Draw: 35,
   VoiceMembers: 31,
-  VoiceMuted: 34
+  VoiceMuted: 34,
+  Link: 38
 }
 // body size of every S2C command, in protocol order
 // (the file messages are Offer 178, Response 43, Chunk 4132, Ack 18, Cancel 10). The ones after them are read
 // and skipped, a newer server sends them to every client: host MIDI 5, view MIDI 5, host cursor 7, the session's
 // name 33 (also sent once after login), the channel's streamers 35, the log messages 7, 7 and 1041, and the voice
 // chat's members 67, a chat message 1076, the chat history's end 2, who muted in the voice chat 67 and a piece of a
-// drawing 149 (voice only goes to clients that asked for it, which this one doesn't, but a size it knows can't close
+// drawing 149, a profile's link 15 and data 4316 and a stream link 103 (voice only goes to clients that asked for it, which this one doesn't, but a size it knows can't close
 // the connection)
 const S2C_SIZE = [0, 80, 8, 7, 1, 7, 1, 3, 2, 4, 3, 10, 10, 10, 12, 5, 4, 4, 178, 43, 4132, 18, 10,
-  5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2, 67, 149]
+  5, 5, 7, 33, 35, 7, 7, 1041, 67, 1076, 2, 67, 149, 15, 4316, 103]
 
 // the ones after HostAudioData are asked of a newer server and ignored by an older one, so they are safe to send
 const UDP_C2S = { KeepAlive: 0, HostStreamData: 1, HostAudioData: 3, VoiceData: 4, ChatProbe: 5, Rename: 6, Delete: 7, ChatChange: 8, Draw: 9, VoiceFeedback: 10 }
@@ -608,6 +611,11 @@ export class EcpsClient extends EventEmitter {
         this.emit('voiceMuted', { channel: body.readUInt16LE(0), muted })
         break
       }
+      case S2C.Link: {
+        // came by a stream link: whose stream it is
+        this.emit('link', { channel: body.readUInt16LE(0), session: body.readUInt32LE(3) })
+        break
+      }
       case S2C.ViewToShare: {
         if (body.readUInt16LE(2) & RESET_IDR) {
           this.emit('keyframeWanted')
@@ -763,6 +771,11 @@ export class EcpsClient extends EventEmitter {
     else {
       this.writeCommand(C2S.JoinChannel, u16(channel))
     }
+  }
+
+  joinLink(key) {
+    this.joining = null
+    this.writeCommand(C2S.JoinChannelLink, key)
   }
 
   // whose screen to receive, null for the channel's host. What came from the one before is dropped, the new one's

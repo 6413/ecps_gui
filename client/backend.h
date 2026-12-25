@@ -765,6 +765,130 @@ inline struct ecps_backend_t {
       co_return;
     }
     co_await send_author_key();
+    co_await send_stream_link();
+  }
+
+  // ---- stream link ----
+  // One link at a time, to our stream in one channel: who opens it in a browser gets into that channel without its
+  // password and watches us. The key is made here and kept in the config with the channel it is for, the server
+  // knows it only while we are in that channel. So it is told with the keep alives, which also brings the link back
+  // after a restart of either side. An older server never answers
+  struct stream_link_t {
+    std::string where; // password_key of its channel, empty without a link
+    std::array<std::uint8_t, Protocol::LinkKeySize> key {};
+  };
+  mutable std::mutex link_mutex;
+  stream_link_t link;
+  bool link_answered = false;
+  std::string link_address;
+  std::uint32_t link_channel = (std::uint32_t)-1;
+  std::function<void()> link_changed; // saves it
+  bool has_stream_link(Protocol_ChannelID_t channel_id) const {
+    std::string where = password_key(channel_name_of(channel_id));
+    std::lock_guard<std::mutex> lock(link_mutex);
+    return !link.where.empty() && link.where == where;
+  }
+  void make_stream_link(Protocol_ChannelID_t channel_id) {
+    std::string name = channel_name_of(channel_id);
+    if (name.empty()) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(link_mutex);
+      link.where = password_key(name);
+      // the system's random source
+      std::random_device device;
+      for (auto& byte : link.key) {
+        byte = (std::uint8_t)device();
+      }
+      link_answered = false;
+      link_channel = (std::uint32_t)channel_id.i;
+    }
+    link_changed();
+  }
+  void on_stream_link(bool on, std::string address) {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    link_answered = on;
+    link_address = std::move(address);
+  }
+  // nullopt until the server answered, empty when it has no web page
+  std::optional<std::string> stream_link_text() const {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    if (!link_answered || link.where.empty()) {
+      return std::nullopt;
+    }
+    if (link_address.empty()) {
+      return std::string();
+    }
+    // after a #: a browser keeps that part to itself, it is in no server's log
+    std::string out = link_address + "/#s=";
+    for (auto byte : link.key) {
+      out += "0123456789abcdef"[byte >> 4];
+      out += "0123456789abcdef"[byte & 15];
+    }
+    return out;
+  }
+  fan::event::task_t send_stream_link() {
+    ProtocolUDP::C2S_t::Channel_Link_Set_t rest;
+    std::memset(&rest, 0, sizeof(rest));
+    bool found = false, renamed = false;
+    if (session_id.i == 0) {
+      co_return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(link_mutex);
+      if (link.where.empty()) {
+        co_return;
+      }
+      for (const auto& channel : channel_info) {
+        std::string name = channel_name_of(channel.channel_id);
+        if (!channel.join_confirmed || name.empty()) {
+          continue;
+        }
+        std::string where = password_key(name);
+        // the link follows its channel when that is renamed
+        if (where != link.where && link_channel != (std::uint32_t)channel.channel_id.i) {
+          continue;
+        }
+        renamed = where != link.where;
+        link.where = where;
+        link_channel = (std::uint32_t)channel.channel_id.i;
+        rest.ChannelID = channel.channel_id;
+        rest.ChannelSessionID = channel.session_id;
+        rest.On = 1;
+        std::memcpy(rest.Key, link.key.data(), sizeof(rest.Key));
+        found = true;
+        break;
+      }
+    }
+    if (renamed) {
+      link_changed();
+    }
+    if (found) {
+      co_await udp_write(0, ProtocolUDP::C2S_t::Channel_Link_Set, rest, nullptr, 0);
+    }
+  }
+  // the link is dead from now on and those who came by it are sent out. Over udp: said a few times
+  fan::event::task_t end_stream_link(Protocol_ChannelID_t channel_id) {
+    {
+      std::lock_guard<std::mutex> lock(link_mutex);
+      link = {};
+      link_answered = false;
+      link_channel = (std::uint32_t)-1;
+    }
+    link_changed();
+    for (int i = 0; i < 4; ++i) {
+      auto* channel = find_channel(channel_id);
+      if (!channel || has_stream_link(channel_id)) {
+        co_return; // a new link was made meanwhile
+      }
+      ProtocolUDP::C2S_t::Channel_Link_Set_t rest;
+      std::memset(&rest, 0, sizeof(rest));
+      rest.ChannelID = channel_id;
+      rest.ChannelSessionID = channel->session_id;
+      co_await udp_write(0, ProtocolUDP::C2S_t::Channel_Link_Set, rest, nullptr, 0);
+      co_await fan::co_sleep(300);
+    }
   }
 
   // ---- who wrote a chat message, over sessions ----

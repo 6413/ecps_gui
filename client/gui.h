@@ -62,6 +62,7 @@ struct ecps_gui_t {
     ecps_backend.passwords_changed = [this] { passwords_dirty.store(true); };
     ecps_backend.own_chat_changed = [this] { own_chat_dirty.store(true); };
     load_author_identity();
+    load_stream_link();
     load_own_profile();
 
     if (config.is_object()) {

@@ -351,6 +351,89 @@ void render_thread_t::ecps_gui_t::render_delete_channel_button(ecps_backend_t::P
     }
   }
 
+void render_thread_t::ecps_gui_t::load_stream_link() {
+    if (config.is_object() && config.contains("stream_link") && config["stream_link"].is_object()) {
+      const auto& saved = config["stream_link"];
+      ecps_backend_t::stream_link_t link;
+      std::string hex;
+      if (saved.contains("where") && saved["where"].is_string()) {
+        link.where = saved["where"].get<std::string>();
+      }
+      if (saved.contains("key") && saved["key"].is_string()) {
+        hex = saved["key"].get<std::string>();
+      }
+      bool valid = hex.size() == link.key.size() * 2;
+      for (std::size_t i = 0; valid && i < link.key.size(); ++i) {
+        auto [end, failed] = std::from_chars(hex.data() + i * 2, hex.data() + i * 2 + 2, link.key[i], 16);
+        valid = failed == std::errc() && end == hex.data() + i * 2 + 2;
+      }
+      if (valid && !link.where.empty()) {
+        std::lock_guard<std::mutex> lock(ecps_backend.link_mutex);
+        ecps_backend.link = link;
+      }
+    }
+    ecps_backend.link_changed = [this] { stream_link_dirty = true; };
+  }
+
+void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id) {
+    if (gui::settings_filtering()) {
+      return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    auto note = [&](const char* text) {
+      link_note = text;
+      link_note_until = now + std::chrono::seconds(4);
+      link_copy_wanted = false;
+    };
+    if (link_copy_wanted) {
+      if (auto text = ecps_backend.stream_link_text()) {
+        if (text->empty()) {
+          note(fan::tr("This server has no web page, links don't work on it"));
+        }
+        else {
+          owner->engine.window.set_clipboard(*text);
+          note(fan::tr("Link copied"));
+        }
+      }
+      else if (now - link_copy_since > std::chrono::seconds(5)) {
+        note(fan::tr("No answer: the server needs an update for links"));
+      }
+    }
+    bool on = ecps_backend.has_stream_link(channel_id);
+    f32_t width = gui::get_content_region_avail().x;
+    f32_t gap = gui::get_style().ItemSpacing.x;
+    gui::begin_disabled(link_copy_wanted);
+    if (gui::button(fan::tr("Copy stream link"), fan::vec2(on ? (width - gap) * 0.6f : width, 0))) {
+      link_copy_wanted = true;
+      link_copy_since = now;
+      if (!on) {
+        ecps_backend.make_stream_link(channel_id);
+        backend_queue([]() -> fan::event::task_t {
+          co_await ecps_backend.send_stream_link();
+        });
+      }
+    }
+    gui::end_disabled();
+    if (gui::is_item_hovered()) {
+      gui::set_tooltip(fan::tr("Whoever opens it in a browser watches your stream right away, without an account or the channel's password. They can't control your computer"));
+    }
+    if (on) {
+      gui::same_line();
+      if (gui::button(fan::tr("Stop link"), fan::vec2((width - gap) * 0.4f, 0))) {
+        link_copy_wanted = false;
+        backend_queue([channel_id]() -> fan::event::task_t {
+          co_await ecps_backend.end_stream_link(channel_id);
+        });
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip(fan::tr("The link stops working and those who came by it are sent out"));
+      }
+    }
+    if (now < link_note_until) {
+      gui::text_wrapped(link_note);
+    }
+  }
+
 void render_thread_t::ecps_gui_t::load_author_identity() {
     std::string hex = config.is_object() && config.contains("author_key") && config["author_key"].is_string() ?
       config["author_key"].get<std::string>() : std::string();
@@ -400,6 +483,22 @@ void render_thread_t::ecps_gui_t::save_passwords_if_changed() {
         }
       }
       write_to_config("own_chat", list);
+    }
+    if (stream_link_dirty.exchange(false)) {
+      fan::json saved = fan::json::object();
+      {
+        std::lock_guard<std::mutex> lock(ecps_backend.link_mutex);
+        if (!ecps_backend.link.where.empty()) {
+          std::string hex;
+          for (auto byte : ecps_backend.link.key) {
+            hex += "0123456789abcdef"[byte >> 4];
+            hex += "0123456789abcdef"[byte & 15];
+          }
+          saved["where"] = ecps_backend.link.where;
+          saved["key"] = hex;
+        }
+      }
+      write_to_config("stream_link", saved);
     }
     if (!passwords_dirty.exchange(false)) {
       return;

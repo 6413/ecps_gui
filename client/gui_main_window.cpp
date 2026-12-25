@@ -596,6 +596,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
 
           if (already_in_selected) {
             gui_ptr->render_voice_switch(gui_ptr->selected_channel_id);
+            gui_ptr->render_stream_link(gui_ptr->selected_channel_id);
           }
           gui::spacing();
 
