@@ -220,8 +220,8 @@ void run_encode_thread() {
     if (cuts != told_cuts) {
       told_cuts = cuts;
       told_lowered = true;
-      fan::print("share: viewers keep losing packets (" + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
-        "%), sending at " + mbps(wanted) + " of " + mbps(chosen) + " Mb/s until it stops (" + recent.text() + ")");
+      fan::print("share: " + (congestion.cut_here.load(std::memory_order_relaxed) ? std::string("the upload is slower than the stream") :
+        "viewers keep losing packets (" + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) + "%)") + ", sending at " + mbps(wanted) + " of " + mbps(chosen) + " Mb/s until it stops (" + recent.text() + ")");
     }
     if (bursts != told_bursts) {
       told_bursts = bursts;

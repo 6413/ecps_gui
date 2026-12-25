@@ -1237,6 +1237,9 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
 #endif
       row(fan::tr("Capture time"), number(stage_times.capture.ms.load(), 2) + " ms");
       row(fan::tr("Encode time"), number(stage_times.encode.ms.load(), 2) + " ms");
+      row(fan::tr("Bitrate lowered"), number(ecps_backend.share_congestion.scale.load(std::memory_order_relaxed) * 100.f, 0) + "% now, " +
+        std::to_string(ecps_backend.share_congestion.cuts.load(std::memory_order_relaxed)) + " times" +
+        (ecps_backend.share_congestion.cut_here.load(std::memory_order_relaxed) ? ", the upload is full" : ""));
       row(fan::tr("Sending"), fan::trf("{} kbit/s, {} packets/s ({} total)", number(debug_sample.share_kbps, 0), number(debug_sample.share_pps, 0),
         (unsigned long long)debug_sample.share_packets));
       graph("Sending", debug_sample.share_kbps_history, "kbit/s");

@@ -560,6 +560,12 @@ fan::event::runv_t<bool> network_tick() {
   auto pass_start = std::chrono::steady_clock::now();
   std::uint64_t pass_chunks = 0;
   bool bucket_stop = false;
+  // A twentieth of a second of the stream may wait to go out, the voice waits behind it. Where the system takes the
+  // packets at once nothing ever does
+  const std::size_t line_limit = std::max<std::size_t>(48 * 1024, (std::size_t)(pace_bps / 8 / 20));
+  auto line_full = [&] {
+    return ecps_backend.share_congestion.line_full(ecps_backend.udp_client.unsent_bytes(), line_limit);
+  };
 
   while (chunks_left > 0) {
     auto flnr = flow.FrameList.GetNodeFirst();
@@ -584,6 +590,10 @@ fan::event::runv_t<bool> network_tick() {
     bool blocked = false;
     for (; sent_offset < Possible && chunks_left > 0; sent_offset++, chunks_left--) {
       uintptr_t DataSize = std::min<uintptr_t>(f->vec.size() - sent_offset * 0x400, 0x400);
+      if (line_full()) {
+        blocked = true;
+        break;
+      }
       if (flow.Bucket - static_cast<int64_t>(DataSize * 8) < min_bucket) {
         bucket_stop = true;
         blocked = true;
@@ -606,6 +616,10 @@ fan::event::runv_t<bool> network_tick() {
     uint16_t parity_count = stream_fec_t::parity_count(Possible);
     for (; f->ParitySent < parity_count && chunks_left > 0; f->ParitySent++, chunks_left--) {
       int64_t bits = (int64_t)(stream_fec_t::packet_bytes + sizeof(stream_fec_t::header_t)) * 8;
+      if (line_full()) {
+        blocked = true;
+        break;
+      }
       if (flow.Bucket - bits < min_bucket) {
         bucket_stop = true;
         blocked = true;

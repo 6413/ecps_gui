@@ -301,6 +301,31 @@ inline struct ecps_backend_t {
     std::atomic<uint32_t> bursts{0};        // single seconds of loss that did not lower the bitrate
     std::atomic<uint32_t> cuts{0};
     std::atomic<int> last_percent{0};
+    // This side's own line is full: what is sent waits here instead of getting lost, no viewer can report that.
+    // waiting is what is not out yet, limit how much may be. True: hold the rest of the video back for now
+    std::atomic<bool> cut_here{false};
+    uint64_t full_since = 0; // the network loop's alone
+    bool line_full(std::size_t waiting, std::size_t limit) {
+      uint64_t now = fan::event::now();
+      if (waiting < limit / 2) {
+        full_since = 0;
+      }
+      if (waiting < limit) {
+        return false;
+      }
+      if (!full_since) {
+        full_since = now;
+      }
+      // a keyframe fills it for a moment. One that doesn't empty is a line slower than the stream
+      if (now - full_since > 400'000'000ull && now - last_cut.load(std::memory_order_relaxed) > 1'000'000'000ull) {
+        last_cut.store(now, std::memory_order_relaxed);
+        cut_here.store(true, std::memory_order_relaxed);
+        scale.store(std::max(0.15f, scale.load(std::memory_order_relaxed) * 0.75f), std::memory_order_relaxed);
+        cuts.fetch_add(1, std::memory_order_relaxed);
+      }
+      last_report.store(now, std::memory_order_relaxed);
+      return true;
+    }
     void on_report(int percent) {
       uint64_t now = fan::event::now();
       last_report.store(now, std::memory_order_relaxed);
@@ -328,6 +353,7 @@ inline struct ecps_backend_t {
         return;
       }
       last_cut.store(now, std::memory_order_relaxed);
+      cut_here.store(false, std::memory_order_relaxed);
       float factor = percent >= 10 ? 0.6f : percent >= 4 ? 0.75f : 0.85f;
       scale.store(std::max(0.25f, scale.load(std::memory_order_relaxed) * factor), std::memory_order_relaxed);
       cuts.fetch_add(1, std::memory_order_relaxed);
