@@ -1001,6 +1001,18 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           fan::number_text(ecps_backend.ping_ms, 0) + " ms, shown " + fan::number_text(rt->displayed_fps, 0) + "/s, window draws " +
           fan::number_text(draw_rate.fps.load(std::memory_order_relaxed), 0) + "/s (slowest " +
           fan::number_text(draw_rate.slowest_ms.load(std::memory_order_relaxed), 0) + " ms)");
+        {
+          std::string line;
+          for (const auto& [name, value] : rt->screen_decoder.debug_values()) {
+            line += (line.empty() ? "" : "; ") + name + " " + value;
+          }
+          for (const auto& [name, value] : fan::network::connection_debug()) {
+            line += (line.empty() ? "" : "; ") + name + " " + value;
+          }
+          if (!line.empty()) {
+            fan::print("perf: " + line);
+          }
+        }
         // uneven on arrival but even at the sharer: the network. Even on arrival, uneven shown: this computer
         float playout_ms = ecps_backend.view_playout_ms.load(std::memory_order_relaxed);
         static std::uint64_t seen_timed = 0;
@@ -1049,7 +1061,9 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       return mb >= 1024.0 ? fan::number_text(mb / 1024.0, 1) + " GB" : fan::number_text(mb, 0) + " MB";
     };
     // the name at the left, the value at the right edge; a long value goes on the next line
-    auto row = [](const char* label, const std::string& value) {
+    std::string all; // every row as text, for the copy button
+    auto row = [&all](const char* label, const std::string& value) {
+      all += std::string(label) + ": " + value + "\n";
       f32_t start = gui::get_cursor_pos_x();
       f32_t room = gui::get_content_region_avail().x;
       f32_t value_width = gui::calc_text_size(value).x;
@@ -1152,6 +1166,10 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     auto* rt = get_render_thread();
     auto& io = gui::get_io();
 
+    static std::string all_shown; // last frame's rows
+    if (gui::button(fan::tr("Copy all numbers"))) {
+      owner->engine.window.set_clipboard(all_shown);
+    }
     settings_section_icon(icon_e::chip, fan::tr("Program"));
     row(fan::tr("Version"), std::string(ecps_version) + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string()));
     row(fan::tr("Build"), updater.build_short().empty() ? std::string(fan::tr("unknown commit")) : updater.build_short());
@@ -1243,6 +1261,19 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       row(fan::tr("Frames dropped"), fan::trf("{} of {}", (unsigned long long)stats.Frame_Drop, (unsigned long long)stats.Frame_Total));
       row(fan::tr("Packets lost"), fan::trf("{} of {}, repaired frames {}", (unsigned long long)(stats.Packet_HeadDrop + stats.Packet_BodyDrop),
         (unsigned long long)stats.Packet_Total, (unsigned long long)stats.Frame_Corrected));
+      row(fan::tr("Shown"), number(rt->displayed_fps, 0) + " fps");
+      row(fan::tr("Held to even out"), number(ecps_backend.view_playout_ms.load(std::memory_order_relaxed), 0) + " ms");
+      for (const auto& [name, value] : rt->screen_decoder.debug_values()) {
+        row(fan::tr(name.c_str()), value);
+      }
+      }
+    }
+
+    // where packets wait on their way, when they don't go straight to the system
+    if (auto connection = fan::network::connection_debug(); !connection.empty()) {
+      settings_section_icon(icon_e::chip, fan::tr("Connection"));
+      for (const auto& [name, value] : connection) {
+        row(fan::tr(name.c_str()), value);
       }
     }
 
@@ -1276,6 +1307,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     row(fan::tr("Sending to host"), midi_to_host.load() ? fan::tr("yes") : fan::tr("no"));
     row(fan::tr("Sending to viewers"), midi_to_viewers.load() ? fan::tr("yes") : fan::tr("no"));
     row(fan::tr("Viewers may play here"), allow_midi ? fan::tr("yes") : fan::tr("no"));
+    all_shown = std::move(all);
 
     gui::end_child();
   }

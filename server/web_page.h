@@ -56,6 +56,10 @@ namespace web_page {
     }
     options.target_port = port;
     options.loop = loop;
+    options.log = [](const std::string& line) {
+      fan::print(line);
+      std::fflush(stdout); // into a file or the journal it would wait for a full buffer
+    };
     std::string where = "http://" + options.ip + ":" + std::to_string(options.port);
     std::string error = g_relay.start(options);
     if (!error.empty()) {
