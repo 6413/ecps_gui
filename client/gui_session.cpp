@@ -991,6 +991,10 @@ void render_thread_t::ecps_gui_t::take_over() {
 #endif
     ecps_backend.name_waits.store(joins_beside);
     load_resume_state();
+    // the old version goes on meanwhile, so what this holds up isn't seen
+    early_share = joins_beside && resume_share.active;
+    early_play = joins_beside && resume_watching;
+    early_voice = joins_beside;
     if (connect_first) {
       connect_first();
     }

@@ -200,7 +200,9 @@ struct audio_share_t {
 
   using capture_options_t = fan::audio::loopback_capture_t::options_t;
 
-  void update(bool share, bool play, f32_t volume, const capture_options_t& options);
+  // early_*: the device is opened already, nothing is sent or heard yet. Opening one takes 15 to 50 ms and holds up the
+  // caller's frame: after an update that happens while the new window is still hidden
+  void update(bool share, bool play, f32_t volume, const capture_options_t& options, bool early_share = false, bool early_play = false);
 
 
   // discord started or restarted since the capture began, so the excluded tree is stale
@@ -295,6 +297,7 @@ struct audio_share_t {
   bool capture_failed = false;
   bool player_failed = false;
   std::atomic<bool> play_enabled = false;
+  std::atomic<bool> send_enabled = false;
   capture_options_t capture_options;
   bool exclude_failed = false;
   std::chrono::steady_clock::time_point last_discord_check;
@@ -405,7 +408,8 @@ struct voice_chat_t {
   bool is_active() const;
 
 
-  void update(const settings_t& settings);
+  // early: the microphone is opened before the voice chat is joined, nothing of it is sent
+  void update(const settings_t& settings, bool early = false);
 
 
   bool has_work() const;

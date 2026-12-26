@@ -21,12 +21,12 @@ bool voice_chat_t::is_active() const {
     return active_channel.load() != -1;
   }
 
-void voice_chat_t::update(const settings_t& settings) {
+void voice_chat_t::update(const settings_t& settings, bool early) {
     int wanted = wanted_channel.load();
     if (wanted != -1 && !ecps_backend.is_channel_joined(channel_id_t((uint16_t)wanted))) {
       leave();
     }
-    bool want_capture = is_active() && !muted.load();
+    bool want_capture = (is_active() || early) && !muted.load();
     if (settings.device != device) {
       capture_failed = false;
     }
@@ -146,6 +146,9 @@ void voice_chat_t::encode(const f32_t* input) {
       peak = std::max(peak, std::abs(sample));
     }
     level.store(peak, std::memory_order_relaxed);
+    if (!is_active()) {
+      return; // opened early, not in the voice chat yet
+    }
     std::int64_t now = now_ms();
     if (push_to_talk.load(std::memory_order_relaxed)) {
       if (!talk_key_down.load(std::memory_order_relaxed)) {

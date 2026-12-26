@@ -565,8 +565,9 @@ struct ecps_gui_t {
     audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
     audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
     if (!updater.only_shares) {
-      audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options());
-      voice_chat.update(get_voice_settings());
+      audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options(),
+        early_share && takes_over(), early_play && stream_settings.play_audio && takes_over());
+      voice_chat.update(get_voice_settings(), early_voice && takes_over() && voice_was_on());
     }
     if (auto* rt = get_render_thread()) {
       rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);

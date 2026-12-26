@@ -3,8 +3,10 @@
 #define ECPS_CORE_ONLY
 #include "app_state.h"
 
-void audio_share_t::update(bool share, bool play, f32_t volume, const capture_options_t& options) {
-    bool want_capture = share && ecps_backend.is_streaming_to_any_channel();
+void audio_share_t::update(bool share, bool play, f32_t volume, const capture_options_t& options, bool early_share, bool early_play) {
+    bool sends = share && ecps_backend.is_streaming_to_any_channel();
+    send_enabled.store(sends, std::memory_order_relaxed);
+    bool want_capture = sends || (share && early_share);
     bool source_changed = options.device_id != capture_options.device_id || options.exclude_discord != capture_options.exclude_discord ||
       options.exclude_self != capture_options.exclude_self ||
       options.only_pid != capture_options.only_pid;
@@ -29,13 +31,14 @@ void audio_share_t::update(bool share, bool play, f32_t volume, const capture_op
 
     bool want_play = play && ecps_backend.is_viewing_any_channel();
     play_enabled.store(want_play, std::memory_order_relaxed);
-    if (want_play && !player.is_running() && !player_failed) {
+    bool open_player = want_play || early_play;
+    if (open_player && !player.is_running() && !player_failed) {
       player_failed = !player.start();
       if (player_failed) {
         fan::print("audio playback failed to start");
       }
     }
-    else if (!want_play && player.is_running()) {
+    else if (!open_player && player.is_running()) {
       player.stop();
       receiving = false;
     }
@@ -57,6 +60,9 @@ bool audio_share_t::discord_changed(const capture_options_t& options) {
   }
 
 void audio_share_t::encode(const f32_t* pcm) {
+    if (!send_enabled.load(std::memory_order_relaxed)) {
+      return; // opened early, not sharing yet
+    }
     if (std::int32_t wanted = bitrate.load(std::memory_order_relaxed); wanted != encoder_bitrate) {
       encoder.set_bitrate(wanted);
       encoder_bitrate = wanted;

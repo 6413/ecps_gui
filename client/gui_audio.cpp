@@ -641,6 +641,14 @@ void render_thread_t::ecps_gui_t::save_server_voice(bool on) {
     write_to_config("voice_servers", servers);
   }
 
+bool render_thread_t::ecps_gui_t::voice_was_on() {
+    if (!config.contains("voice_servers") || !config["voice_servers"].is_object() || !config["voice_servers"].contains(server_voice_key())) {
+      return false;
+    }
+    fan::json saved = config["voice_servers"][server_voice_key()];
+    return saved.is_object() && saved.value("on", false) && !saved.value("muted", false);
+  }
+
 void render_thread_t::ecps_gui_t::update_server_voice() {
     auto now = std::chrono::steady_clock::now();
     if (now < next_voice_restore || joins_beside) {

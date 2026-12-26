@@ -235,7 +235,20 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   #endif
     render_thread_instance.render([] {});
   #if defined(_WIN32)
+    // the longest time between two frames just after the window took over: a pause there is what one sees of an update
+    static std::chrono::steady_clock::time_point shown_at{}, frame_at{};
+    static double longest_pause = 0;
+    if (shown_at != std::chrono::steady_clock::time_point{}) {
+      auto frame_now = std::chrono::steady_clock::now();
+      longest_pause = std::max(longest_pause, std::chrono::duration<double, std::milli>(frame_now - frame_at).count());
+      frame_at = frame_now;
+      if (frame_now - shown_at > std::chrono::seconds(1)) {
+        shown_at = {};
+        fan::print("update: longest pause between two frames in the first second: " + std::to_string((int)longest_pause) + " ms");
+      }
+    }
     if (takes_place) {
+      shown_at = frame_at = std::chrono::steady_clock::now();
       update_swap().shown();
       own_gui.joins_beside = false; // sound, voice and the share start now
       updater_t::print_place("new", (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());

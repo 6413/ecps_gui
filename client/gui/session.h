@@ -172,6 +172,8 @@
   // the old version is still in the channel with us: no sound, no voice, no share and not our name until it is gone
   bool joins_beside = false;
   bool share_told = false;
+  // sound devices opened while the window is still hidden, for what goes on after the update
+  bool early_share = false, early_play = false, early_voice = false;
   std::uint32_t old_version_session = 0;
   void old_version_left();
   std::chrono::steady_clock::time_point took_over_at;

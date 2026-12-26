@@ -114,6 +114,8 @@
 
   // the keys work anywhere in the program except while typing or picking a new key in the settings
   void update_voice_keys();
+  // on and not muted when this server was last used
+  bool voice_was_on();
 
 
   // someone muted just for you with a click on their voice badge, the volume they had comes back on the next click
