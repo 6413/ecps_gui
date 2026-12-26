@@ -7,6 +7,7 @@
 //   old: go      the session is written down. With "stay" (since v1.2.99) the old one stays in its channel and works on
 //                until "shown"; without, it let go of the server and its window keeps the last picture
 //   new: shown   it is in the channel too and has a picture, its window is on the screen: the old one ends
+//   new: shares  its own share runs, or there is none (since v1.3.2): one that stays shares until then
 // The new one is started as "ecps.exe --swap=<process id of the old one>". When it ends or hangs before "ready" the old
 // one just goes on. Used by the old version's updater.h and the new version's ecps_threads.cpp, tests/windows/swap.cpp
 
@@ -75,6 +76,7 @@ struct update_swap_t {
     SetEvent(event[go_event]);
   }
   bool is_shown() const { return is_set(shown_event); }
+  bool is_sharing() const { return is_set(shares_event); }
   // false: the new version ended or did not come to it
   bool wait_shown(std::chrono::milliseconds longest) const {
     HANDLE any[] = {event[shown_event], other};
@@ -99,7 +101,7 @@ struct update_swap_t {
     other = id ? OpenProcess(SYNCHRONIZE, FALSE, id) : nullptr;
     for (int i = 0; other && i < events; ++i) {
       event[i] = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name(id, i).c_str());
-      if (!event[i] && i != stay_event) { // versions before 1.2.99 have no "stay"
+      if (!event[i] && i < stay_event) { // older versions don't have the last ones
         close();
       }
     }
@@ -115,6 +117,13 @@ struct update_swap_t {
   // after wait_go: it is still in its channel
   bool old_stays() const { return is_set(stay_event); }
   void shown() { SetEvent(event[shown_event]); }
+  // v1.3.0 and v1.3.1 stay too, but open a second channel of the same name once their own has another host
+  bool old_gives_host() const { return event[shares_event] != nullptr; }
+  void shares() {
+    if (event[shares_event]) {
+      SetEvent(event[shares_event]);
+    }
+  }
   bool is_gone() const { return !other || WaitForSingleObject(other, 0) == WAIT_OBJECT_0; }
 
   void close() {
@@ -131,9 +140,9 @@ struct update_swap_t {
   }
 
 private:
-  enum { ready_event, go_event, shown_event, stay_event, events };
+  enum { ready_event, go_event, shown_event, stay_event, shares_event, events };
   static std::wstring name(DWORD id, int i) {
-    static constexpr const wchar_t* names[events] = {L"ready", L"go", L"shown", L"stay"};
+    static constexpr const wchar_t* names[events] = {L"ready", L"go", L"shown", L"stay", L"shares"};
     return L"Local\\ecps_swap_" + std::to_wstring(id) + L"_" + names[i];
   }
   bool is_set(int i) const { return event[i] && WaitForSingleObject(event[i], 0) == WAIT_OBJECT_0; }

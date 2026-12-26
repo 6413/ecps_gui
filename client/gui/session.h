@@ -168,8 +168,10 @@
   bool took_over(bool picture_came);
   std::function<void()> connect_first;
   bool resume_watching = false;
+  bool resume_picture = true;
   // the old version is still in the channel with us: no sound, no voice, no share and not our name until it is gone
   bool joins_beside = false;
+  bool share_told = false;
   std::uint32_t old_version_session = 0;
   void old_version_left();
   std::chrono::steady_clock::time_point took_over_at;
@@ -254,16 +256,20 @@
     ecps_backend_t::Protocol_ChannelID_t channel;
     std::uint32_t session;
     std::string name;
+    bool named = true; // false: just came and not in the list yet (arrivals.h)
   };
 
   // the other members that share right now, in every channel this client is in
-  std::vector<streamer_option_t> streamer_options() const {
+  std::vector<streamer_option_t> streamer_options(bool unnamed = false) const {
     std::vector<streamer_option_t> options;
     std::uint32_t me = (std::uint32_t)ecps_backend.session_id.i;
     for (const auto& channel : ecps_backend.channel_info) {
       for (std::uint32_t session : ecps_backend.streamers_of(channel.channel_id)) {
         if (session != me && (!old_version_session || session != old_version_session)) {
-          options.push_back({channel.channel_id, session, session_label(channel.channel_id, session)});
+          bool named = !ecps_backend.username_of(session).empty();
+          if (named || unnamed) {
+            options.push_back({channel.channel_id, session, session_label(channel.channel_id, session), named});
+          }
         }
       }
     }

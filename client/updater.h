@@ -86,6 +86,11 @@ struct updater_t {
   std::function<void()> leave_server;
   // the new version can join beside this one (gui_session.cpp)
   std::function<bool()> can_stay;
+  std::function<void()> stop_sound;
+  // "go" was said and this one works on until the new one shows. It joins and opens no channels anymore
+  bool staying = false;
+  // the new version has the window and the voice, this one only shares on until that one does
+  bool only_shares = false;
 
   static constexpr bool can_install = true;
   static constexpr bool windows =
@@ -660,7 +665,6 @@ struct updater_t {
 #if defined(_WIN32)
   update_swap_t swap;
   int swaps_again = 0;
-  bool staying = false; // "go" was said and this one works on until the new one shows
   std::chrono::steady_clock::time_point stay_until;
   std::string settings_were;
 
@@ -711,10 +715,21 @@ struct updater_t {
   void tick_swap() {
     auto now = swap.state();
     if (staying) {
-      if (swap.is_shown()) {
+      if (swap.is_shown() && !only_shares) {
         // both are there for a moment, so nothing is missing in between: the picture and the voice
         Sleep(120);
-        end_after_swap();
+        only_shares = true;
+        if (stop_sound) {
+          stop_sound();
+        }
+        ShowWindow((HWND)own_hwnd, SW_HIDE);
+        stay_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+      }
+      if (only_shares) {
+        if (swap.is_sharing() || swap.is_gone() || std::chrono::steady_clock::now() > stay_until) {
+          end_after_swap();
+        }
+        return;
       }
       if (swap.is_gone() || std::chrono::steady_clock::now() > stay_until) {
         fan::print("update: the new version did not come into the channel, restarting into it");

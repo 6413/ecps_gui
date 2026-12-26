@@ -334,6 +334,9 @@ ecps_backend_t::ecps_backend_t() {
           if (changes.joined_sound) {
             notify_sounds.request(notify_sounds_t::join);
           }
+          if (changes.stream_sound) {
+            notify_sounds.request(notify_sounds_t::stream_start);
+          }
           for (const auto& s : changes.left) {
             backend.left_at_ns[s.username] = now;
           }
@@ -505,7 +508,7 @@ ecps_backend_t::ecps_backend_t() {
           return std::find(list.begin(), list.end(), id) != list.end();
         };
         for (auto s : streamers) {
-          if (!has(old->second, s) && backend.arrivals.stream_started(backend.username_of(s))) {
+          if (!has(old->second, s) && backend.arrivals.stream_started(s, backend.username_of(s))) {
             notify_sounds.request(notify_sounds_t::stream_start);
           }
         }

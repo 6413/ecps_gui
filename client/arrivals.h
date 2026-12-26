@@ -25,7 +25,7 @@ struct arrivals_t {
 
   struct changes_t {
     std::vector<session_t> left, joined;
-    bool joined_sound = false;
+    bool joined_sound = false, stream_sound = false;
   };
 
   // "User_" and six hex digits, more when that one was taken
@@ -60,7 +60,11 @@ struct arrivals_t {
       if (id == me || has(before, id)) {
         continue;
       }
-      held.erase(id);
+      if (auto h = held.find(id); h != held.end()) {
+        // its stream began before it had its name: heard now, unless it goes on with the one before
+        changes.stream_sound |= h->second.streams && stream_started(id, s.username);
+        held.erase(id);
+      }
       changes.joined.push_back(s);
       auto it = gone.find(s.username);
       changes.joined_sound |= it == gone.end() || now - it->second >= back_ns;
@@ -75,10 +79,16 @@ struct arrivals_t {
     streams[name] = {session, now};
   }
   // true when it is heard
-  bool stream_started(const std::string& name) { return streams.erase(name) == 0; }
+  bool stream_started(std::uint32_t session, const std::string& name) {
+    if (auto h = held.find(session); h != held.end() && name.empty()) {
+      h->second.streams = true;
+      return false;
+    }
+    return streams.erase(name) == 0;
+  }
 
   struct due_t {
-    bool leave = false, stream_stop = false;
+    bool leave = false, stream_stop = false, stream_start = false;
   };
   // looked at all the time, there is hardly ever anything in it. show(channel, session): one that keeps the name it was
   // given comes into the list after all. there(name) and connected(session): in one of our channels now
@@ -93,6 +103,7 @@ struct arrivals_t {
         return false;
       }
       show(h.second.channel, h.second.session);
+      due.stream_start |= h.second.streams;
       return true;
     });
     std::erase_if(gone, [&](const auto& g) {
@@ -127,6 +138,7 @@ private:
     std::uint32_t channel;
     session_t session;
     std::uint64_t since;
+    bool streams = false;
   };
   static bool has(const std::vector<session_t>& list, std::uint32_t id) {
     return std::any_of(list.begin(), list.end(), [id](const session_t& s) { return (std::uint32_t)s.session_id.i == id; });

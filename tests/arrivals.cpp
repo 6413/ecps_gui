@@ -15,7 +15,9 @@ namespace {
     int joins = 0, leaves = 0, stops = 0, starts = 0;
     std::uint64_t at = 0;
     void list(people_t now_in) {
-      joins += a.update(2, shown, now_in, 1, at).joined_sound;
+      auto c = a.update(2, shown, now_in, 1, at);
+      joins += c.joined_sound;
+      starts += c.stream_sound;
       shown = now_in;
     }
     void until(std::uint64_t end) {
@@ -25,6 +27,7 @@ namespace {
           [&](std::uint32_t s) { return std::any_of(shown.begin(), shown.end(), [&](auto& p) { return p.session_id.i == s; }); });
         leaves += due.leave;
         stops += due.stream_stop;
+        starts += due.stream_start;
       }
     }
     int sounds() const { return joins + leaves + stops + starts; }
@@ -43,9 +46,21 @@ TEST("someone updates: no other name, no sound") {
     c.list({me, fresh});
     c.list({me, named});
     c.until(800 * msec);
-    c.starts += c.a.stream_started("jonz");
+    c.starts += c.a.stream_started(3, "jonz");
     c.until(20000 * msec);
     check(c.sounds() == 0 && c.shown.size() == 2 && c.shown[1].username == "jonz", "the new way", c.sounds());
+  }
+  {
+    channel_t c; // both share for a moment
+    c.list({me, old, fresh});
+    c.until(300 * msec);
+    c.starts += c.a.stream_started(3, "");
+    c.until(700 * msec);
+    c.a.stream_stopped(2, "jonz", c.at);
+    c.list({me, fresh});
+    c.list({me, named});
+    c.until(20000 * msec);
+    check(c.sounds() == 0, "with two streams for a moment", c.sounds());
   }
   {
     channel_t c; // the old way, gone for 3 s. The stream's end is told first
@@ -58,7 +73,7 @@ TEST("someone updates: no other name, no sound") {
     c.until(3100 * msec);
     c.list({me, named});
     c.until(4000 * msec);
-    c.starts += c.a.stream_started("jonz");
+    c.starts += c.a.stream_started(3, "jonz");
     c.until(20000 * msec);
     check(c.sounds() == 0, "the old way", c.sounds());
   }
@@ -90,7 +105,7 @@ TEST("who does not come back is heard, and everyone else") {
     c.a.stream_stopped(2, "jonz", c.at);
     c.until(500 * msec);
     check(c.stops == 1, "stopped sharing but stays: heard soon");
-    c.starts += c.a.stream_started("jonz");
+    c.starts += c.a.stream_started(3, "jonz");
     check(c.starts == 1, "and starting again");
   }
   {
@@ -111,6 +126,14 @@ TEST("who does not come back is heard, and everyone else") {
     c.until(2100 * msec);
     c.list({me, fresh});
     check(c.shown.size() == 2 && c.joins == 1, "for 2 s, then shown and heard once", c.joins);
+  }
+  {
+    channel_t c;
+    c.shown = {me};
+    c.list({me, fresh});
+    c.starts += c.a.stream_started(3, "");
+    c.list({me, named});
+    check(c.joins == 1 && c.starts == 1, "someone new who shares at once: both are heard");
   }
   {
     channel_t c;

@@ -2238,6 +2238,9 @@ inline struct ecps_backend_t {
     if (due.leave) {
       notify_sounds.request(notify_sounds_t::leave);
     }
+    if (due.stream_start) {
+      notify_sounds.request(notify_sounds_t::stream_start);
+    }
     if (due.stream_stop) {
       notify_sounds.request(notify_sounds_t::stream_stop);
     }

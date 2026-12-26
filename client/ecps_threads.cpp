@@ -248,6 +248,13 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       update_swap().wait_go(std::chrono::seconds(10));
       own_gui.take_over();
     }
+    else if (!own_gui.share_told && own_gui.takes_over() && !own_gui.joins_beside && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden) &&
+      !own_gui.resume_share.active && (!ecps_backend.is_streaming_to_any_channel() || send_debug.queued_bytes_total.load(std::memory_order_relaxed) > 0)) {
+      own_gui.share_told = true;
+      update_swap().shares(); // the old version stops sharing now
+      fan::print("update: its own share runs, " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after the old version said go");
+    }
     else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
       own_gui.old_version_left();
       updater_t::old_version_gone((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());

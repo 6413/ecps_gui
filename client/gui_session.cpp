@@ -561,6 +561,10 @@ void render_thread_t::ecps_gui_t::remember_last_channel(const std::string& name)
   }
 
 void render_thread_t::ecps_gui_t::update_auto_join() {
+    // the new version is in our channel already and its host: "Open automatically" opened a second one for us
+    if (updater.staying) {
+      return;
+    }
     // one who came by a stream link is there for that stream: no other channel is joined, nor is this one kept as the last
     if (ecps_backend.came_by_link()) {
       if (auto channel = ecps_backend.take_link_channel()) {
@@ -658,7 +662,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       return;
     }
     // looked at often until the first list is here, then every 2 s
-    next_auto_join = now + (ecps_backend.coming_back() ? std::chrono::milliseconds(10) : ecps_backend.channel_list_received ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(100));
+    next_auto_join = now + (ecps_backend.coming_back() || (takes_over() && !resume_join.empty()) ? std::chrono::milliseconds(10) : ecps_backend.channel_list_received ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(100));
     if (now >= next_auto_join_list) {
       next_auto_join_list = now + std::chrono::seconds(6);
       backend_queue([]() -> fan::event::task_t {
@@ -671,7 +675,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     if ((auto_host || !reopen_own.empty()) && !joins_beside && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
       bool have_own = false;
       for (const auto& channel : ecps_backend.channel_info) {
-        have_own |= ecps_backend.is_hosting_channel(channel.channel_id);
+        // being in it is enough: the server can tell a moment later that we are its host again
+        have_own |= ecps_backend.is_hosting_channel(channel.channel_id) ||
+          (ecps_backend.is_channel_joined(channel.channel_id) && channel_name_of(channel.channel_id) == (reopen_own.empty() ? auto_host_target() : reopen_own));
       }
       if (have_own) {
         reopen_own.clear();
@@ -702,6 +708,10 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
           });
         }
         // still there with a host: the session we had before, until the server lets go of it. The next try finds it free
+        // (somebody else's of that name: ours is opened next to it, after 10 s)
+        else if (listed && now < resume_wait_until - std::chrono::seconds(20)) {
+          auto_host_next_try = now + std::chrono::milliseconds(300);
+        }
         else if (auto_host && (reopen_own.empty() || !listed)) {
           // made again under the name it had (the new-channel name may be another channel's)
           backend_queue([this, own_name]() -> fan::event::task_t {
@@ -909,8 +919,15 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       }
       // our own channel is joined like the others while the old version is still in it
       if (joins_beside && state.contains("hosted") && state["hosted"].is_array()) {
+        bool give = true;
+      #if defined(_WIN32)
+        give = update_swap().old_gives_host();
+      #endif
         for (const auto& name : state["hosted"]) {
-          if (name.is_string()) {
+          if (!give) {
+            resume_picture = false; // joined once the old version is gone, the window doesn't wait for it
+          }
+          else if (name.is_string()) {
             resume_join.push_back(name.get<std::string>());
           }
         }
@@ -986,7 +1003,7 @@ bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
       return true;
     }
     return ecps_backend.connected && ecps_backend.session_id.i != 0 && ecps_backend.channel_list_received &&
-      resume_join.empty() && (joins_beside || !resume_share.active) && (picture_came || !resume_watching);
+      resume_join.empty() && (joins_beside || !resume_share.active) && (picture_came || !resume_watching || !resume_picture);
   }
 
 void render_thread_t::ecps_gui_t::old_version_left() {
@@ -1075,7 +1092,8 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
     }
     const ecps_backend_t::channel_list_info_t* target = nullptr;
     for (const auto& channel : ecps_backend.available_channels) {
-      if (channel.name == resume_share.channel) {
+      // two of one name: the one we are in
+      if (channel.name == resume_share.channel && (!target || !ecps_backend.is_channel_joined(target->channel_id))) {
         target = &channel;
       }
     }
@@ -1356,7 +1374,7 @@ void render_thread_t::ecps_gui_t::update_watch() {
       }
       return;
     }
-    auto options = streamer_options();
+    auto options = streamer_options(true);
     if (!watch_return.empty() && std::chrono::steady_clock::now() - watch_return_at > std::chrono::minutes(5)) {
       watch_return.clear();
     }
@@ -1391,12 +1409,26 @@ void render_thread_t::ecps_gui_t::update_watch() {
     if (watch_active) {
       for (const auto& option : options) {
         if ((std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
-          watch_name = option.name;
+          if (option.named) {
+            watch_name = option.name;
+          }
           return;
         }
       }
       remember_watched();
+      // They update: their new connection shares already and has its name in a moment. The picture stays until then,
+      // nobody else's comes in between
+      for (const auto& option : options) {
+        if (!option.named && (std::uint32_t)option.channel.i == watch_channel) {
+          set_watch(option.channel, option.session, true);
+          return;
+        }
+      }
+      if (!watch_return.empty() && std::chrono::steady_clock::now() - watch_return_at < std::chrono::milliseconds(700)) {
+        return;
+      }
     }
+    std::erase_if(options, [](const auto& option) { return !option.named; });
     if (options.empty()) {
       watch_active = false;
       return;

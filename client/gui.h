@@ -196,6 +196,11 @@ struct ecps_gui_t {
       notify_sounds.quiet_people(std::chrono::seconds(6));
       return true;
     };
+    updater.stop_sound = [] {
+      audio_share.player.stop();
+      voice_chat.capture.stop();
+      voice_chat.mixer.stop();
+    };
     updater.leave_server = [this] {
       auto left = std::make_shared<std::atomic<bool>>(false);
       backend_queue([left]() -> fan::event::task_t {
@@ -559,8 +564,10 @@ struct ecps_gui_t {
     apply_video_choice_once();
     audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
     audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
-    audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options());
-    voice_chat.update(get_voice_settings());
+    if (!updater.only_shares) {
+      audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options());
+      voice_chat.update(get_voice_settings());
+    }
     if (auto* rt = get_render_thread()) {
       rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);
     }
