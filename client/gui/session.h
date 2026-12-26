@@ -173,6 +173,10 @@
   void take_over();
   // we are back where it was: the window may show
   bool took_over(bool picture_came);
+  // The names of who is in the channel and its chat come after the join: opened before them, the new window stood
+  // there without those texts for some frames. Empty: all there, else what is missing
+  std::string texts_missing();
+  std::chrono::steady_clock::time_point texts_waited_since{};
   std::function<void()> connect_first;
   bool resume_watching = false;
   bool resume_picture = true;

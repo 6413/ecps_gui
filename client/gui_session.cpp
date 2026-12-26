@@ -1026,8 +1026,42 @@ bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
     if (!connect_first || std::chrono::steady_clock::now() - took_over_at > std::chrono::seconds(joins_beside ? 6 : 2)) {
       return true;
     }
-    return ecps_backend.connected && ecps_backend.session_id.i != 0 && ecps_backend.channel_list_received &&
+    bool ready = ecps_backend.connected && ecps_backend.session_id.i != 0 && ecps_backend.channel_list_received &&
       resume_join.empty() && (joins_beside || !resume_share.active) && (picture_came || !resume_watching || !resume_picture);
+    if (!ready || !joins_beside) {
+      return ready;
+    }
+    // the old version is on the screen meanwhile. A server without a chat never sends one: not longer than this
+    auto now = std::chrono::steady_clock::now();
+    if (texts_waited_since == std::chrono::steady_clock::time_point{}) {
+      texts_waited_since = now;
+    }
+    std::string missing = texts_missing();
+    auto waited = now - texts_waited_since;
+    if (!missing.empty() && waited < std::chrono::milliseconds(1000)) {
+      return false;
+    }
+    fan::print("update: names and chat " + (missing.empty() ? std::string("there") : "not there (" + missing + ")") + ", waited " +
+      std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()) + " ms for them");
+    return true;
+  }
+
+std::string render_thread_t::ecps_gui_t::texts_missing() {
+    std::string missing;
+    for (const auto& channel : ecps_backend.channel_info) {
+      if (!channel.join_confirmed) {
+        continue;
+      }
+      auto list = ecps_backend.channel_sessions.find(channel.channel_id.i);
+      if (list == ecps_backend.channel_sessions.end() || std::none_of(list->second.begin(), list->second.end(),
+        [](const auto& s) { return s.session_id.i == ecps_backend.session_id.i && !s.username.empty(); })) {
+        missing += "names ";
+      }
+      if (!ecps_backend.chat_known(channel.channel_id)) {
+        missing += "chat ";
+      }
+    }
+    return missing;
   }
 
 void render_thread_t::ecps_gui_t::old_version_left() {
