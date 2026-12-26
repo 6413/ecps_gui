@@ -3,7 +3,7 @@
 # Run once on an instance that has the server (oracle-cloud-init.sh):
 #   curl -sL https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-web-setup.sh | sudo bash
 #
-# What it does: the ecps server gives out the page itself (on 127.0.0.1:8080, from /opt/ecps/web-src/web), and
+# What it does: the ecps server gives out the page itself (on 127.0.0.1:8080, it comes with it), and
 # Caddy puts it on https (browsers only decode video on https pages) with a free certificate. Without a domain of your own the address is
 # https://<ip-with-dashes>.sslip.io, set DOMAIN=your.domain before running to use your own.
 # The VCN security list is separate: add ingress rules for TCP 80 and TCP 443 from 0.0.0.0/0 in the console, and
@@ -28,7 +28,6 @@ if [ ! -x "$NIX" ]; then
   echo "Nix is missing: set up the server first (oracle-cloud-init.sh)"
   exit 1
 fi
-command -v git >/dev/null || dnf install -y git || apt-get install -y git
 
 # ---- the address: your own domain, or one made from the public ip
 if [ -z "${DOMAIN:-}" ]; then
@@ -65,30 +64,28 @@ $DOMAIN {
 }
 EOF
 
-# ---- the update command for the web page: newest commit (the page comes built), restart
+# ---- the update command for the web page: Caddy, and the server, which the page comes with. A server from before that has none:
+# then the page is taken from git
 cat > /usr/local/bin/ecps-web-update <<EOF
 #!/bin/bash
 set -euo pipefail
 $NIX build --refresh nixpkgs#caddy --out-link /opt/ecps/caddy
-if [ -d /opt/ecps/web-src/.git ]; then
-  git -C /opt/ecps/web-src fetch --depth 1 origin HEAD
-  git -C /opt/ecps/web-src reset --hard FETCH_HEAD
-else
+if [ ! -f /opt/ecps/server/web/index.wasm ] && [ ! -d /opt/ecps/web-src/.git ]; then
+  command -v git >/dev/null || dnf install -y git || apt-get install -y git
   git clone --depth 1 $REPO /opt/ecps/web-src
 fi
 # SELinux (Oracle Linux) only lets systemd start programs labelled as programs
 if command -v getenforce >/dev/null && [ "\$(getenforce)" = "Enforcing" ]; then
   chcon -t bin_t "\$(readlink -f /opt/ecps/caddy/bin/caddy)" || true
 fi
-# a server built from the same commit goes with the page
-systemctl restart ecps-server 2>/dev/null || true
+# the newest server and page, and the server is told where the page is
+/usr/local/bin/ecps-server-update
 systemctl reload-or-restart ecps-caddy 2>/dev/null || true
-echo "web page updated: \$(git -C /opt/ecps/web-src log -1 --format='%h %s' | cut -c1-80)"
 EOF
 chmod +x /usr/local/bin/ecps-web-update
 ln -sf /usr/local/bin/ecps-web-update /usr/bin/ecps-web-update
 
-# ---- the server's update command updates the page too, with the same commit (a server set up before has an older one
+# ---- the server's update command updates the page too, they are one download (a server set up before has an older one
 # that compiles everything), and ecps-update is a shorter name for it
 curl -sfL --retry 5 https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-server-update.sh -o /usr/local/bin/ecps-server-update
 chmod +x /usr/local/bin/ecps-server-update
@@ -104,7 +101,7 @@ mkdir -p /etc/systemd/system/ecps-server.service.d
 cat > /etc/systemd/system/ecps-server.service.d/web.conf <<EOF
 [Service]
 EnvironmentFile=-/etc/ecps/web.env
-Environment=ECPS_WEB_DIR=/opt/ecps/web-src/web
+Environment=ECPS_WEB_DIR=/opt/ecps/server/web
 EOF
 # an earlier setup ran the gateway as its own service
 if [ -f /etc/systemd/system/ecps-web.service ]; then

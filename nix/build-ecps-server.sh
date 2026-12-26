@@ -35,7 +35,16 @@ cflags="$(pkg-config --cflags $pkgs) ${ECPS_EXTRA_CFLAGS:-}"
 ldflags="$(pkg-config --libs $pkgs) ${ECPS_EXTRA_LDFLAGS:-}"
 
 # char has no sign on ARM, the code was written where it has one
-if [ "$(uname -m)" = aarch64 ]; then cflags="$cflags -fsigned-char"; fi
+arch=${ECPS_ARCH:-$(uname -m)}
+if [ "$arch" = aarch64 ]; then cflags="$cflags -fsigned-char"; fi
+# ECPS_ARCH=aarch64 on an x86_64 computer: clang builds for the other one, with its gcc's libraries
+cross=()
+if [ "$arch" != "$(uname -m)" ]; then
+  cflags="$cflags --target=$arch-linux-gnu"
+  # fan asks for gold or mold, --ld-path goes before that: lld links for every kind
+  ldflags="$ldflags --target=$arch-linux-gnu --ld-path=$(command -v ld.lld) -Wl,--sysroot=$($arch-linux-gnu-gcc -print-sysroot)"
+  cross=(-p linux -a "$([ "$arch" = aarch64 ] && echo arm64 || echo "$arch")")
+fi
 
 # WebRTC for the browsers' streams: ECPS_RTC is where fan's web/libdatachannel.sh put it. Without it they get WebSockets
 if [ -n "${ECPS_RTC:-}" ]; then
@@ -65,7 +74,7 @@ done
 only=$(bash "$ecps_src/nix/fan-modules.sh" . "$ecps_src"/server/*.cpp "$ecps_src"/server/*.h)
 echo "fan modules for the server: $only"
 
-xmake f -y -c -m release --compiler="$compiler" --toolchain="$compiler" \
+xmake f -y -c -m release "${cross[@]}" --compiler="$compiler" --toolchain="$compiler" \
   --FAN_WINDOW=n --FAN_2D=n --FAN_GUI=n --FAN_PHYSICS_2D=n --FAN_JSON=n \
   --FAN_NETWORK=n --FAN_VIDEO=n --FAN_FMT=n --FAN_SHADERC=n \
   --FAN_3D=n --FAN_AUDIO=n --FAN_WAYLAND_SCREEN=n --FAN_REFLECTION=n \

@@ -399,7 +399,7 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
     if (link_copy_wanted) {
       if (auto text = ecps_backend.stream_link_text()) {
         if (text->empty()) {
-          note(fan::tr("This server has no web page, links don't work on it"));
+          link_copy_wanted = false; // said below for as long as it is so
         }
         else {
           owner->engine.window.set_clipboard(*text);
@@ -410,10 +410,11 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
         note(fan::tr("No answer: the server needs an update for links"));
       }
     }
-    bool on = ecps_backend.has_stream_link(channel_id);
+    bool no_page = ecps_backend.link_has_no_page;
+    bool on = !no_page && ecps_backend.has_stream_link(channel_id);
     f32_t width = gui::get_content_region_avail().x;
     f32_t gap = gui::get_style().ItemSpacing.x;
-    gui::begin_disabled(link_copy_wanted);
+    gui::begin_disabled(link_copy_wanted || no_page);
     if (gui::button(fan::tr("Copy stream link"), fan::vec2(on ? (width - gap) * 0.6f : width, 0))) {
       link_copy_wanted = true;
       link_copy_since = now;
@@ -440,7 +441,10 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
         gui::set_tooltip(fan::tr("The link stops working and those who came by it are sent out"));
       }
     }
-    if (now < link_note_until) {
+    if (no_page) {
+      gui::text_wrapped_disabled(fan::tr("This server has no web page, links don't work on it"));
+    }
+    else if (now < link_note_until) {
       gui::text_wrapped(link_note);
     }
   }

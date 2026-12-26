@@ -131,6 +131,11 @@ clangStdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 $(find fan/build -type f -name a.exe -path '*release*' | head -n1) $out/bin/ecps-server
+    # the page for browsers, built and in git: the server finds it in the folder above its own
+    if [ -f ecps_gui/web/index.wasm ]; then
+      mkdir -p $out/web
+      cp ecps_gui/web/index.* $out/web/
+    fi
     runHook postInstall
   '';
 

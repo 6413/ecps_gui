@@ -565,6 +565,7 @@ inline struct ecps_backend_t {
 
     connected = false;
     tcp_secure_ready = false;
+    forget_link_answer();
     should_stop_tcp_read.store(true);
     task_tcp_read = {};
     task_udp_listen = {};
@@ -813,6 +814,7 @@ inline struct ecps_backend_t {
     }
     connected = false;
     tcp_secure_ready = false;
+    forget_link_answer();
     should_stop_tcp_read.store(true);
     session_id = {};
     joins_on_the_way.clear();
@@ -917,9 +919,20 @@ inline struct ecps_backend_t {
     }
     link_changed();
   }
+  // this server said it has no web page: a link to it can't be made. Known once a link was asked for, forgotten with the
+  // connection
+  std::atomic<bool> link_has_no_page {false};
+  void forget_link_answer() {
+    std::lock_guard<std::mutex> lock(link_mutex);
+    link_answered = false;
+    link_has_no_page = false;
+  }
   void on_stream_link(bool on, std::string address) {
     std::lock_guard<std::mutex> lock(link_mutex);
     link_answered = on;
+    if (on) {
+      link_has_no_page = address.empty();
+    }
     link_address = std::move(address);
   }
   // nullopt until the server answered, empty when it has no web page
