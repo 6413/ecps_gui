@@ -275,6 +275,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Copy all numbers", "Kopioi kaikki luvut"},
   {"Shown", "Näytetty"},
   {"Held to even out", "Viive tasaukseen"},
+  {"Mouse held back", "Hiirtä pidätetty"},
   {"Connection", "Yhteys"},
   {"Browser's decoder", "Selaimen purkaja"},
   {"Waited for a picture", "Kuvaa odotettu"},

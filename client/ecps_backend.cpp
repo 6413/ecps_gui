@@ -269,7 +269,7 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
     if (frame.type == 1 && is_displayable(frame)) {
       without_picture = 0;
       no_picture_rounds = 0;
-      rt->latest_frame.publish(frame);
+      rt->latest_frame.publish(frame, decode_queue.popped_came);
       display_phase.on_published(precise_now_ns(), decode_queue.popped_due);
       frame_trace.mark(frame_trace_t::published, precise_now_ns());
       rt->screen_decoder.recycle(frame);
@@ -576,7 +576,7 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
     frame_trace.mark(frame_trace_t::made, frame.sender_ns);
     frame_trace.mark(frame_trace_t::arrived, precise_now_ns());
   }
-  if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size), false, due)) {
+  if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size), false, due, frame.timed ? playout.fastest(frame.sender_ns) : 0)) {
     this->m_stats.Frame_Drop++;
     ecps_backend.view_queue_full.fetch_add(1, std::memory_order_relaxed);
     ecps_flick("decode queue full, frame {} thrown away", frame.sequence);

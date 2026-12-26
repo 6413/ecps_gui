@@ -727,10 +727,7 @@
     std::uint16_t y = (std::uint16_t)(std::clamp(ny, 0.f, 1.f) * 65535.f);
     // watching yourself: your pointer over your own picture, as the viewers see it
     if (show_own_stream) {
-      rt->host_cursor.x.store(std::clamp(nx, 0.f, 1.f));
-      rt->host_cursor.y.store(std::clamp(ny, 0.f, 1.f));
-      rt->host_cursor.visible.store(visible);
-      rt->host_cursor.updated_ms.store(steady_ms());
+      rt->host_cursor.add({std::clamp(nx, 0.f, 1.f), std::clamp(ny, 0.f, 1.f), visible}, precise_now_ns());
     }
 
     bool changed = (int)visible != cursor_last_visible || (visible && (x != cursor_last_x || y != cursor_last_y));

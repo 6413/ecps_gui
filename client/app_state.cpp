@@ -46,7 +46,7 @@
 }
 
 
-bool decode_queue_t::push(std::vector<uint8_t> frame, bool own, std::uint64_t due) {
+bool decode_queue_t::push(std::vector<uint8_t> frame, bool own, std::uint64_t due, std::uint64_t came) {
     {
       std::lock_guard<std::mutex> lock(mutex);
       auto& queue = own ? own_frames : frames;
@@ -54,12 +54,14 @@ bool decode_queue_t::push(std::vector<uint8_t> frame, bool own, std::uint64_t du
         queue.clear();
         if (!own) {
           frames_due.clear();
+          frames_came.clear();
         }
         return false;
       }
       queue.push_back(std::move(frame));
       if (!own) {
         frames_due.push_back(due);
+        frames_came.push_back(came ? came : precise_now_ns());
       }
     }
     cv.notify_one();
@@ -79,6 +81,7 @@ bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
         if (due <= now || due - now > 200'000'000ull || frames.size() >= pile_up) {
           own = false;
           popped_due = due;
+          popped_came = frames_came.front();
           // marked here and not when queued: a trace starting with frames already waiting paired each put out with
           // the due time of a frame 100 ms later
           frame_trace.mark(frame_trace_t::due, due);
@@ -86,6 +89,7 @@ bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
           frame = std::move(frames.front());
           frames.pop_front();
           frames_due.pop_front();
+          frames_came.pop_front();
           return true;
         }
         wait_ns = due - now;
@@ -117,7 +121,7 @@ bool decode_queue_t::pop(std::vector<uint8_t>& frame, bool& own) {
   }
 
 
-void latest_frame_t::publish(frame_t& frame) {
+void latest_frame_t::publish(frame_t& frame, std::uint64_t came) {
     std::lock_guard<std::mutex> lock(mutex);
     auto now = std::chrono::steady_clock::now();
     auto gap = now - last_publish;
@@ -129,18 +133,20 @@ void latest_frame_t::publish(frame_t& frame) {
     if (count == slot_count) {
       // the oldest goes back to the caller to be reused, the new one takes its place as the newest
       std::swap(slots[head], frame);
+      slots_came[head] = came;
       head = (head + 1) % slot_count;
       ++dropped;
       arrived.notify_one();
       return;
     }
     std::swap(slots[(head + count) % slot_count], frame);
+    slots_came[(head + count) % slot_count] = came;
     ++count;
     arrived.notify_one();
   }
 
 
-bool latest_frame_t::take(frame_t& frame, bool pace) {
+bool latest_frame_t::take(frame_t& frame, bool pace, std::uint64_t* came) {
     std::lock_guard<std::mutex> lock(mutex);
     {
       auto at = std::chrono::steady_clock::now();
@@ -181,6 +187,9 @@ bool latest_frame_t::take(frame_t& frame, bool pace) {
         draws_since_take = 0;
         last_take = now;
         std::swap(slots[head], frame);
+        if (came) {
+          *came = slots_came[head];
+        }
         head = (head + 1) % slot_count;
         --count;
         return true;
@@ -196,6 +205,9 @@ bool latest_frame_t::take(frame_t& frame, bool pace) {
     last_take = now;
     draws_since_take = 0;
     std::swap(slots[head], frame);
+    if (came) {
+      *came = slots_came[head];
+    }
     head = (head + 1) % slot_count;
     --count;
     return true;

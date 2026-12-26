@@ -139,7 +139,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
   #endif
     frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
-    if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused())) {
+    std::uint64_t came = 0;
+    if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused(), &came)) {
+      render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());
       static fan::time::timer display_fps_timer(1e+9, true);
       static int display_frame_count = 0;

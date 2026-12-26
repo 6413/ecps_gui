@@ -741,6 +741,9 @@ struct playout_t {
     return when;
   }
 
+  // when a frame of that time would have come the fastest way, on this clock
+  std::uint64_t fastest(std::uint64_t sender_ns) const { return sender_ns + (std::uint64_t)base; }
+
   // how far behind the sharer the picture is held beyond the fastest delay, for the log
   double margin_ms() const { return have ? margin / 1e6 : 0.0; }
 

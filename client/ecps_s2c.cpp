@@ -544,11 +544,7 @@ ecps_backend_t::ecps_backend_t() {
     // not while watching yourself: the pointer there is your own (update_host_cursor)
     bool own_shown = rt && rt->ecps_gui.show_own_stream && backend.is_streaming_to_any_channel();
     if (rt && !own_shown && backend.is_channel_viewing(msg->ChannelID)) {
-      rt->host_cursor.x.store(msg->X / 65535.f);
-      rt->host_cursor.y.store(msg->Y / 65535.f);
-      rt->host_cursor.visible.store(msg->Visible != 0);
-      rt->host_cursor.updated_ms.store(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count());
+      rt->host_cursor.add({msg->X / 65535.f, msg->Y / 65535.f, msg->Visible != 0}, precise_now_ns());
     }
     co_return;
   };

@@ -1290,6 +1290,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         (unsigned long long)lost.resent, (unsigned long long)lost.dropped_packets));
       row(fan::tr("Shown"), number(rt->displayed_fps, 0) + " fps");
       row(fan::tr("Held to even out"), number(ecps_backend.view_playout_ms.load(std::memory_order_relaxed), 0) + " ms");
+      row(fan::tr("Mouse held back"), number(rt->host_cursor.held_ms(), 0) + " ms");
       for (const auto& [name, value] : rt->screen_decoder.debug_values()) {
         row(fan::tr(name.c_str()), value);
       }
@@ -1354,13 +1355,10 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
 
 void render_thread_t::ecps_gui_t::draw_host_cursor() {
     auto* rt = get_render_thread();
-    if (!rt || !rt->host_cursor.visible.load() || rt->network_frame.get_image() == owner->engine.default_texture) {
-      return;
-    }
-    // the host repeats itself every second while it streams, silence means it stopped
-    std::int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-      std::chrono::steady_clock::now().time_since_epoch()).count();
-    if (now_ms - rt->host_cursor.updated_ms.load() > 3000) {
+    stream_cursor_t::point_t pointer;
+    // who controls the sharer's mouse sees it where it is, held back it is hard to steer
+    if (!rt || rt->network_frame.get_image() == owner->engine.default_texture ||
+      !rt->host_cursor.at(precise_now_ns(), input_forward.captured, pointer)) {
       return;
     }
     fan::vec2 frame_size = rt->network_frame.get_size() * 2;
@@ -1368,7 +1366,7 @@ void render_thread_t::ecps_gui_t::draw_host_cursor() {
     if (frame_size.x <= 0 || frame_size.y <= 0) {
       return;
     }
-    fan::vec2 at = frame_min + fan::vec2(rt->host_cursor.x.load() * frame_size.x, rt->host_cursor.y.load() * frame_size.y);
+    fan::vec2 at = frame_min + fan::vec2(pointer.x * frame_size.x, pointer.y * frame_size.y);
 
     // an arrow, white with a dark edge so it shows on any picture
     f32_t scale = std::max(1.f, gui::get_frame_height() / 22.f);

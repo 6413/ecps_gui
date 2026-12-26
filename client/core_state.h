@@ -48,10 +48,12 @@ struct decode_queue_t {
   // own: your own frames for the corner preview, beside the watched ones so the one decode thread waits for both.
   // due: a watched frame is taken out no sooner than this (fan::event::now time), 0 at once. Frames that pile up
   // (the wait grew too long) come out at once
-  bool push(std::vector<uint8_t> frame, bool own = false, std::uint64_t due = 0);
+  // came: when it came or would have come the fastest way, 0 now (for the pointer, stream_cursor_t)
+  bool push(std::vector<uint8_t> frame, bool own = false, std::uint64_t due = 0, std::uint64_t came = 0);
   bool pop(std::vector<uint8_t>& frame, bool& own);
   // the due time of the watched frame pop gave last, 0 none (decode thread only)
   std::uint64_t popped_due = 0;
+  std::uint64_t popped_came = 0;
   // Frames held for their time come out at once past this many. It was 4: holding 50 ms is 3 frames waiting at
   // 60 fps, a burst of big frames (much motion) made it 4 and they came out at once instead of at their times, the
   // stutter with motion. Now only a real pile up (0.4 s at 60 fps) skips the waiting (below max_size, which throws all away)
@@ -60,7 +62,7 @@ struct decode_queue_t {
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::vector<uint8_t>> frames;
-  std::deque<std::uint64_t> frames_due;
+  std::deque<std::uint64_t> frames_due, frames_came;
   std::deque<std::vector<uint8_t>> own_frames;
 };
 extern decode_queue_t decode_queue;
@@ -95,9 +97,10 @@ struct latest_frame_t {
   // a screen as fast as the stream (60 on 60 Hz) a held frame waited a whole refresh, a stutter of its own
   std::chrono::nanoseconds draw_interval{0};
 
-  void publish(frame_t& frame);
+  // came: see decode_queue_t::push, take gives back that of the frame it took
+  void publish(frame_t& frame, std::uint64_t came = 0);
   // pace: hold a frame that came too soon after the previous one (in front; behind a game every frame shows at once)
-  bool take(frame_t& frame, bool pace);
+  bool take(frame_t& frame, bool pace, std::uint64_t* came = nullptr);
   // until a frame is waiting or the time comes, whichever is first: the window draws when a frame arrives
   // true: there is one
   bool wait(std::chrono::steady_clock::time_point until) {
@@ -108,6 +111,7 @@ struct latest_frame_t {
 
   std::mutex mutex;
   std::array<frame_t, slot_count> slots;
+  std::array<std::uint64_t, slot_count> slots_came {};
   std::size_t head = 0;
   std::size_t count = 0;
   std::uint64_t dropped = 0;

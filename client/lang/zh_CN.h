@@ -275,6 +275,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Copy all numbers", "复制所有数据"},
   {"Shown", "已显示"},
   {"Held to even out", "平滑缓冲"},
+  {"Mouse held back", "鼠标延后"},
   {"Connection", "连接"},
   {"Browser's decoder", "浏览器解码器"},
   {"Waited for a picture", "等待画面"},

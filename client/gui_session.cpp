@@ -1160,7 +1160,7 @@ void render_thread_t::ecps_gui_t::set_watch_nobody() {
       set_own_stream_shown(false);
     }
     if (auto* rt = get_render_thread()) {
-      rt->host_cursor.visible.store(false);
+      rt->host_cursor.reset();
       rt->network_frame.set_image(owner->engine.default_texture);
     }
     update_watch();
@@ -1183,7 +1183,7 @@ void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t
     // the new picture builds on nothing the decoder has, it starts at the sharer's next keyframe
     ecps_backend.view_need_keyframe = true;
     if (auto* rt = get_render_thread()) {
-      rt->host_cursor.visible.store(false);
+      rt->host_cursor.reset();
     }
     for (const auto& channel : ecps_backend.channel_info) {
       if (channel.channel_id.i == channel_id.i) {

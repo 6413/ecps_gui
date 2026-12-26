@@ -9,6 +9,7 @@
 #include "gui/theme_shared.h"
 #include "gui/window_monitor.h"
 #include "startup_time.h"
+#include "stream_cursor.h"
 
 struct render_thread_t {
   render_thread_t();
@@ -43,12 +44,7 @@ struct render_thread_t {
   // The host's mouse pointer as the host reports it: where it is on the captured screen (0..1) and whether it is
   // showing at all. A game that hides the pointer hides it here too. Not set when the host is a Linux one,
   // there the picture itself has the pointer in it
-  struct host_cursor_t {
-    std::atomic<f32_t> x {0.f};
-    std::atomic<f32_t> y {0.f};
-    std::atomic<bool> visible {false};
-    std::atomic<std::int64_t> updated_ms {0};
-  }host_cursor;
+  stream_cursor_t host_cursor;
 
   void render(auto l) {
     if (engine.process_frame([this, l] { ecps_gui.render(); l(); })) {
