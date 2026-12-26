@@ -237,6 +237,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   #if defined(_WIN32)
     if (takes_place) {
       update_swap().shown();
+      updater_t::print_place("new", (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
       fan::print("update: took the old version's place " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it stopped");
     }
@@ -247,7 +248,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       own_gui.take_over();
     }
     else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
-      updater_t::old_version_gone();
+      updater_t::old_version_gone((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
       update_swap().close();
     }
   #endif

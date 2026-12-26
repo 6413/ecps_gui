@@ -687,8 +687,22 @@ struct updater_t {
       out << text;
     }
   }
+  // one window takes the other's place: without Windows' own opening and closing animation, that looked like a restart
+  static void window_animation(std::uintptr_t window, bool on) {
+    BOOL off = !on;
+    DwmSetWindowAttribute((HWND)window, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
+  }
+  static void print_place(const char* which, std::uintptr_t window) {
+    RECT r {};
+    GetWindowRect((HWND)window, &r);
+    fan::print("update: the " + std::string(which) + " window is at " + std::to_string(r.left) + ", " + std::to_string(r.top) + ", " +
+      std::to_string(r.right - r.left) + "x" + std::to_string(r.bottom - r.top));
+  }
   // the new version, once the old one it took over from has ended: its files could not be removed while it ran
-  static void old_version_gone() { cleanup_windows(); }
+  static void old_version_gone(std::uintptr_t own_window) {
+    window_animation(own_window, true);
+    cleanup_windows();
+  }
   // every frame while the new version gets ready beside this one
   void tick_swap() {
     auto now = swap.state();
@@ -720,6 +734,8 @@ struct updater_t {
       return;
     }
     fan::print("update: the new version is ready and takes over");
+    window_animation(own_hwnd, false);
+    print_place("old", own_hwnd);
     write_state();
     if (leave_server) {
       leave_server();
@@ -729,7 +745,10 @@ struct updater_t {
       before_restart();
     }
     // this window keeps its last picture until then
-    if (!swap.wait_shown(std::chrono::seconds(4)) && swap.is_gone()) {
+    if (swap.wait_shown(std::chrono::seconds(4))) {
+      Sleep(100); // until the new window is really on the screen, a few refreshes: no hole between the two
+    }
+    else if (swap.is_gone()) {
       fan::print("update: the new version ended before its window was there, started again");
       write_marker();
       start_new_version();

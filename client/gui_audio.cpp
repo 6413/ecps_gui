@@ -646,8 +646,9 @@ void render_thread_t::ecps_gui_t::update_server_voice() {
     if (now < next_voice_restore) {
       return;
     }
-    next_voice_restore = now + std::chrono::seconds(1);
     std::uint32_t session = ecps_backend.connection_serial.load() + 1;
+    // on a new connection (an update, a server that restarted) voice is back as soon as the channel is
+    next_voice_restore = now + std::chrono::milliseconds(voice_restored_session == session ? 1000 : 50);
     // the open channel, or the one joined at start (auto join does not always open it)
     auto channel_id = selected_channel_id;
     if (!ecps_backend.is_channel_joined(channel_id) && !ecps_backend.channel_info.empty()) {

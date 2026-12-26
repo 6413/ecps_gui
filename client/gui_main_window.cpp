@@ -60,7 +60,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
         gui.top_bar.render_top_bar();
 
         static bool first_open = true;
-        if (first_open && p_open) {
+        // not before there is a connection: connecting waits in the same line, behind it
+        if (first_open && p_open && ecps_backend.connected) {
           first_open = false;
           gui.backend_queue([&]() -> fan::event::task_t {
             if (auto listed = co_await ecps_expected(ecps_backend.request_channel_list()); !listed) {

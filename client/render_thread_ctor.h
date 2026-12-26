@@ -6,6 +6,9 @@ render_thread_t::render_thread_t() {
     // the old version's window is still on the screen, this one shows when it takes its place (run_render_thread)
     if (ecps_gui.takes_over()) {
       engine.window.flags |= fan::window_t::flags::hidden;
+  #if defined(_WIN32)
+      updater_t::window_animation((std::uintptr_t)engine.window.get_win32_handle(), false);
+  #endif
     }
     window_icon = engine.image_load("icons/ecps_logo.png");
 
