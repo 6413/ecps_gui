@@ -1191,6 +1191,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
     }
 
     auto messages = ecps_backend.chat_of(channel_id);
+    chat_viewer_list.clear(); // the messages put their pictures in as they are drawn
     render_chat_pins(channel_id, messages);
     bool replying = chat_reply_id != 0 && chat_reply_channel == (std::uint32_t)channel_id.i;
     // the input grows with its lines, up to six
@@ -1871,6 +1872,32 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
       chat_viewer_path.clear();
       return;
     }
+    // another picture of the chat, before anything is drawn of this one
+    auto& io = gui::get_io();
+    auto entry = std::find_if(chat_viewer_list.begin(), chat_viewer_list.end(), [&](const chat_viewer_entry_t& e) {
+      return e.message == chat_viewer_message && e.path == chat_viewer_path;
+    });
+    int at = entry == chat_viewer_list.end() ? -1 : (int)(entry - chat_viewer_list.begin());
+    int step = (int)owner->engine.window.is_key_clicked(fan::key_right) - (int)owner->engine.window.is_key_clicked(fan::key_left);
+    if (io.KeyCtrl) {
+      chat_viewer_wheel = 0.f;
+    }
+    else {
+      chat_viewer_wheel += io.MouseWheel;
+      // down is the next one, like the chat itself
+      int whole = (int)chat_viewer_wheel;
+      chat_viewer_wheel -= whole;
+      step -= whole;
+    }
+    if (at >= 0 && step) {
+      int to = std::clamp(at + step, 0, (int)chat_viewer_list.size() - 1);
+      auto other = chat_pictures.find(chat_viewer_list[to].path);
+      if (to != at && other != chat_pictures.end() && other->second.ready) {
+        chat_view_picture(chat_viewer_list[to].path, chat_viewer_list[to].message);
+        found = other;
+        at = to;
+      }
+    }
     auto& picture = found->second;
     auto* viewport = gui::get_main_viewport();
     fan::vec2 pos(viewport->WorkPos.x, viewport->WorkPos.y);
@@ -1891,14 +1918,14 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
       gui::end();
       return;
     }
-    auto& io = gui::get_io();
     fan::vec2 middle = pos + area * 0.5f;
     // fits the whole window, the aspect ratio kept
     f32_t fit = std::min(area.x / std::max(picture.size.x, 1.f), area.y / std::max(picture.size.y, 1.f));
 
     // zooming in goes toward the mouse (the point under it stays there), zooming out goes back to the middle: at
     // the fitted size or smaller the picture is centred again
-    if (gui::is_window_hovered() && io.MouseWheel != 0.f) {
+    gui::use_ctrl_wheel();
+    if (gui::is_window_hovered() && io.KeyCtrl && io.MouseWheel != 0.f) {
       f32_t old_zoom = chat_viewer_zoom;
       chat_viewer_zoom = std::clamp(chat_viewer_zoom * std::pow(1.2f, io.MouseWheel), 0.2f, std::max(40.f / std::max(fit, 0.01f), 1.f));
       if (chat_viewer_zoom <= 1.f) {
@@ -1966,7 +1993,10 @@ void render_thread_t::ecps_gui_t::render_chat_viewer() {
     }
 
     std::string info = name + "   " + std::to_string((int)picture.size.x) + " x " + std::to_string((int)picture.size.y) +
-      "   " + std::to_string((int)std::round(fit * chat_viewer_zoom * 100.f)) + "%   " + fan::tr("Wheel zooms, drag moves, double click fits");
+      "   " + std::to_string((int)std::round(fit * chat_viewer_zoom * 100.f)) + "%   " +
+      (at >= 0 && chat_viewer_list.size() > 1 ? std::to_string(at + 1) + " / " + std::to_string(chat_viewer_list.size()) + "   " +
+        fan::tr("Wheel: next picture, Ctrl + wheel zooms, drag moves, double click fits") :
+        fan::tr("Ctrl + wheel zooms, drag moves, double click fits"));
     fan::vec2 info_size = gui::calc_text_size(info);
     gui::get_window_draw_list()->AddText(pos + fan::vec2((area.x - info_size.x) * 0.5f, area.y - info_size.y - 16.f), 0xffc8c8c8u, info.c_str());
     gui::end();
@@ -2477,12 +2507,8 @@ bool render_thread_t::ecps_gui_t::render_chat_picture(const std::string& text, s
     fan::vec2 icon_min(at.x + size.x - icon_box - 6.f, at.y + 6.f);
     fan::vec2 icon_max = icon_min + fan::vec2(icon_box, icon_box);
     bool on_icon = gui::is_mouse_hovering_rect(icon_min, icon_max);
-    auto view = [&] {
-      chat_viewer_path = path;
-      chat_viewer_message = message_id;
-      chat_viewer_zoom = 1.f;
-      chat_viewer_offset = 0;
-    };
+    chat_viewer_list.push_back({path, message_id});
+    auto view = [&] { chat_view_picture(path, message_id); };
     if (gui::invisible_button("##chat_picture" + id, size)) {
       if (on_icon) {
         chat_save_copy(path);

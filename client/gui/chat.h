@@ -1002,10 +1002,7 @@
       }
     }
     if (!in_viewer && gui::menu_item(fan::tr("View"))) {
-      chat_viewer_path = path;
-      chat_viewer_message = message_id;
-      chat_viewer_zoom = 1.f;
-      chat_viewer_offset = 0;
+      chat_view_picture(path, message_id);
     }
     if (gui::menu_item(fan::tr("Copy"))) {
       chat_copy_picture(path);
@@ -1018,13 +1015,28 @@
     }
   }
 
-  // ---- the picture viewer: a clicked chat picture over the whole window. The wheel (with or without Ctrl) zooms
-  // at the mouse, dragging moves it, a double click goes back to fitting, Esc or a click beside it closes it
+  // ---- the picture viewer: a clicked chat picture over the whole window. The wheel goes to
+  // the chat's next or previous picture (the arrow keys too), with Ctrl it zooms at the mouse, dragging moves it, a double click goes back to fitting, Esc or a click beside it closes it
   std::string chat_viewer_path;
   std::uint32_t chat_viewer_message = 0; // for Reply in its menu
   f32_t chat_viewer_zoom = 1.f; // times the size that fits the window
   fan::vec2 chat_viewer_offset = 0;
   bool chat_viewer_dragged = false;
+  f32_t chat_viewer_wheel = 0.f; // a touchpad's small steps, added up to a whole one
+  // the pictures of the open chat from the oldest to the newest, as its messages were last drawn
+  struct chat_viewer_entry_t {
+    std::string path;
+    std::uint32_t message;
+  };
+  std::vector<chat_viewer_entry_t> chat_viewer_list;
+
+  void chat_view_picture(const std::string& path, std::uint32_t message_id) {
+    chat_viewer_path = path;
+    chat_viewer_message = message_id;
+    chat_viewer_zoom = 1.f;
+    chat_viewer_offset = 0;
+    chat_viewer_wheel = 0.f;
+  }
 
   // Escape also opens the engine's settings menu. When it closed the picture it is put back as it was, for this and
   // the next frame (the engine's toggle can come before or after this)
