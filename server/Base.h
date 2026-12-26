@@ -217,6 +217,13 @@ struct Channel_ScreenShare_Data_t{
   char OwnerName[32] = {};
   /* the name the host gave it (Channel_Rename), shown instead of OwnerName. OwnerName still decides who the host is */
   char Title[32] = {};
+  /* the links into it, kept while their makers are away. See Link.h */
+  struct Link_t{
+    std::array<uint8_t, 32> Hash{};
+    std::array<uint8_t, 32> Author{}; /* its maker, by the hash of its author key: nobody else sets or ends it */
+    uint64_t SeenAt = 0; /* when its maker was last here with it, seconds since 1970 */
+  };
+  std::vector<Link_t> Links;
 };
 
 struct pile_t{

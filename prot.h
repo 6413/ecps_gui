@@ -290,9 +290,9 @@ struct ProtocolUDP {
       uint32_t Value;
     );
     /* a link to this session's stream: whoever has Key gets into this channel without its password and watches this
-       session. The client makes the key, the server keeps only a keyed hash of it, for as long as this session is
-       in the channel. So it goes with every keep alive while the link is on, and works again after a restart of
-       either side. On 0 ends it and sends out those who came by it. Answered with a Channel_Link over tcp, an older
+       session. The client makes the key, the server keeps only a keyed hash of it, with the channel: the link works
+       while this session is away. It goes with every keep alive while the link is on, which also tells those who came
+       by it which session to watch. On 0 ends it and sends out those who came by it. Answered with a Channel_Link over tcp, an older
        server ignores it */
     __dme(Channel_Link_Set,
       Protocol_ChannelID_t ChannelID;
@@ -575,7 +575,7 @@ struct Protocol_C2S_t : __dme_inherit(Protocol_C2S_t){
     uint8_t Data[Protocol::ProfileChunkMax];
   );
   /* joins the channel a stream link leads to (Channel_Link_Set). Answered like JoinChannel, and after the OK with a
-     Channel_Link that says whose stream it is. An older server closes the connection on it */
+     Channel_Link that says whose stream it is, session 0 while that one is away; another comes when it is back. An older server closes the connection on it */
   __dme(JoinChannelLink,
     uint8_t Key[Protocol::LinkKeySize];
   );

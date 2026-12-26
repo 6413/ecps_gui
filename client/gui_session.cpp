@@ -1150,6 +1150,7 @@ void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t
     watch_nobody = false;
     watch_nobody_sent.clear();
     watch_active = true;
+    watch_automatic = by_itself;
     if (!by_itself) {
       watch_return.clear();
     }
@@ -1260,7 +1261,19 @@ void render_thread_t::ecps_gui_t::update_watch() {
           if (!watch_active || (std::uint32_t)option.channel.i != watch_channel || option.session != watch_source) {
             ecps_flick("the one watched before is back");
             set_watch(option.channel, option.session, true);
+            watch_automatic = false;
           }
+          return;
+        }
+      }
+    }
+    // came by a link while its maker was away and watched someone else meanwhile: the maker shares now
+    std::uint32_t linked = ecps_backend.link_streamer();
+    if (watch_active && watch_automatic && linked && watch_source != linked) {
+      for (const auto& option : options) {
+        if (option.session == linked) {
+          watch_return.clear();
+          set_watch(option.channel, option.session, true);
           return;
         }
       }
@@ -1279,13 +1292,14 @@ void render_thread_t::ecps_gui_t::update_watch() {
       return;
     }
     const streamer_option_t* pick = &options.front();
-    std::uint32_t linked = ecps_backend.link_streamer();
     for (const auto& option : options) {
-      if (linked && option.session == linked) {
+      if (option.channel.i == selected_channel_id.i) {
         pick = &option;
         break;
       }
-      if (option.channel.i == selected_channel_id.i) {
+    }
+    for (const auto& option : options) {
+      if (linked && option.session == linked) {
         pick = &option;
         break;
       }

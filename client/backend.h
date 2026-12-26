@@ -800,9 +800,9 @@ inline struct ecps_backend_t {
 
   // ---- stream link ----
   // One link at a time, to our stream in one channel: who opens it in a browser gets into that channel without its
-  // password and watches us. The key is made here and kept in the config with the channel it is for, the server
-  // knows it only while we are in that channel. So it is told with the keep alives, which also brings the link back
-  // after a restart of either side. An older server never answers
+  // password and watches us. The key is made here and kept in the config with the channel it is for. The server is told
+  // with the keep alives and keeps the link while we are away, an older one only while we are in the channel. One from
+  // before links never answers
   struct stream_link_t {
     std::string where; // password_key of its channel, empty without a link
     std::array<std::uint8_t, Protocol::LinkKeySize> key {};
@@ -931,7 +931,7 @@ inline struct ecps_backend_t {
     bool select = false; // the gui goes to its channel, once
     Protocol_ChannelID_t channel_id = 0;
   } opened_link; // under link_mutex
-  std::atomic<bool> link_inactive {false}; // the server knows no such link: it was ended, or its maker is away
+  std::atomic<bool> link_inactive {false}; // the server knows no such link: it was ended, or is too old
   // the server to connect to at the start instead of the saved one: "ecps --server=ip:port"
   std::string start_server;
 

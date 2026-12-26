@@ -222,6 +222,10 @@ static constexpr char ChannelStateMagic[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0',
 static constexpr char ChannelStateMagicV2[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '2'};
 static constexpr char ChannelStateMagicV1[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0', '1'};
 
+/* The stream links (Link.h) come after all the channels, each with the number of its channel in the file: a server from
+   before them reads the channels and stops there */
+static constexpr char ChannelLinksMagic[8] = {'E', 'C', 'P', 'S', 'L', 'K', '0', '1'};
+
 /* a chat message without its channel and session: those belong to the run */
 static bool Channel_WriteChatMessage(std::FILE* file, const Protocol_S2C_t::Channel_Chat_Message_t& message) {
   uint16_t length = std::min<uint16_t>(message.Length, (uint16_t)sizeof(message.Text));
@@ -300,6 +304,27 @@ void Channel_Save() {
     }
     nr = node->NextNodeReference;
   }
+  std::vector<std::pair<uint32_t, Channel_ScreenShare_Data_t::Link_t>> links;
+  uint32_t index = 0;
+  for (nr = g_pile->ChannelList.GetNodeFirst(); nr != g_pile->ChannelList.dst;) {
+    auto node = g_pile->ChannelList.GetNodeByReference(nr);
+    if (node->data.Type == Protocol::ChannelType_ScreenShare_e) {
+      for (const auto& link : ((Channel_ScreenShare_Data_t*)node->data.Buffer)->Links) {
+        links.push_back({index, link});
+      }
+      ++index;
+    }
+    nr = node->NextNodeReference;
+  }
+  uint32_t link_count = (uint32_t)links.size();
+  ok = ok && std::fwrite(ChannelLinksMagic, 1, sizeof(ChannelLinksMagic), file) == sizeof(ChannelLinksMagic) &&
+    std::fwrite(&link_count, sizeof(link_count), 1, file) == 1;
+  for (const auto& [channel, link] : links) {
+    ok = ok && std::fwrite(&channel, sizeof(channel), 1, file) == 1 &&
+      std::fwrite(link.Hash.data(), 1, link.Hash.size(), file) == link.Hash.size() &&
+      std::fwrite(link.Author.data(), 1, link.Author.size(), file) == link.Author.size() &&
+      std::fwrite(&link.SeenAt, sizeof(link.SeenAt), 1, file) == 1;
+  }
   std::fflush(file);
   bool closed = std::fclose(file) == 0;
   if (ok && closed) {
@@ -332,7 +357,9 @@ void Channel_Load() {
     return;
   }
   uint32_t loaded = 0;
-  for (uint32_t i = 0; i < count; ++i) {
+  std::unordered_map<uint32_t, Channel_ScreenShare_Data_t*> by_index;
+  uint32_t i = 0;
+  for (; i < count; ++i) {
     char owner[32] = {};
     char title[32] = {};
     uint8_t has_password = 0;
@@ -410,7 +437,27 @@ void Channel_Load() {
     data->ChatPinned = std::move(pins);
     data->ChatAuthors = std::move(authors);
     data->ChatNextId = std::max<uint32_t>(next_id, 1);
+    by_index[i] = data;
     ++loaded;
+  }
+  char links_magic[sizeof(ChannelLinksMagic)] = {};
+  uint32_t link_count = 0;
+  if (i == count && std::fread(links_magic, 1, sizeof(links_magic), file) == sizeof(links_magic) &&
+    std::memcmp(links_magic, ChannelLinksMagic, sizeof(links_magic)) == 0 &&
+    std::fread(&link_count, sizeof(link_count), 1, file) == 1 && link_count <= 65536) {
+    for (uint32_t l = 0; l < link_count; ++l) {
+      uint32_t channel = 0;
+      Channel_ScreenShare_Data_t::Link_t link;
+      if (std::fread(&channel, sizeof(channel), 1, file) != 1 ||
+        std::fread(link.Hash.data(), 1, link.Hash.size(), file) != link.Hash.size() ||
+        std::fread(link.Author.data(), 1, link.Author.size(), file) != link.Author.size() ||
+        std::fread(&link.SeenAt, sizeof(link.SeenAt), 1, file) != 1) {
+        break;
+      }
+      if (auto found = by_index.find(channel); found != by_index.end()) {
+        found->second->Links.push_back(link);
+      }
+    }
   }
   std::fclose(file);
   fan::print("channels: loaded", loaded, "from", ChannelStateFile);

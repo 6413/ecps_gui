@@ -315,6 +315,7 @@
 
 
   bool watch_active = false;
+  bool watch_automatic = false; // picked because someone had to be, not by you or for being watched before
   std::uint32_t watch_channel = 0;
   std::uint32_t watch_source = 0;
   std::string watch_name; // of the one watched, as last seen

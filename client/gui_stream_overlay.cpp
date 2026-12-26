@@ -591,7 +591,8 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     else if (!ecps_backend.channel_info.empty()) {
       title = fan::tr("Nobody is sharing yet");
-      detail = fan::tr("Share your screen, or wait for someone else");
+      detail = ecps_backend.came_by_link() ? fan::tr("The stream starts here by itself once they share") :
+        fan::tr("Share your screen, or wait for someone else");
       action = 4;
     }
     else if (!ecps_backend.connected) {
@@ -601,7 +602,7 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     else if (ecps_backend.link_inactive) {
       title = fan::tr("This link is not on");
-      detail = fan::tr("Its maker ended it or is away. Try again later or ask for a new one");
+      detail = fan::tr("It was ended, or not used for a month. Ask for a new one");
     }
     else {
       title = fan::tr("Not in a channel");
