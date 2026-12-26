@@ -29,6 +29,13 @@ int main(int argc, char** argv) {
     if (arg.starts_with("--server=")) {
       ecps_backend.start_server = arg.substr(9);
     }
+    else if (app_link::is_one(arg)) {
+      // the app that is open already takes it
+      if (fan::hand_to_running("ecps", std::string(arg))) {
+        return 0;
+      }
+      ecps_backend.start_app_link = arg;
+    }
     else {
       ecps_backend.open_stream_link(arg);
     }

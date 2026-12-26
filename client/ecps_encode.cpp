@@ -548,7 +548,7 @@ void run_encode_thread() {
       rt->screen_encoder.sleep_thread();
     }
     else {
-      if (was_streaming) {
+      if (was_streaming && !ecps_backend.share_comes_back.load()) {
         // stopped: let go of the capture, so the next Start asks which screen or window to share again.
         // A source chosen with "Choose..." is kept, it is what the next share uses
         was_streaming = false;

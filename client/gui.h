@@ -176,6 +176,7 @@ struct ecps_gui_t {
       fan::print("update: closed the video encoder, decoder and audio before restarting");
     };
     load_resume_state();
+    start_app_links();
 
     if (config.contains("camera")) {
       stream_settings.camera_device = config["camera"].value("device", std::string());
@@ -557,6 +558,8 @@ struct ecps_gui_t {
     render_file_offers();
     render_file_drop();
     render_username_popup();
+    render_app_link();
+    render_share_through_app();
     render_profile_window();
     pop_theme();
 

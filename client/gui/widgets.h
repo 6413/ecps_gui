@@ -26,6 +26,7 @@
 
     static void set_sharing(bool on) {
       if (!on) {
+        ecps_backend.share_comes_back.store(false);
         // a stop is final: nothing from before an update starts the share again
         auto* rt = render_thread_ptr.load(std::memory_order_acquire);
         if (rt) {
@@ -47,6 +48,7 @@
       }
       auto own = share_target();
       if (own.i == (uint16_t)-1) {
+        ecps_backend.share_comes_back.store(false);
         return;
       }
       ecps_backend.share.m_NetworkFlow.Bucket = 0;
@@ -57,6 +59,7 @@
         fan::print("share: started into channel " + std::to_string(own.i));
       }
       ecps_backend.set_channel_streaming(own, true);
+      ecps_backend.share_comes_back.store(false); // after it is on: in between the screen would be let go of
     }
 
     static const char* share_button_text(bool compact) {

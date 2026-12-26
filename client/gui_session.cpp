@@ -594,6 +594,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
           resume_join.push_back(reshare);
         }
       }
+      else if (!reshare.empty()) {
+        ecps_backend.share_comes_back.store(false); // we left that channel
+      }
     }
     // where we were when the program closed: joined again like after an update, unless an update's state says where
     if (!last_channel_queued) {
@@ -987,6 +990,182 @@ bool render_thread_t::ecps_gui_t::wait_for_comeback() {
     return false;
   }
 
+void render_thread_t::ecps_gui_t::start_app_links() {
+    if (fan::can_start_programs) {
+      fan::register_link_scheme(std::string(app_link::scheme), "ECPS");
+      fan::receive_from_started("ecps", [this](std::string text) {
+        open_app_link(text);
+        owner->engine.window.bring_to_front();
+      });
+    }
+    if (!ecps_backend.start_app_link.empty()) {
+      open_app_link(ecps_backend.start_app_link);
+    }
+  }
+
+void render_thread_t::ecps_gui_t::open_app_link(const std::string& text) {
+    auto link = app_link::parse(text);
+    if (!link) {
+      fan::print("a link to share from the app was not understood");
+      return;
+    }
+    fan::print("asked by a link to share into " + link->channel);
+    app_link_asked = std::move(link);
+    app_link_open_dialog = true;
+  }
+
+void render_thread_t::ecps_gui_t::render_app_link() {
+    if (!app_link_asked) {
+      return;
+    }
+    if (std::exchange(app_link_open_dialog, false)) {
+      gui::open_dialog("##app_link");
+    }
+    // the server set here is the one: the page knows it by another address
+    bool own_server = config.contains("server") && config["server"].contains("ip") && config["server"].contains("port");
+    std::string server = own_server ? config["server"].value("ip", std::string()) : app_link_asked->server;
+    if (!gui::begin_dialog("##app_link", icon_e::monitor, fan::trf("Share your screen into {}?", app_link_asked->channel),
+      fan::trf("The browser page asks for it. Server: {}", server.empty() ? std::string("-") : server))) {
+      app_link_asked.reset();
+      return;
+    }
+    auto answer = gui::dialog_buttons(fan::tr("Share screen"), fan::tr("Not now"), !server.empty());
+    if (answer == gui::dialog_answer_e::yes) {
+      app_link_going = app_link_asked;
+      app_link_since = std::chrono::steady_clock::now();
+      if (!own_server) {
+        std::string ip = server.substr(0, server.rfind(':')), port = server.substr(server.rfind(':') + 1);
+        fan::json saved = config.contains("server") ? config["server"] : fan::json::object();
+        saved["ip"] = ip;
+        saved["port"] = port;
+        write_to_config("server", saved);
+        backend_queue([ip, port]() -> fan::event::task_t {
+          auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
+          if (!connected || !*connected) {
+            gui::notify("Could not connect to the server", gui::notice_e::problem, ip + ":" + port);
+            co_return;
+          }
+          if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
+            co_return;
+          }
+          (void)co_await ecps_expected(ecps_backend.request_channel_list());
+        });
+      }
+    }
+    if (answer != gui::dialog_answer_e::none) {
+      gui::close_current_popup();
+      app_link_asked.reset();
+    }
+    gui::end_dialog();
+  }
+
+void render_thread_t::ecps_gui_t::update_app_link() {
+    if (!app_link_going || !fan::can_start_programs) {
+      return;
+    }
+    if (std::chrono::steady_clock::now() - app_link_since > std::chrono::seconds(30)) {
+      gui::notify(fan::trf("{} was not found on this server", app_link_going->channel), gui::notice_e::problem);
+      app_link_going.reset();
+      return;
+    }
+    if (!ecps_backend.connected || ecps_backend.session_id.i == 0 || !ecps_backend.channel_list_received) {
+      return;
+    }
+    const ecps_backend_t::channel_list_info_t* target = nullptr;
+    for (const auto& channel : ecps_backend.available_channels) {
+      if (channel.name == app_link_going->channel) {
+        target = &channel;
+      }
+    }
+    if (!target) {
+      return;
+    }
+    auto id = target->channel_id;
+    if (!ecps_backend.is_channel_joined(id)) {
+      // the page's link gets us in without the channel's password, as it got the page in
+      if (!app_link_going->key.empty() && ecps_backend.open_stream_link("#s=" + app_link_going->key)) {
+        backend_queue([]() -> fan::event::task_t {
+          (void)co_await ecps_expected(ecps_backend.join_opened_link());
+          (void)co_await ecps_expected(ecps_backend.request_channel_list());
+        });
+      }
+      else {
+        window_handler.join_channel(id);
+      }
+    }
+    left_channels.erase(app_link_going->channel);
+    // shares once we are in it, like after an update
+    resume_share = {};
+    resume_share.channel = app_link_going->channel;
+    resume_share.active = true;
+    resume_share.since = std::chrono::steady_clock::now();
+    resume_share.next_try = resume_share.since;
+    app_link_going.reset();
+  }
+
+void render_thread_t::ecps_gui_t::render_share_through_app() {
+    auto* rt = render_thread_ptr.load(std::memory_order_acquire);
+    if (!rt) {
+      return;
+    }
+    // only a page's capture can be cut off
+    [this](auto& capture) {
+      if constexpr (requires { capture.hdr_cut_off; }) {
+        const auto* channel = ecps_backend.streaming_channel();
+        if (channel && capture.hdr_cut_off.load() && !std::exchange(cut_off_told, true)) {
+          gui::open_dialog("##hdr_cut_off");
+        }
+        if (gui::begin_dialog("##hdr_cut_off", icon_e::monitor, fan::tr("This screen is in HDR"),
+          fan::tr("The browser only gets a part of its brightness, bright places turn all white. The ECPS app shares the whole picture. Or turn HDR off: Win + Alt + B."))) {
+          auto answer = gui::dialog_buttons(fan::tr("Share with the app"), fan::tr("Share here"), channel != nullptr);
+          if (answer != gui::dialog_answer_e::none) {
+            gui::close_current_popup();
+          }
+          if (answer == gui::dialog_answer_e::yes) {
+            app_link::link_t link;
+            link.channel = channel_name_of(channel->channel_id);
+            std::string_view at = ecps_backend.start_server;
+            link.server = fan::program_host() + std::string(at.substr(std::min(at.size(), at.rfind(':'))));
+            {
+              std::lock_guard<std::mutex> lock(ecps_backend.link_mutex);
+              if (ecps_backend.opened_link.key) {
+                for (auto byte : *ecps_backend.opened_link.key) {
+                  link.key += "0123456789abcdef"[byte >> 4];
+                  link.key += "0123456789abcdef"[byte & 15];
+                }
+              }
+            }
+            app_link_going = link; // the page keeps it for the question after this one
+            stream_button_renderer_t::set_sharing(false);
+            fan::open_with_system(app_link::make(link));
+            fan::print("share: goes on in the app");
+          }
+          gui::end_dialog();
+          if (answer == gui::dialog_answer_e::yes) {
+            gui::open_dialog("##goes_on_in_app");
+          }
+        }
+        if (gui::begin_dialog("##goes_on_in_app", icon_e::monitor, fan::tr("Go on in the ECPS app"),
+          fan::tr("Say yes there. Then leave the channel here, or your voice is in it twice. Nothing opened? The app is at github.com/6413/ecps_gui"))) {
+          auto answer = gui::dialog_buttons(fan::tr("Leave here"), fan::tr("Stay here"));
+          if (answer == gui::dialog_answer_e::yes && app_link_going) {
+            for (const auto& listed : ecps_backend.available_channels) {
+              if (listed.name == app_link_going->channel && ecps_backend.is_channel_joined(listed.channel_id)) {
+                window_handler.leave_channel(listed.channel_id);
+                break;
+              }
+            }
+          }
+          if (answer != gui::dialog_answer_e::none) {
+            app_link_going.reset();
+            gui::close_current_popup();
+          }
+          gui::end_dialog();
+        }
+      }
+    }(rt->screen_encoder.mdscr);
+  }
+
 void render_thread_t::ecps_gui_t::update_resume_share() {
     update_resume_capture();
     if (!resume_share.active) {
@@ -996,6 +1175,7 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
     if (now - resume_share.since > std::chrono::seconds(60)) {
       fan::print("could not share again: the channel did not come back");
       gui::notify(fan::tr("Sharing did not start again: the channel is gone"), gui::notice_e::problem);
+      ecps_backend.share_comes_back.store(false);
       resume_share.active = false;
       return;
     }

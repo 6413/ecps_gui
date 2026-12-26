@@ -791,6 +791,7 @@ inline struct ecps_backend_t {
         for (const auto& channel : available_channels) {
           if (channel.channel_id.i == sharing->channel_id.i && !channel.name.empty()) {
             reshare_after_reconnect = channel.name;
+            share_comes_back.store(true);
             reshare_own = sharing->is_own;
           }
         }
@@ -1054,6 +1055,8 @@ inline struct ecps_backend_t {
   std::atomic<bool> link_inactive {false}; // the server knows no such link: it was ended, or is too old
   // the server to connect to at the start instead of the saved one: "ecps --server=ip:port"
   std::string start_server;
+  // started by the page to share from here: "ecps://share?..." (app_link.h), the gui asks first
+  std::string start_app_link;
 
   bool open_stream_link(std::string_view text) {
     std::size_t at = text.rfind("#s=");
@@ -1227,6 +1230,9 @@ inline struct ecps_backend_t {
     return (std::uint32_t)-1;
   }
   std::string reshare_after_reconnect;
+  // sharing until the connection was lost and not stopped since: the screen stays open for it. A browser opens it
+  // only after a click, and Linux may ask which one, so a share let go of did not come back
+  std::atomic<bool> share_comes_back {false};
   bool reshare_own = false;
 
   // the name this client wants (from the config) and what the server last answered
