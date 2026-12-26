@@ -168,6 +168,10 @@
   bool took_over(bool picture_came);
   std::function<void()> connect_first;
   bool resume_watching = false;
+  // the old version is still in the channel with us: no sound, no voice, no share and not our name until it is gone
+  bool joins_beside = false;
+  std::uint32_t old_version_session = 0;
+  void old_version_left();
   std::chrono::steady_clock::time_point took_over_at;
   std::chrono::steady_clock::time_point resume_wait_until{};
   std::chrono::steady_clock::time_point next_auto_join;
@@ -258,7 +262,7 @@
     std::uint32_t me = (std::uint32_t)ecps_backend.session_id.i;
     for (const auto& channel : ecps_backend.channel_info) {
       for (std::uint32_t session : ecps_backend.streamers_of(channel.channel_id)) {
-        if (session != me) {
+        if (session != me && (!old_version_session || session != old_version_session)) {
           options.push_back({channel.channel_id, session, session_label(channel.channel_id, session)});
         }
       }

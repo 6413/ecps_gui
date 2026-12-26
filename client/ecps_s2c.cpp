@@ -526,7 +526,7 @@ ecps_backend_t::ecps_backend_t() {
 
     // the first one comes unasked right after login and shows this is a newer server: now the saved name can be
     // asked for, and the other newer messages may be sent
-    if (!backend.server_new.exchange(true) && !backend.desired_username.empty() && backend.desired_username != name) {
+    if (!backend.server_new.exchange(true) && !backend.name_waits.load() && !backend.desired_username.empty() && backend.desired_username != name) {
       co_await backend.send_set_username(backend.desired_username);
     }
     // the saved name is taken: after a reconnect that is usually this client's old session, which the server lets

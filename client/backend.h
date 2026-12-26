@@ -1247,6 +1247,8 @@ inline struct ecps_backend_t {
   std::string desired_username;
   // when to ask for the saved name again after it came back taken (0 none), and how many times it was asked
   std::uint64_t username_retry_at = 0;
+  // the version before this one still goes by our name (update_swap.h), it is asked for once that one is gone
+  std::atomic<bool> name_waits {false};
   int username_retries = 0;
   fan::event::task_t task_username_retry;
   mutable std::mutex username_mutex;

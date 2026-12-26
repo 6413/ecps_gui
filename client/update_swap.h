@@ -4,8 +4,9 @@
 // and gets everything ready that takes long: the graphics, the video encoder and decoders, the first picture. The old
 // one works on meanwhile. Then:
 //   new: ready   it only needs the session now
-//   old: go      the session is written down and the server let go of, the window keeps its last picture
-//   new: shown   it is back in its channel, its window is on the screen: the old one ends
+//   old: go      the session is written down. With "stay" (since v1.2.99) the old one stays in its channel and works on
+//                until "shown"; without, it let go of the server and its window keeps the last picture
+//   new: shown   it is in the channel too and has a picture, its window is on the screen: the old one ends
 // The new one is started as "ecps.exe --swap=<process id of the old one>". When it ends or hangs before "ready" the old
 // one just goes on. Used by the old version's updater.h and the new version's ecps_threads.cpp, tests/windows/swap.cpp
 
@@ -66,7 +67,14 @@ struct update_swap_t {
     }
     return is_gone() || clock_t::now() > until ? state_e::failed : state_e::starting;
   }
-  void go() { SetEvent(event[go_event]); }
+  // stays: this one works on in its channel until the new one shows
+  void go(bool stays = false) {
+    if (stays) {
+      SetEvent(event[stay_event]);
+    }
+    SetEvent(event[go_event]);
+  }
+  bool is_shown() const { return is_set(shown_event); }
   // false: the new version ended or did not come to it
   bool wait_shown(std::chrono::milliseconds longest) const {
     HANDLE any[] = {event[shown_event], other};
@@ -91,7 +99,7 @@ struct update_swap_t {
     other = id ? OpenProcess(SYNCHRONIZE, FALSE, id) : nullptr;
     for (int i = 0; other && i < events; ++i) {
       event[i] = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name(id, i).c_str());
-      if (!event[i]) {
+      if (!event[i] && i != stay_event) { // versions before 1.2.99 have no "stay"
         close();
       }
     }
@@ -104,6 +112,8 @@ struct update_swap_t {
     HANDLE any[] = {event[go_event], other};
     WaitForMultipleObjects(2, any, FALSE, (DWORD)longest.count());
   }
+  // after wait_go: it is still in its channel
+  bool old_stays() const { return is_set(stay_event); }
   void shown() { SetEvent(event[shown_event]); }
   bool is_gone() const { return !other || WaitForSingleObject(other, 0) == WAIT_OBJECT_0; }
 
@@ -121,9 +131,9 @@ struct update_swap_t {
   }
 
 private:
-  enum { ready_event, go_event, shown_event, events };
+  enum { ready_event, go_event, shown_event, stay_event, events };
   static std::wstring name(DWORD id, int i) {
-    static constexpr const wchar_t* names[events] = {L"ready", L"go", L"shown"};
+    static constexpr const wchar_t* names[events] = {L"ready", L"go", L"shown", L"stay"};
     return L"Local\\ecps_swap_" + std::to_wstring(id) + L"_" + names[i];
   }
   bool is_set(int i) const { return event[i] && WaitForSingleObject(event[i], 0) == WAIT_OBJECT_0; }

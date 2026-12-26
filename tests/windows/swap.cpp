@@ -32,6 +32,7 @@ int main(int argc, char** argv) {
     swap.wait_go(ms(4000));
     if (update_swap_t::clock_t::now() - began < ms(80)) return 5; // did not wait for it
     if (how == L"dies late") return 6;
+    if (swap.old_stays() != (how == L"stays")) return 7;
     Sleep(100);
     swap.shown();
     return 0;
@@ -46,6 +47,10 @@ int main(int argc, char** argv) {
     swap.go();
     check(swap.wait_shown(ms(3000)), "shown");
   }
+  check(run(L"stays", ms(3000)) && wait_state(swap) == state_e::ready && !swap.is_shown(), "ready, the old one stays");
+  Sleep(120);
+  swap.go(true);
+  check(swap.wait_shown(ms(3000)) && swap.is_shown(), "shown, the new one knew about it");
   check(run(L"dies", ms(3000)) && wait_state(swap) == state_e::failed, "ends at once: the old one goes on");
   check(run(L"hangs", ms(300)) && wait_state(swap) == state_e::failed, "hangs: the old one goes on");
   swap.end_new();

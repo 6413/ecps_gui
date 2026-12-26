@@ -180,6 +180,19 @@ struct ecps_gui_t {
         settings->save();
       }
     };
+    // Our own channel has one host, that can't be both of us. The new one joins without a sound
+    updater.can_stay = [this] {
+      for (const auto& channel : ecps_backend.channel_info) {
+        if (ecps_backend.is_hosting_channel(channel.channel_id)) {
+          return false;
+        }
+      }
+      if (!ecps_backend.connected || ecps_backend.channel_info.empty()) {
+        return false;
+      }
+      notify_sounds.quiet_people(std::chrono::seconds(6));
+      return true;
+    };
     updater.leave_server = [this] {
       auto left = std::make_shared<std::atomic<bool>>(false);
       backend_queue([left]() -> fan::event::task_t {
@@ -543,7 +556,7 @@ struct ecps_gui_t {
     apply_video_choice_once();
     audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
     audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
-    audio_share.update(stream_settings.share_audio, stream_settings.play_audio, stream_settings.audio_volume, get_capture_options());
+    audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options());
     voice_chat.update(get_voice_settings());
     if (auto* rt = get_render_thread()) {
       rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);

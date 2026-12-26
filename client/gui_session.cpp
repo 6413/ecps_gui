@@ -822,6 +822,8 @@ std::string render_thread_t::ecps_gui_t::collect_resume_state() {
     state["joined"] = joined;
     state["selected"] = channel_name_of(selected_channel_id);
     state["watching"] = ecps_backend.is_viewing_any_channel();
+    state["watched"] = watch_active ? watch_name : std::string();
+    state["session"] = (std::uint32_t)ecps_backend.session_id.i;
     fan::json midi = fan::json::object();
     midi["send_host"] = send_midi;
     midi["send_viewers"] = send_midi_viewers;
@@ -894,6 +896,9 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       }
       resume_select = state.value("selected", std::string());
       resume_watching = state.value("watching", false);
+      watch_return = state.value("watched", std::string());
+      watch_return_at = std::chrono::steady_clock::now();
+      old_version_session = joins_beside ? state.value("session", (std::uint32_t)0) : 0;
       if (state.contains("midi") && state["midi"].is_object()) {
         fan::json midi = state["midi"];
         send_midi = midi.value("send_host", send_midi);
@@ -943,6 +948,11 @@ bool render_thread_t::ecps_gui_t::takes_over() {
 
 void render_thread_t::ecps_gui_t::take_over() {
     took_over_at = std::chrono::steady_clock::now();
+#if defined(_WIN32)
+    joins_beside = update_swap().old_stays();
+#endif
+    ecps_backend.name_waits.store(joins_beside);
+    notify_sounds.quiet_people(std::chrono::seconds(6));
     load_resume_state();
     if (connect_first) {
       connect_first();
@@ -951,11 +961,21 @@ void render_thread_t::ecps_gui_t::take_over() {
 
 bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
     // a server that is away, a channel that is gone: the window shows without them
-    if (!connect_first || std::chrono::steady_clock::now() - took_over_at > std::chrono::seconds(2)) {
+    // (the old version works on meanwhile when it stays: there is time)
+    if (!connect_first || std::chrono::steady_clock::now() - took_over_at > std::chrono::seconds(joins_beside ? 6 : 2)) {
       return true;
     }
     return ecps_backend.connected && ecps_backend.session_id.i != 0 && ecps_backend.channel_list_received &&
-      resume_join.empty() && !resume_share.active && (picture_came || !resume_watching);
+      resume_join.empty() && (joins_beside || !resume_share.active) && (picture_came || !resume_watching);
+  }
+
+void render_thread_t::ecps_gui_t::old_version_left() {
+    old_version_session = 0;
+    if (ecps_backend.name_waits.exchange(false) && !ecps_backend.desired_username.empty()) {
+      backend_queue([]() -> fan::event::task_t {
+        co_await ecps_backend.send_set_username(ecps_backend.desired_username);
+      });
+    }
   }
 
 void render_thread_t::ecps_gui_t::update_resume_capture() {
@@ -1019,7 +1039,7 @@ bool render_thread_t::ecps_gui_t::wait_for_comeback() {
 
 void render_thread_t::ecps_gui_t::update_resume_share() {
     update_resume_capture();
-    if (!resume_share.active) {
+    if (!resume_share.active || joins_beside) {
       return;
     }
     auto now = std::chrono::steady_clock::now();

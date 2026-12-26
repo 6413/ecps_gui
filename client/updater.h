@@ -84,6 +84,8 @@ struct updater_t {
   // now and then, and letting go of the server
   std::function<void()> save_settings;
   std::function<void()> leave_server;
+  // the new version can join beside this one (gui_session.cpp)
+  std::function<bool()> can_stay;
 
   static constexpr bool can_install = true;
   static constexpr bool windows =
@@ -658,6 +660,8 @@ struct updater_t {
 #if defined(_WIN32)
   update_swap_t swap;
   int swaps_again = 0;
+  bool staying = false; // "go" was said and this one works on until the new one shows
+  std::chrono::steady_clock::time_point stay_until;
   std::string settings_were;
 
   static std::string settings_now() {
@@ -706,6 +710,20 @@ struct updater_t {
   // every frame while the new version gets ready beside this one
   void tick_swap() {
     auto now = swap.state();
+    if (staying) {
+      if (swap.is_shown()) {
+        // both are there for a moment, so nothing is missing in between: the picture and the voice
+        Sleep(120);
+        end_after_swap();
+      }
+      if (swap.is_gone() || std::chrono::steady_clock::now() > stay_until) {
+        fan::print("update: the new version did not come into the channel, restarting into it");
+        staying = false;
+        swap.end_new();
+        restart_at_once();
+      }
+      return;
+    }
     if (held.load()) { // "Later" after all
       swap.end_new();
       std::error_code ec;
@@ -737,6 +755,12 @@ struct updater_t {
     window_animation(own_hwnd, false);
     print_place("old", own_hwnd);
     write_state();
+    if (can_stay && can_stay()) {
+      staying = true;
+      stay_until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      swap.go(true);
+      return;
+    }
     if (leave_server) {
       leave_server();
     }
@@ -752,6 +776,17 @@ struct updater_t {
       fan::print("update: the new version ended before its window was there, started again");
       write_marker();
       start_new_version();
+    }
+    log_capture().restore();
+    TerminateProcess(GetCurrentProcess(), 0);
+  }
+  void end_after_swap() {
+    if (leave_server) {
+      leave_server();
+    }
+    fan::print("update: the new version is there, this one ends");
+    if (before_restart) {
+      before_restart();
     }
     log_capture().restore();
     TerminateProcess(GetCurrentProcess(), 0);

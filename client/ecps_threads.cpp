@@ -146,7 +146,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
     std::uint64_t came = 0;
     if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused(), &came)) {
-      picture_came = true;
+      picture_came = picture_came || render_thread_instance.ecps_gui.watch_active;
       render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());
       static fan::time::timer display_fps_timer(1e+9, true);
@@ -237,9 +237,10 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   #if defined(_WIN32)
     if (takes_place) {
       update_swap().shown();
+      own_gui.joins_beside = false; // sound, voice and the share start now
       updater_t::print_place("new", (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
       fan::print("update: took the old version's place " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it stopped");
+        std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it said go");
     }
     else if (!first_drawn && own_gui.takes_over()) {
       // all that takes long is done, the first picture too
@@ -248,6 +249,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       own_gui.take_over();
     }
     else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
+      own_gui.old_version_left();
       updater_t::old_version_gone((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
       update_swap().close();
     }

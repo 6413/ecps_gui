@@ -643,7 +643,7 @@ void render_thread_t::ecps_gui_t::save_server_voice(bool on) {
 
 void render_thread_t::ecps_gui_t::update_server_voice() {
     auto now = std::chrono::steady_clock::now();
-    if (now < next_voice_restore) {
+    if (now < next_voice_restore || joins_beside) {
       return;
     }
     std::uint32_t session = ecps_backend.connection_serial.load() + 1;
