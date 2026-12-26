@@ -1576,7 +1576,7 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
       if (watch_active && (std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
         preview = fan::trf("Watching {}", option.name);
         auto* rt = get_render_thread();
-        if (rt && rt->network_frame.get_image() != owner->engine.default_texture) {
+        if (rt && rt->network_frame.get_image() != owner->engine.default_texture && !picture_stalled) {
           preview += "  " + fan::number_text(rt->displayed_fps, 0) + " fps";
         }
       }
@@ -1585,9 +1585,9 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
   }
 
 void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
-    // with nobody sharing there is nobody to pick (yourself counts while you share)
     auto options = streamer_options();
-    if (options.empty() && !ecps_backend.is_streaming_to_any_channel()) {
+    bool in_channel = std::any_of(ecps_backend.channel_info.begin(), ecps_backend.channel_info.end(), [](const auto& c) { return c.join_confirmed; });
+    if (options.empty() && !in_channel && !ecps_backend.is_streaming_to_any_channel()) {
       top_overlay_alpha = 0.f;
       return;
     }
@@ -1598,7 +1598,10 @@ void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
     bool mouse_near = io.MousePos.x >= area_pos.x && io.MousePos.x <= area_pos.x + area_size.x &&
       io.MousePos.y >= area_pos.y && io.MousePos.y <= area_pos.y + frame_height * 3.f;
     auto* rt = get_render_thread();
-    bool has_picture = rt && rt->network_frame.get_image() != owner->engine.default_texture;
+    // only a stream that plays lets it go away: a picture standing still, or left from before, is none
+    bool own_shown = show_own_stream && ecps_backend.is_streaming_to_any_channel();
+    bool has_picture = rt && rt->network_frame.get_image() != owner->engine.default_texture &&
+      (own_shown || (watch_active && !watch_nobody && !picture_stalled));
     auto now = std::chrono::steady_clock::now();
     if (mouse_near || !has_picture) {
       top_overlay_visible_until = now + std::chrono::milliseconds(1500);

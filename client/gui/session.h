@@ -316,7 +316,7 @@
 
 
   // The top right of the stream area: the Stats tick and whose screen is watched. It fades out like the toolbar and
-  // comes back when the mouse goes near the top edge, or while there is no picture
+  // comes back when the mouse goes near the top edge. Without a stream playing it stays
   void render_stream_top_overlay();
 
 
