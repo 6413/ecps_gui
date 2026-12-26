@@ -245,6 +245,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     // and the text: a frame with far fewer letters than the one before the window showed is text gone for a moment
     static std::uint32_t letters_first = 0, letters_least = 0, letters_last = 0, fonts_first = 0;
     static int frames_shown = 0, least_at = 0, frames_few = 0;
+    // which part of the window: its letters when it showed, in the frame with the least, and after a second
+    using letters_t = std::vector<std::pair<std::string, std::uint32_t>>;
+    static letters_t windows_first, windows_least;
     if (shown_at != std::chrono::steady_clock::time_point{}) {
       auto frame_now = std::chrono::steady_clock::now();
       longest_pause = std::max(longest_pause, std::chrono::duration<double, std::milli>(frame_now - frame_at).count());
@@ -253,6 +256,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       ++frames_shown;
       if (letters_last < letters_least) {
         letters_least = letters_last;
+        windows_least = gui::drawn_letters_by_window();
         least_at = frames_shown;
       }
       frames_few += letters_last < letters_first * 0.8;
@@ -262,6 +266,21 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
         fan::print("update: letters drawn: " + std::to_string(letters_first) + " when it showed, least " + std::to_string(letters_least) +
           " in frame " + std::to_string(least_at) + ", " + std::to_string(letters_last) + " after a second, " + std::to_string(frames_few) +
           " of " + std::to_string(frames_shown) + " frames had far fewer, fonts made again " + std::to_string(gui::fonts_generation() - fonts_first) + " times");
+        std::map<std::string, std::array<std::uint32_t, 3>> parts;
+        const letters_t* times[] = {&windows_first, &windows_least};
+        for (int i = 0; i < 2; ++i) {
+          for (const auto& [name, letters] : *times[i]) {
+            parts[name][i] += letters;
+          }
+        }
+        for (const auto& [name, letters] : gui::drawn_letters_by_window()) {
+          parts[name][2] += letters;
+        }
+        for (const auto& [name, letters] : parts) {
+          if (letters[0] != letters[1] || letters[1] != letters[2]) {
+            fan::print("update: letters in " + name.substr(0, 90) + ": " + std::to_string(letters[0]) + ", least " + std::to_string(letters[1]) + ", then " + std::to_string(letters[2]));
+          }
+        }
       }
     }
     if (cloaked_frames > 0 && cloaked_frames < 4) {
@@ -272,6 +291,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
       letters_first = letters_least = gui::drawn_letters();
+      windows_first = windows_least = gui::drawn_letters_by_window();
       fonts_first = gui::fonts_generation();
       update_swap().shown();
       own_gui.joins_beside = false; // sound, voice and the share start now
