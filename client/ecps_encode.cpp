@@ -2,6 +2,7 @@
 #include "gui_std.h" // precompiled, first
 #include "app_state.h"
 #include "ecps_threads.h"
+#include "send_limit.h"
 
 void cancel_capture_open() {
   if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
@@ -204,8 +205,12 @@ void run_encode_thread() {
         window_total = recent.total;
       }
     }
+    // Not at every small step: NVENC starts over with a keyframe for each change. Dragging the slider made one of almost
+    // every frame, several times the bitrate
+    static uint64_t bitrate_set_at = 0;
     int active = encoder.active_bitrate();
-    if (active > 0 && std::abs(active - wanted) > wanted / 50) {
+    if (active > 0 && std::abs(active - wanted) > wanted / 50 && now - bitrate_set_at >= 500'000'000ull) {
+      bitrate_set_at = now;
       encoder.set_active_bitrate(wanted);
     }
     // the log: a cut, a burst that was let pass, and being back at the full bitrate. Not every step back up
@@ -305,6 +310,29 @@ void run_encode_thread() {
     }
   };
 
+  send_limit_t limit;
+  // leaves this frame out when more went out than the bitrate allows, see send_limit_t
+  auto within_limit = [&] {
+    static uint64_t told_at = 0;
+    uint64_t now = fan::event::now();
+    int bitrate = ecps_backend.share_bitrate_now.load(std::memory_order_relaxed);
+    if (rt->ecps_gui.lossless || bitrate <= 0) {
+      limit.reset();
+      return true;
+    }
+    bool ok = limit.allows(bitrate, now);
+    if (limit.kept + limit.left_out >= 300) {
+      // a few after a keyframe are nothing to tell
+      if (limit.left_out >= 60 && now - told_at > 30'000'000'000ull) {
+        told_at = now;
+        fan::print("share: the picture needs more than " + fan::number_text(bitrate / 1e6, 1) + " Mb/s even at the strongest compression, " +
+          std::to_string(limit.left_out) + " of the last " + std::to_string(limit.kept + limit.left_out) + " frames were left out to stay under it (" + recent.text() + ")");
+      }
+      limit.kept = limit.left_out = 0;
+    }
+    return ok;
+  };
+
   bool was_streaming = false;
   while (!app_stopping.load()) {
     rt = render_thread_ptr.load(std::memory_order_acquire);
@@ -394,6 +422,11 @@ void run_encode_thread() {
         }
       }
 
+      if (!within_limit()) {
+        rt->screen_encoder.sleep_thread();
+        continue;
+      }
+
       bool encoded;
       {
         stage_scope_t encode_scope {stage_times.encode};
@@ -426,6 +459,7 @@ void run_encode_thread() {
       if (encoded_size > 0 && encoded_data) {
         ++stats.frames;
         recent.add(encoded_size, rt->screen_encoder.current_packet_.is_keyframe);
+        limit.sent(encoded_size);
         if (float squeezed = rt->screen_encoder.encoder_.compression(); squeezed >= 0.f) {
           quality.sum += squeezed;
           ++quality.count;
@@ -512,6 +546,7 @@ void run_encode_thread() {
         // stopped: let go of the capture, so the next Start asks which screen or window to share again.
         // A source chosen with "Choose..." is kept, it is what the next share uses
         was_streaming = false;
+        limit.reset();
         quality = {};
         quality.cuts = ecps_backend.share_congestion.cuts.load(std::memory_order_relaxed);
         ecps_backend.share_bitrate_now.store(0, std::memory_order_relaxed);

@@ -1134,9 +1134,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
             if (gui_ptr->stream_settings.bitrate_mode == 1) {
               gui::settings_row(fan::tr("Mbit/s"), [&] {
                 if (gui::slider("##bitrate_compact", &gui_ptr->stream_settings.bitrate_mbps, 0.5f, 50.0f, gui::slider_flags_always_clamp)) {
+                  // the encode thread takes it from there, not at every step of the drag
                   rt->screen_encoder.config_.bitrate = gui_ptr->stream_settings.bitrate_mbps * 1000000;
-                  std::lock_guard<std::mutex> lock(rt->screen_encoder.mutex);
-                  rt->screen_encoder.update_flags |= codec_update_e::rate_control;
                 }
               });
             }

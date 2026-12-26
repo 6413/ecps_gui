@@ -588,10 +588,6 @@ struct dynamic_config_t {
   static size_t get_adaptive_chunk_count() {
     return pick_by_fps(50, 40, 30, 25, 20);
   }
-
-  static f32_t get_adaptive_bucket_multiplier() {
-    return 1.5f;
-  }
 };
 
 // What happens to the encoded frames on the way out, for the perf log. Written by the encode thread and the network

@@ -512,8 +512,6 @@ fan::event::runv_t<bool> network_tick() {
 
   ecps_backend.share.m_NetworkFlow.TimerLastCallAt = ctime;
 
-  f32_t bucket_multiplier = dynamic_config_t::get_adaptive_bucket_multiplier();
-
   if (!rt) {
     co_return 0;
   }
@@ -531,21 +529,24 @@ fan::event::runv_t<bool> network_tick() {
     rate_window_start = ctime;
   }
   // and a tenth more for the repair packets sent after each frame (stream_fec_t)
-  double pace_bps = std::max({(double)rt->screen_encoder.config_.bitrate,
-    (double)ecps_backend.share_bitrate_now.load(std::memory_order_relaxed), encoder_bps}) * 1.12;
+  // The target is what the encoder is set to now: lowered for viewers who lose packets, the pace has to go down too
+  double target_bps = ecps_backend.share_bitrate_now.load(std::memory_order_relaxed);
+  if (target_bps <= 0) {
+    target_bps = rt->screen_encoder.config_.bitrate;
+  }
+  double pace_bps = std::max(target_bps, encoder_bps) * 1.12;
 
   double seconds_elapsed = static_cast<double>(DeltaTime) / 1000000000.0;
-  double bits_to_add = seconds_elapsed * pace_bps * bucket_multiplier;
+  // A big frame (a keyframe, or the first after a still screen: 640 KB at 30 Mb/s) is spread out. It went out on credit
+  // before, half a second's worth at once and as fast as the network card takes it: more than a line or a router holds,
+  // and viewers lost packets after each one. Faster than the stream's average it still has to be, the frames after it
+  // wait behind it. An ordinary frame fits in what may go at once
+  constexpr double peak = 2.5;
+  double bits_to_add = seconds_elapsed * pace_bps * peak;
 
   auto& flow = ecps_backend.share.m_NetworkFlow;
-  // A keyframe goes out on credit (the bucket below zero), and every frame after it waited until the debt was paid
-  // at the stream's own rate: up to a quarter second of held frames, a visible hitch after each keyframe. The link
-  // is faster than the stream's average, so the debt is paid back at three times the pace
-  if (flow.Bucket < 0) {
-    bits_to_add *= 3.0;
-  }
-  // room for a quarter second at the pace, so a keyframe's debt is paid back in time
-  flow.BucketSize = std::max<uint64_t>(dynamic_config_t::get_adaptive_bucket_size(), (uint64_t)(pace_bps / 4));
+  // at least what the peak needs between two passes, those are up to 8 ms apart
+  flow.BucketSize = std::max<uint64_t>(64 * 1024 * 8, (uint64_t)(pace_bps * peak * 0.008));
   flow.Bucket = std::min(flow.Bucket + static_cast<int64_t>(bits_to_add), static_cast<int64_t>(flow.BucketSize));
 
   if (flow.FrameList.Usage() > 0) {
@@ -581,11 +582,6 @@ fan::event::runv_t<bool> network_tick() {
     }
     uint16_t Possible = (f->vec.size() / 0x400) + !!(f->vec.size() % 0x400);
     uint16_t sent_offset = f->SentOffset;
-    bool is_likely_keyframe = f->keyframe || f->vec.size() > 30000;
-    int64_t min_bucket = is_likely_keyframe ? -static_cast<int64_t>(flow.BucketSize) : 0;
-    if (is_likely_keyframe) {
-      chunks_left += max_chunks;
-    }
 
     bool blocked = false;
     for (; sent_offset < Possible && chunks_left > 0; sent_offset++, chunks_left--) {
@@ -594,7 +590,7 @@ fan::event::runv_t<bool> network_tick() {
         blocked = true;
         break;
       }
-      if (flow.Bucket - static_cast<int64_t>(DataSize * 8) < min_bucket) {
+      if (flow.Bucket < static_cast<int64_t>(DataSize * 8)) {
         bucket_stop = true;
         blocked = true;
         break;
@@ -620,7 +616,7 @@ fan::event::runv_t<bool> network_tick() {
         blocked = true;
         break;
       }
-      if (flow.Bucket - bits < min_bucket) {
+      if (flow.Bucket < bits) {
         bucket_stop = true;
         blocked = true;
         break;
