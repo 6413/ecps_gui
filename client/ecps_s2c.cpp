@@ -308,34 +308,43 @@ ecps_backend_t::ecps_backend_t() {
       info.joined_at = session_info->JoinedAt;
       sessions.push_back(info);
     }
+    // an update: the version before this one is still in it, by our name. Gone: the name is ours
+    if (auto* rt = get_render_thread(); rt && backend.name_waits.load()) {
+      auto& gui = rt->ecps_gui;
+      std::uint32_t before = gui.old_version_session;
+      bool there = before && std::erase_if(sessions, [before](const auto& s) { return (std::uint32_t)s.session_id.i == before; });
+      for (auto& s : sessions) {
+        if (s.session_id.i == backend.session_id.i && !backend.desired_username.empty()) {
+          s.username = backend.desired_username;
+        }
+      }
+      if (before && !there && !gui.joins_beside && backend.is_channel_joined(channel_id)) {
+        gui.old_version_left();
+      }
+    }
     // someone joined or left a channel we're in: a sound. Only against a list that already had us, so our own joining
     // (whose first list is everyone already there) is silent
     if (backend.is_channel_joined(channel_id)) {
       auto old = backend.channel_sessions.find(channel_id.i);
       if (old != backend.channel_sessions.end()) {
-        auto has = [](const std::vector<ecps_backend_t::session_info_t>& list, auto id) {
-          return std::any_of(list.begin(), list.end(), [&](const auto& s) { return s.session_id.i == id; });
-        };
-        auto me = backend.session_id.i;
-        if (has(old->second, me)) {
+        auto me = (std::uint32_t)backend.session_id.i;
+        if (std::any_of(old->second.begin(), old->second.end(), [me](const auto& s) { return (std::uint32_t)s.session_id.i == me; })) {
           auto now = fan::event::now();
-          for (const auto& s : old->second) {
-            if (s.session_id.i != me && !has(sessions, s.session_id.i)) {
-              notify_sounds.request(notify_sounds_t::leave);
-              backend.left_at_ns[s.username] = now;
-            }
+          auto changes = backend.arrivals.update((std::uint32_t)channel_id.i, old->second, sessions, me, now);
+          if (changes.joined_sound) {
+            notify_sounds.request(notify_sounds_t::join);
           }
-          for (const auto& s : sessions) {
-            if (s.session_id.i != me && !has(old->second, s.session_id.i)) {
-              notify_sounds.request(notify_sounds_t::join);
-              // the same name back within a few minutes: an update or a lost connection, not someone new
-              auto left = backend.left_at_ns.find(s.username);
-              if (left != backend.left_at_ns.end()) {
-                if (now - left->second < backend.came_back_window_ns) {
-                  backend.came_back_ns[s.username] = now;
-                }
-                backend.left_at_ns.erase(left);
+          for (const auto& s : changes.left) {
+            backend.left_at_ns[s.username] = now;
+          }
+          for (const auto& s : changes.joined) {
+            // the same name back within a few minutes: an update or a lost connection, not someone new
+            auto left = backend.left_at_ns.find(s.username);
+            if (left != backend.left_at_ns.end()) {
+              if (now - left->second < backend.came_back_window_ns) {
+                backend.came_back_ns[s.username] = now;
               }
+              backend.left_at_ns.erase(left);
             }
           }
         }
@@ -496,13 +505,13 @@ ecps_backend_t::ecps_backend_t() {
           return std::find(list.begin(), list.end(), id) != list.end();
         };
         for (auto s : streamers) {
-          if (!has(old->second, s)) {
+          if (!has(old->second, s) && backend.arrivals.stream_started(backend.username_of(s))) {
             notify_sounds.request(notify_sounds_t::stream_start);
           }
         }
         for (auto s : old->second) {
           if (!has(streamers, s)) {
-            notify_sounds.request(notify_sounds_t::stream_stop);
+            backend.arrivals.stream_stopped(s, backend.username_of(s), fan::event::now()); // heard a moment later
           }
         }
       }
@@ -514,6 +523,9 @@ ecps_backend_t::ecps_backend_t() {
   s2c(SetUsername_Result) {
     s2c_read(SetUsername_Result);
     std::string name((const char*)msg->Name, strnlen((const char*)msg->Name, sizeof(msg->Name)));
+    if (backend.name_waits.load() && !backend.desired_username.empty()) {
+      name = backend.desired_username; // ours in a moment
+    }
     {
       std::lock_guard<std::mutex> lock(backend.username_mutex);
       backend.username_result_name = name;

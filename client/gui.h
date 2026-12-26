@@ -180,10 +180,13 @@ struct ecps_gui_t {
         settings->save();
       }
     };
-    // Our own channel has one host, that can't be both of us. The new one joins without a sound
+    // Our own channel too: the server makes the new one its host as it joins, both have the same author key.
+    // The new one joins without a sound
     updater.can_stay = [this] {
-      for (const auto& channel : ecps_backend.channel_info) {
-        if (ecps_backend.is_hosting_channel(channel.channel_id)) {
+      for (const auto& channel : ecps_backend.available_channels) {
+        // the new one would be asked for a password that isn't saved
+        if (ecps_backend.is_channel_joined(channel.channel_id) && channel.is_password_protected &&
+          ecps_backend.saved_password(channel.channel_id).empty()) {
           return false;
         }
       }

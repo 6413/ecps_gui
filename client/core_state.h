@@ -23,6 +23,7 @@ using namespace fan::graphics;
 #include "midi/midi_sac_bank.h"
 #include "frame_assembler.h"
 #include "notify_sounds.h"
+#include "arrivals.h"
 
 // the gui fonts and their size are in fan's settings (Graphics), saved in fan_settings.json
 fan::graphics::gui::settings_menu_t* fan_settings_menu();

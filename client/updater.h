@@ -758,6 +758,7 @@ struct updater_t {
     if (can_stay && can_stay()) {
       staying = true;
       stay_until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      fan::print("update: this one stays in the channel until the new one shows");
       swap.go(true);
       return;
     }

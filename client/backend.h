@@ -575,6 +575,7 @@ inline struct ecps_backend_t {
     channel_info.clear();
     available_channels.clear();
     channel_sessions.clear();
+    arrivals.clear();
     channel_list_received = false;
     session_id = {};
     // the new server says again whether it is a newer one; until then the saved name is not asked for
@@ -2210,6 +2211,37 @@ inline struct ecps_backend_t {
 
   std::vector<channel_list_info_t> available_channels;
   std::unordered_map<Protocol_ChannelID_t::Type, std::vector<session_info_t>> channel_sessions;
+  // new ones without their name yet, not in channel_sessions
+  arrivals_t<session_info_t> arrivals;
+  std::string username_of(std::uint32_t session) const {
+    for (const auto& [id, list] : channel_sessions) {
+      for (const auto& s : list) {
+        if ((std::uint32_t)s.session_id.i == session) {
+          return s.username;
+        }
+      }
+    }
+    return {};
+  }
+  void arrivals_tick(std::uint64_t now) {
+    auto due = arrivals.tick(now, [this](std::uint32_t channel, const session_info_t& session) {
+      auto it = channel_sessions.find((Protocol_ChannelID_t::Type)channel);
+      if (it != channel_sessions.end()) {
+        it->second.push_back(session);
+        notify_sounds.request(notify_sounds_t::join);
+      }
+    }, [this](const std::string& name) {
+      return std::any_of(channel_sessions.begin(), channel_sessions.end(), [&](const auto& c) {
+        return std::any_of(c.second.begin(), c.second.end(), [&](const auto& s) { return s.username == name; });
+      });
+    }, [this](std::uint32_t session) { return !username_of(session).empty(); });
+    if (due.leave) {
+      notify_sounds.request(notify_sounds_t::leave);
+    }
+    if (due.stream_stop) {
+      notify_sounds.request(notify_sounds_t::stream_stop);
+    }
+  }
   bool did_just_join = false; // need manual reset from gui
 
   // ---- profiles ----------------------------------------------------------------------------------------------

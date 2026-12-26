@@ -489,6 +489,7 @@ fan::event::runv_t<bool> network_tick() {
   ecps_backend.view.assembler.set_rtt_ms(ecps_backend.ping_ms);
   ecps_backend.view.assembler.poll(fan::event::now());
   ecps_backend.view.SyncStats();
+  ecps_backend.arrivals_tick(fan::event::now());
   co_await audio_share.send_pending();
   // voice's joins and probes wait on the server's answers over the connection. Awaited here they held up everything
   // after them in the tick, the video sending too: after a reconnect on a slow link the voice rejoin hung, and the

@@ -609,7 +609,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       }
     }
     // the channel we are in now is the one to come back to
-    if (ecps_backend.connected && ecps_backend.channel_list_received) {
+    if (ecps_backend.connected && ecps_backend.channel_list_received && !joins_beside) {
       const std::string* joined = nullptr;
       bool last_joined = false;
       for (const auto& channel : ecps_backend.available_channels) {
@@ -668,7 +668,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
 
     // Our own channel, "Open automatically": once the server's list is here, joined back when it still has it (it
     // keeps a channel its host left), made again when it doesn't. Not while an update's own resume does the same
-    if ((auto_host || !reopen_own.empty()) && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
+    if ((auto_host || !reopen_own.empty()) && !joins_beside && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
       bool have_own = false;
       for (const auto& channel : ecps_backend.channel_info) {
         have_own |= ecps_backend.is_hosting_channel(channel.channel_id);
@@ -733,6 +733,10 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     bool busy = false;
     for (const auto& channel : ecps_backend.available_channels) {
       if (own_channel(channel)) {
+        // ours again since we joined it
+        if (ecps_backend.is_channel_joined(channel.channel_id)) {
+          resume_join.erase(std::remove(resume_join.begin(), resume_join.end(), channel.name), resume_join.end());
+        }
         continue;
       }
       if (ecps_backend.is_channel_joined(channel.channel_id)) {
@@ -820,6 +824,13 @@ std::string render_thread_t::ecps_gui_t::collect_resume_state() {
       }
     }
     state["joined"] = joined;
+    fan::json hosted = fan::json::array();
+    for (const auto& channel : ecps_backend.channel_info) {
+      if (std::string name = channel_name_of(channel.channel_id); !name.empty() && ecps_backend.is_hosting_channel(channel.channel_id)) {
+        hosted.push_back(name);
+      }
+    }
+    state["hosted"] = hosted;
     state["selected"] = channel_name_of(selected_channel_id);
     state["watching"] = ecps_backend.is_viewing_any_channel();
     state["watched"] = watch_active ? watch_name : std::string();
@@ -883,12 +894,22 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       if (age < 0 || age > 600) {
         return;
       }
+      // back after an update: no sound for our own joining and sharing
+      notify_sounds.quiet_people(std::chrono::seconds(6));
       int tab = state.value("tab", 0);
       if (tab >= 0 && tab <= 2) {
         window_handler.main_tab = tab;
       }
       if (state.contains("joined") && state["joined"].is_array()) {
         for (const auto& name : state["joined"]) {
+          if (name.is_string()) {
+            resume_join.push_back(name.get<std::string>());
+          }
+        }
+      }
+      // our own channel is joined like the others while the old version is still in it
+      if (joins_beside && state.contains("hosted") && state["hosted"].is_array()) {
+        for (const auto& name : state["hosted"]) {
           if (name.is_string()) {
             resume_join.push_back(name.get<std::string>());
           }
@@ -952,7 +973,6 @@ void render_thread_t::ecps_gui_t::take_over() {
     joins_beside = update_swap().old_stays();
 #endif
     ecps_backend.name_waits.store(joins_beside);
-    notify_sounds.quiet_people(std::chrono::seconds(6));
     load_resume_state();
     if (connect_first) {
       connect_first();
