@@ -104,6 +104,7 @@
     gui::set_cursor_pos_x(gui::get_cursor_pos_x() + std::max(gui::get_content_region_avail().x - log_button * 2.f - 6.f, 0.f));
     if (gui::icon_button("##logs_copy", icon_e::copy, "Copy all", log_button)) {
       engine.window.set_clipboard(remote_logs.all_text(logs_show_out, logs_show_err));
+      gui::notify(fan::tr("Copied"), gui::notice_e::done);
     }
     gui::same_line(0, 6.f);
     if (gui::icon_button("##logs_clear", icon_e::trash, "Clear", log_button)) {
@@ -139,6 +140,7 @@
           gui::push_id((int)i);
           if (gui::selectable(line.text.empty() ? " " : line.text)) {
             engine.window.set_clipboard(line.text);
+            gui::notify(fan::tr("Copied"), gui::notice_e::done);
           }
           gui::pop_id();
           if (is_err) {

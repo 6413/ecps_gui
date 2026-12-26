@@ -972,12 +972,22 @@
           worker_thread_scope_t worker_scope;
           if (!chat_write_webp(source, to, quality)) {
             fan::print("picture: could not save " + ecps_backend_t::file_utf8(to.filename()) + " as WebP");
+            gui::notify("Could not save the picture", gui::notice_e::problem);
+          }
+          else {
+            gui::notify("Picture saved", gui::notice_e::done, ecps_backend_t::file_utf8(to.filename()));
           }
         }).detach();
         return;
       }
       std::error_code ec;
       std::filesystem::copy_file(ecps_backend_t::file_fs_path(source), to, std::filesystem::copy_options::overwrite_existing, ec);
+      if (ec) {
+        gui::notify("Could not save the picture", gui::notice_e::problem, ec.message());
+      }
+      else {
+        gui::notify("Picture saved", gui::notice_e::done, ecps_backend_t::file_utf8(to.filename()));
+      }
     });
   }
 
@@ -990,6 +1000,10 @@
   #endif
     if (!clipboard_set_image(path, window)) {
       fan::printcl("could not copy the picture to the clipboard");
+      gui::notify(fan::tr("Could not copy the picture"), gui::notice_e::problem);
+    }
+    else {
+      gui::notify(fan::tr("Picture copied"), gui::notice_e::done);
     }
   }
 

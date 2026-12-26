@@ -738,6 +738,7 @@ void render_thread_t::ecps_gui_t::load_gif_background(const std::string& path) {
     if (bytes.empty()) {
       background_image_failed = true;
       fan::print("background image: could not read", path);
+      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
       return;
     }
     if (bytes.size() > 64ull * 1024 * 1024) {
@@ -758,6 +759,7 @@ void render_thread_t::ecps_gui_t::load_gif_background(const std::string& path) {
       }
       background_image_failed = true;
       fan::print("background image: could not decode the GIF:", path);
+      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
       return;
     }
     std::uint64_t frame_bytes = (std::uint64_t)width * height * 4;
@@ -804,6 +806,7 @@ void render_thread_t::ecps_gui_t::load_video_background(const std::string& path)
     if (!video->demuxer.open(path.c_str())) {
       background_image_failed = true;
       fan::print("background video: could not open", path);
+      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
       return;
     }
     if (!video->decoder.open()) {
@@ -850,6 +853,7 @@ void render_thread_t::ecps_gui_t::load_video_background(const std::string& path)
       background_video.reset();
       background_image_failed = true;
       fan::print("background video: could not decode a frame from", path);
+      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
     }
     else {
       // the first frame stays up for its own duration, the next one comes on the tick after it

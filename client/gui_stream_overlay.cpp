@@ -1188,6 +1188,7 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
     static std::string all_shown; // last frame's rows
     if (gui::button(fan::tr("Copy all numbers"))) {
       owner->engine.window.set_clipboard(all_shown);
+      gui::notify(fan::tr("Copied"), gui::notice_e::done);
     }
     settings_section_icon(icon_e::chip, fan::tr("Program"));
     row(fan::tr("Version"), std::string(ecps_version) + (ecps_update_marker[0] ? std::string(" [") + ecps_update_marker + "]" : std::string()));

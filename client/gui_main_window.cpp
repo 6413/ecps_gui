@@ -280,6 +280,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::join_channel(ecps_backe
     ecps_backend.quiet_joins.erase((std::uint32_t)channel_id.i);
     if (auto joined = co_await ecps_expected(ecps_backend.channel_join(channel_id)); !joined) {
       fan::print("Failed to join channel: " + joined.error());
+      gui::notify("Could not join the channel", gui::notice_e::problem, joined.error());
       co_return;
     }
     if (auto listed = co_await ecps_expected(ecps_backend.request_channel_list()); !listed) {
@@ -1060,26 +1061,24 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         fan::tr("Viewers can use your mouse and keyboard"))) {
         if (remote_control) {
           // turning it on hands the PC to others, so it waits for a yes
-          gui::open_popup("##remote_control_confirm");
+          gui::open_dialog("##remote_control_confirm");
         }
         else {
           gui_ptr->stream_settings.input_control = 0;
           gui_ptr->send_input_control_flag();
         }
       }
-      if (gui::begin_popup("##remote_control_confirm")) {
-        gui::text(fan::tr("Let other people control your PC?"));
-        gui::text_wrapped_disabled(fan::tr("Viewers can move your mouse and type on your keyboard until you turn it off."));
-        if (gui::danger_button(fan::tr("Allow##remote_control_yes"))) {
+      if (gui::begin_dialog("##remote_control_confirm", icon_e::monitor, fan::tr("Let other people control your PC?"),
+        fan::tr("Viewers can move your mouse and type on your keyboard until you turn it off."), true)) {
+        auto answer = gui::dialog_buttons(fan::tr("Allow"), fan::tr("Cancel"), true, true);
+        if (answer == gui::dialog_answer_e::yes) {
           gui_ptr->stream_settings.input_control = 1;
           gui_ptr->send_input_control_flag();
+        }
+        if (answer != gui::dialog_answer_e::none) {
           gui::close_current_popup();
         }
-        gui::same_line();
-        if (gui::button(fan::tr("Cancel##remote_control_no"))) {
-          gui::close_current_popup();
-        }
-        gui::end_popup();
+        gui::end_dialog();
       }
       if (remote_control) {
         settings_warning(fan::tr("Viewers can use your mouse and keyboard"));

@@ -12,30 +12,23 @@
 
       fan::json server_json = This->config.contains("server") ? This->config["server"] : fan::json();
 
-      gui::push_style_var(gui::style_var_window_padding, fan::vec2(13.0000, 20.0000));
-      gui::push_style_var(gui::style_var_item_spacing, fan::vec2(14, 16));
-      if (toggle_render_server_connect) {
-        gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
-        gui::open_popup("server_connect");
+      if (std::exchange(toggle_render_server_connect, false)) {
+        gui::open_dialog("##server_connect");
       }
-
-      if (gui::begin_popup("server_connect")) {
-
-        gui::push_item_width(300);
-
-        popup_size = gui::get_window_size();
-
-        gui::title(fan::tr("Connect to a server"));
+      if (gui::begin_dialog("##server_connect", icon_e::server, fan::tr("Connect to a server"))) {
         // each name right over its field
-        gui::push_style_var(gui::style_var_item_spacing, fan::vec2(14.f, 4.f));
+        gui::push_item_width(-1.f);
         gui::text_disabled(fan::tr("Address"));
-        bool enter_pressed = gui::input_text("##ip", &ip, gui::input_text_flags_enter_returns_true);
-        gui::dummy(fan::vec2(0.f, 6.f));
+        gui::input_text("##ip", &ip);
         gui::text_disabled(fan::tr("Port"));
-        enter_pressed |= gui::input_text("##port", &port, gui::input_text_flags_enter_returns_true);
-        gui::pop_style_var();
-
-        if (gui::primary_button(fan::tr("Connect")) || enter_pressed) {
+        gui::input_text("##port", &port, gui::input_text_flags_chars_decimal);
+        gui::pop_item_width();
+        // a port is a number from 1 to 65535, anything else ended the program
+        unsigned port_number = 0;
+        auto [end, failed] = std::from_chars(port.data(), port.data() + port.size(), port_number);
+        bool valid = !ip.empty() && failed == std::errc() && end == port.data() + port.size() && port_number > 0 && port_number < 65536;
+        auto answer = gui::dialog_buttons(fan::tr("Connect"), fan::tr("Cancel"), valid);
+        if (answer == gui::dialog_answer_e::yes) {
           {
             if (ip.size()) {
               server_json["ip"] = ip;
@@ -49,6 +42,7 @@
               This->backend_queue([=]() -> fan::event::task_t {
                 auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
                 if (!connected || !*connected) {
+                  gui::notify("Could not connect to the server", gui::notice_e::problem, ip + ":" + port);
                   co_return;
                 }
                 if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
@@ -60,19 +54,12 @@
           }
 
           This->write_to_config("server", server_json);
-          gui::close_current_popup();
-          toggle_render_server_connect = false;
         }
-        gui::same_line();
-        if (gui::button(fan::tr("Cancel"))) {
+        if (answer != gui::dialog_answer_e::none) {
           gui::close_current_popup();
-          toggle_render_server_connect = false;
         }
-        gui::pop_item_width();
-        gui::end_popup();
+        gui::end_dialog();
       }
-
-      gui::pop_style_var(2);
     }
 
     bool toggle_render_server_connect = false;

@@ -80,8 +80,6 @@
   // Copy was pressed: the link goes to the clipboard once the server has answered
   bool link_copy_wanted = false;
   std::chrono::steady_clock::time_point link_copy_since {};
-  std::chrono::steady_clock::time_point link_note_until {};
-  std::string link_note;
 
   // ---- joining channels by themselves --------------------------------------------------------------------------
 
@@ -136,6 +134,7 @@
 
   std::string username_input;
   bool username_popup_requested = false;
+  bool username_popup_focus = false;
   bool username_pending = false;
   bool username_pending_default = false;
   bool username_close_popup = false;

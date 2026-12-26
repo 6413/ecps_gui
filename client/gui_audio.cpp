@@ -595,6 +595,10 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
             backend_queue([channel_id = selected_channel_id, session = volume_user_session]() -> fan::event::task_t {
               if (auto removed = co_await ecps_expected(ecps_backend.remove_session(channel_id, session)); !removed) {
                 fan::print("Failed to remove the user: " + removed.error());
+                gui::notify("Could not remove them from the channel", gui::notice_e::problem, removed.error());
+              }
+              else {
+                gui::notify("Removed from the channel", gui::notice_e::done);
               }
             });
             gui::close_current_popup();

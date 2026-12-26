@@ -93,52 +93,43 @@
             return ecps_backend.request_channel_session_list(channel_id);
           });
         }
-        gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
-        gui::open_popup(fan::tr("Send dropped files###send_dropped_files"));
+        gui::open_dialog("##send_dropped_files");
         popup_shown = true;
       }
     }
     if (!popup_shown) {
       return;
     }
-    if (!gui::begin_popup_modal(fan::tr("Send dropped files###send_dropped_files"))) {
-      popup_shown = false;
-      dropped_files.clear();
-      return;
-    }
-    popup_size = gui::get_window_size();
-
     std::string what = ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(dropped_files.empty() ? std::string() : dropped_files[0]).filename());
     if (dropped_files.size() > 1) {
       what = fan::trf("{} and {} more", what, dropped_files.size() - 1);
     }
-    gui::text(what);
-    gui::spacing();
-
+    if (!gui::begin_dialog("##send_dropped_files", icon_e::send_file, fan::tr("Send to"), what)) {
+      popup_shown = false;
+      dropped_files.clear();
+      return;
+    }
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     auto peers = drop_channel(channel_id) ? drop_peers(channel_id) : std::vector<ecps_backend_t::session_info_t>{};
     if (peers.empty()) {
-      gui::text(fan::tr("There is nobody to send to. Join a channel with another user first."));
+      gui::text_wrapped(fan::tr("There is nobody to send to. Join a channel with another user first."));
     }
-    else {
-      gui::text(fan::tr("Send to:"));
-      for (const auto& peer : peers) {
-        gui::push_id((int)peer.session_id.i);
-        if (gui::button(peer.username)) {
-          send_dropped_files(channel_id, peer.session_id);
-          gui::close_current_popup();
-          popup_shown = false;
-        }
-        gui::pop_id();
+    // one under the other, each as wide as the dialog
+    for (const auto& peer : peers) {
+      gui::push_id((int)peer.session_id.i);
+      if (gui::button(peer.username, fan::vec2(-1.f, 0.f))) {
+        send_dropped_files(channel_id, peer.session_id);
+        gui::close_current_popup();
+        popup_shown = false;
       }
+      gui::pop_id();
     }
-    gui::spacing();
-    if (popup_shown && gui::button(fan::tr("Cancel"))) {
+    if (popup_shown && gui::dialog_buttons(fan::tr("Cancel"), nullptr) != gui::dialog_answer_e::none) {
       dropped_files.clear();
       gui::close_current_popup();
       popup_shown = false;
     }
-    gui::end_popup();
+    gui::end_dialog();
   }
 
   static std::string file_progress_text(const ecps_backend_t::file_transfer_view_t& v) {
@@ -181,15 +172,16 @@
       }
     }
     if (offer && !popup_shown) {
-      gui::set_next_window_pos(engine.window.get_size() / 2 - popup_size / 2);
-      gui::open_popup(fan::tr("Incoming file###incoming_file"));
+      gui::open_dialog("##incoming_file");
       notify_sounds.request(notify_sounds_t::notification);
       popup_shown = true;
     }
     if (!popup_shown) {
       return;
     }
-    if (!gui::begin_popup_modal(fan::tr("Incoming file###incoming_file"))) {
+    if (!gui::begin_dialog("##incoming_file", icon_e::download,
+      offer ? fan::trf("{} wants to send you a file", file_peer_name(offer->peer)) : std::string(),
+      fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."))) {
       popup_shown = false;
       return;
     }
@@ -198,23 +190,13 @@
       popup_shown = false;
     }
     else {
-      popup_size = gui::get_window_size();
-      gui::text(fan::trf("{} wants to send you a file", file_peer_name(offer->peer)));
-      gui::spacing();
-      gui::text(offer->name);
-      gui::text(ecps_backend_t::file_format_bytes(offer->size));
-      gui::spacing();
-      gui::text_wrapped_disabled(fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."));
-      gui::spacing();
-      if (gui::primary_button(fan::tr("Accept"))) {
-        queue_file_action(offer->id, offer->peer, false, 0);
-      }
-      gui::same_line();
-      if (gui::button(fan::tr("Decline"))) {
-        queue_file_action(offer->id, offer->peer, false, 1);
+      gui::text_wrapped(offer->name + "  (" + ecps_backend_t::file_format_bytes(offer->size) + ")");
+      auto answer = gui::dialog_buttons(fan::tr("Accept"), fan::tr("Decline"));
+      if (answer != gui::dialog_answer_e::none) {
+        queue_file_action(offer->id, offer->peer, false, answer == gui::dialog_answer_e::yes ? 0 : 1);
       }
     }
-    gui::end_popup();
+    gui::end_dialog();
   }
 
   void render_file_transfers() {

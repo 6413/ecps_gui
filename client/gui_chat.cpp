@@ -636,6 +636,7 @@ void render_thread_t::ecps_gui_t::render_phone_upload_popup() {
       gui::text_wrapped(phone_upload_url);
       if (gui::button(fan::tr("Copy link##phone_upload_copy"))) {
         owner->engine.window.set_clipboard(phone_upload_url);
+        gui::notify(fan::tr("Link copied"), gui::notice_e::done);
       }
       if (!ecps_backend.is_channel_joined(selected_channel_id)) {
         settings_warning(fan::tr("Join a channel first: the pictures go to the open channel."));
@@ -1721,10 +1722,7 @@ void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
     static bool shown = false;
     if (picture_ask_requested) {
       picture_ask_requested = false;
-      gui::open_popup("##picture_compress_ask");
-    }
-    if (gui::is_popup_open("##picture_compress_ask")) {
-      gui::set_next_window_size(fan::vec2(gui::get_font_size() * 26.f, 0.f));
+      gui::open_dialog("##picture_compress_ask");
     }
     auto send_waiting = [this] {
       auto channel = picture_ask_channel;
@@ -1735,8 +1733,9 @@ void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
       }
     };
     // modal: a click outside doesn't close it, it is answered with one of its buttons
-    if (!gui::begin_popup_modal("##picture_compress_ask", gui::window_flags_no_title_bar | gui::window_flags_no_resize |
-      gui::window_flags_no_saved_settings)) {
+    if (!gui::begin_dialog("##picture_compress_ask", icon_e::camera, fan::tr("Compress the pictures you send?"),
+      fan::tr("Compressed pictures go as WebP: much smaller and faster to send, they look the same to most eyes. "
+      "Lossless sends them exactly as they are. Asked only this once, change it any time in Settings > Chat."))) {
       // closed some other way: these go as Settings > Chat says. Picked there meanwhile, it isn't asked again
       if (shown) {
         shown = false;
@@ -1748,9 +1747,6 @@ void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
       return;
     }
     shown = true;
-    gui::text(fan::tr("Compress the pictures you send?"));
-    gui::text_wrapped_disabled(fan::tr("Compressed pictures go as WebP: much smaller and faster to send, they look the same to most eyes. "
-      "Lossless sends them exactly as they are. Asked only this once, change it any time in Settings > Chat."));
     auto answer = [&](bool compress) {
       picture_compress = compress;
       picture_compress_asked = true;
@@ -1759,14 +1755,12 @@ void render_thread_t::ecps_gui_t::render_picture_compress_ask() {
       gui::close_current_popup();
       send_waiting();
     };
-    if (gui::primary_button(fan::tr("Compress##picture_ask_yes"))) {
-      answer(true);
+    switch (gui::dialog_buttons(fan::tr("Compress"), fan::tr("Lossless"))) {
+      case gui::dialog_answer_e::yes: answer(true); break;
+      case gui::dialog_answer_e::no: answer(false); break;
+      default: break;
     }
-    gui::same_line();
-    if (gui::button(fan::tr("Lossless##picture_ask_no"))) {
-      answer(false);
-    }
-    gui::end_popup();
+    gui::end_dialog();
   }
 
 void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backend_t::chat_message_t>& messages) {
@@ -1848,6 +1842,7 @@ void render_thread_t::ecps_gui_t::chat_update_mark(const std::vector<ecps_backen
     bool ctrl = owner->engine.window.is_key_down(fan::key_left_control) || owner->engine.window.is_key_down(fan::key_right_control);
     if (chat_has_mark && !gui::get_io().WantTextInput && ctrl && owner->engine.window.is_key_clicked(fan::key_c)) {
       owner->engine.window.set_clipboard(chat_marked_text());
+      gui::notify(fan::tr("Copied"), gui::notice_e::done);
     }
     // right click: a menu for the message under the mouse (reply, edit, copy, pin, delete). Copy takes the marked
     // words, or without a mark the whole message
@@ -2190,6 +2185,7 @@ void render_thread_t::ecps_gui_t::render_chat_message_menu(ecps_backend_t::Proto
     }
     if (gui::menu_item(chat_menu_selection.empty() ? fan::tr("Copy") : fan::tr("Copy selection"))) {
       owner->engine.window.set_clipboard(chat_menu_selection.empty() ? tag.body : chat_menu_selection);
+      gui::notify(fan::tr("Copied"), gui::notice_e::done);
     }
     bool translatable = (tag.kind == chat_tag_t::none || tag.kind == chat_tag_t::reply) &&
       tag.body.rfind("[file] ", 0) != 0 && tag.body.find_first_not_of(" \t\r\n") != std::string::npos;

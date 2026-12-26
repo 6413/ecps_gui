@@ -28,6 +28,7 @@ void render_thread_t::ecps_gui_t::update_username() {
         ecps_backend.desired_username = username_pending_default ? std::string() : name;
         write_to_config("username", ecps_backend.desired_username);
         username_close_popup = true;
+        gui::notify(fan::trf("You are now {}", name), gui::notice_e::done);
       }
       else if (result == 1) {
         username_error = fan::tr("That name is taken, pick another one");
@@ -50,66 +51,58 @@ void render_thread_t::ecps_gui_t::update_username() {
   }
 
 void render_thread_t::ecps_gui_t::render_username_popup() {
-    f32_t popup_width = std::max(380.f, gui::get_font_size() * 20.f);
     if (username_popup_requested) {
       username_popup_requested = false;
+      username_popup_focus = true;
       username_input = ecps_backend.get_current_username();
       username_error.clear();
-      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(popup_width / 2, 90));
-      gui::open_popup(fan::tr("Change name###change_name"));
+      gui::open_dialog("##change_name");
     }
-    // a width of its own: on its first frame the wrapped text made it as high as the window, and it went to the top
-    gui::set_next_window_size(fan::vec2(popup_width, 0.f));
-    if (!gui::begin_popup(fan::tr("Change name###change_name"))) {
+    if (!gui::begin_dialog("##change_name", icon_e::edit, fan::tr("Change your name"),
+      fan::tr("1 to 24 letters, digits, spaces, _ . or -. Nobody else can use the same name at the same time."))) {
       return;
     }
-    gui::text(fan::tr("Your name"));
-    gui::push_item_width(320);
-    bool enter = gui::input_text("##username_input", &username_input, gui::input_text_flags_enter_returns_true);
+    if (std::exchange(username_popup_focus, false)) {
+      gui::set_keyboard_focus_here();
+    }
+    gui::push_item_width(-1.f);
+    gui::input_text("##username_input", &username_input);
     gui::pop_item_width();
-    gui::text_wrapped_disabled(fan::tr("1 to 24 letters, digits, spaces, _ . or -. Nobody else can use the same name at the same time."));
     if (!username_error.empty()) {
-      gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), username_error);
+      gui::text_wrapped(username_error, {.color = fan::color(1.f, 0.5f, 0.45f, 1.f)});
     }
     if (!ecps_backend.server_new.load()) {
-      gui::text(fan::color(1.f, 0.7f, 0.4f, 1.f), fan::tr("This server is too old for names, update it first"));
+      gui::text_wrapped(fan::tr("This server is too old for names, update it first"), {.color = fan::color(1.f, 0.7f, 0.4f, 1.f)});
     }
-    bool can_save = !username_pending && username_is_valid(username_input) && ecps_backend.server_new.load();
-    gui::begin_disabled(!can_save);
-    if (gui::primary_button(fan::tr("Save")) || (enter && can_save)) {
+    bool can_ask = !username_pending && ecps_backend.server_new.load();
+    auto ask_for = [&](const std::string& name) {
       username_pending = true;
-      username_pending_default = false;
+      username_pending_default = name.empty();
       username_error.clear();
-      backend_queue([name = username_input]() -> fan::event::task_t {
+      backend_queue([name]() -> fan::event::task_t {
         co_await ecps_backend.send_set_username(name);
       });
+    };
+    gui::begin_disabled(!can_ask);
+    if (gui::button(fan::tr("Use default name"))) {
+      ask_for(std::string());
     }
     gui::end_disabled();
-    gui::same_line();
-    if (gui::button(fan::tr("Use default name"))) {
-      username_pending = true;
-      username_pending_default = true;
-      username_error.clear();
-      backend_queue([]() -> fan::event::task_t {
-        co_await ecps_backend.send_set_username(std::string());
-      });
+    auto answer = gui::dialog_buttons(fan::tr("Save"), fan::tr("Cancel"), can_ask && username_is_valid(username_input));
+    if (answer == gui::dialog_answer_e::yes) {
+      ask_for(username_input);
     }
-    gui::same_line();
-    if (gui::button(fan::tr("Cancel"))) {
+    if (std::exchange(username_close_popup, false) || answer == gui::dialog_answer_e::no) {
       gui::close_current_popup();
     }
-    if (username_close_popup) {
-      username_close_popup = false;
-      gui::close_current_popup();
-    }
-    gui::end_popup();
+    gui::end_dialog();
   }
 
 void render_thread_t::ecps_gui_t::render_new_channel_popup() {
     if (new_channel_popup_requested) {
       new_channel_popup_requested = false;
       new_channel_popup_focus = true;
-      gui::open_popup(fan::tr("New channel###new_channel"));
+      gui::open_dialog("##new_channel");
     }
     // the modal can be drawn outside the channel panel's push_theme scope; without this its body came out with the
     // default white popup background while the title bar was dark
@@ -118,22 +111,19 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
       std::pow(shown_bg.r, 2.2f) * 2.f, std::pow(shown_bg.g, 2.2f) * 2.f, std::pow(shown_bg.b, 2.2f) * 2.f, 0.98f));
     gui::push_style_color(gui::col_text, fan::color(0.9f, 0.9f, 0.9f, 1.f));
     gui::push_style_color(gui::col_text_disabled, fan::color(0.6f, 0.6f, 0.65f, 1.f));
-    // a width of its own, see render_username_popup
-    gui::set_next_window_size(fan::vec2(std::max(380.f, gui::get_font_size() * 20.f), 0.f));
-    if (!gui::begin_popup_modal(fan::tr("New channel###new_channel"), gui::window_flags_always_auto_resize | gui::window_flags_no_saved_settings)) {
+    if (!gui::begin_dialog("##new_channel", icon_e::plus, fan::tr("New channel"),
+      fan::tr("Empty uses your name. You can rename it later in the channel's settings"))) {
       gui::pop_style_color(3);
       return;
     }
-    gui::text(fan::tr("Channel name"));
-    gui::push_item_width(320);
-    if (new_channel_popup_focus) {
-      new_channel_popup_focus = false;
+    if (std::exchange(new_channel_popup_focus, false)) {
       gui::set_keyboard_focus_here();
     }
-    bool enter = gui::input_text("##new_channel_name", &channel_rename_input, gui::input_text_flags_enter_returns_true);
+    gui::push_item_width(-1.f);
+    gui::input_text("##new_channel_name", &channel_rename_input);
     gui::pop_item_width();
-    gui::text_wrapped_disabled(fan::tr("Empty uses your name. You can rename it later in the channel's settings"));
-    if (gui::primary_button(fan::tr("Create")) || enter) {
+    auto answer = gui::dialog_buttons(fan::tr("Create"), fan::tr("Cancel"));
+    if (answer == gui::dialog_answer_e::yes) {
       std::string name = channel_rename_input;
       write_to_config("channel_title", name);
       backend_queue([this, name]() -> fan::event::task_t {
@@ -141,11 +131,13 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
         auto created = co_await ecps_expected(ecps_backend.channel_create());
         if (!created) {
           fan::print("Failed to create channel: " + created.error());
+          gui::notify("Could not create the channel", gui::notice_e::problem, created.error());
           co_return;
         }
         auto joined = co_await ecps_expected(ecps_backend.channel_join(*created, true));
         if (!joined) {
           fan::print("Failed to join the new channel: " + joined.error());
+          gui::notify("Could not join the channel", gui::notice_e::problem, joined.error());
           co_return;
         }
         if (auto listed = co_await ecps_expected(ecps_backend.request_channel_list()); !listed) {
@@ -158,13 +150,11 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
         }
         selected_channel_id = *created;
       });
+    }
+    if (answer != gui::dialog_answer_e::none) {
       gui::close_current_popup();
     }
-    gui::same_line();
-    if (gui::button(fan::tr("Cancel"))) {
-      gui::close_current_popup();
-    }
-    gui::end_popup();
+    gui::end_dialog();
     gui::pop_style_color(3);
   }
 
@@ -186,43 +176,37 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
     if (open_now) {
       password_popup_open = true;
       password_input.clear();
-      gui::set_next_window_pos(fan::vec2(owner->engine.window.get_size().x, owner->engine.window.get_size().y) / 2 - fan::vec2(std::max(380.f, gui::get_font_size() * 20.f) / 2, 80));
-      gui::open_popup(fan::tr("Channel password###channel_password"));
+      gui::open_dialog("##channel_password");
     }
     if (!password_popup_open) {
       return;
     }
-    // modal: it stays in front, and open, until Join or Cancel
-    // a width of its own, see render_username_popup
-    gui::set_next_window_size(fan::vec2(std::max(380.f, gui::get_font_size() * 20.f), 0.f));
-    if (!gui::begin_popup_modal(fan::tr("Channel password###channel_password"), gui::window_flags_always_auto_resize | gui::window_flags_no_saved_settings)) {
+    if (!gui::begin_dialog("##channel_password", icon_e::lock, fan::trf("\"{}\" needs a password", password_popup_name),
+      fan::tr("It is remembered on this computer, you are not asked again for this channel."))) {
       password_popup_open = false;
       return;
     }
-    gui::text(fan::trf("\"{}\" needs a password", password_popup_name));
-    if (password_popup_wrong) {
-      gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), fan::tr("That password was not right"));
-    }
-    else if (password_popup_too_many) {
-      gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), fan::tr("Too many wrong tries, wait a minute"));
-    }
-    gui::push_item_width(320);
     if (open_now) {
       gui::set_keyboard_focus_here();
     }
-    bool enter = gui::input_text("##channel_password_prompt", &password_input,
-      gui::input_text_flags_enter_returns_true | (password_prompt_show ? 0 : gui::input_text_flags_password));
+    gui::push_item_width(-1.f);
+    gui::input_text("##channel_password_prompt", &password_input, password_prompt_show ? 0 : gui::input_text_flags_password);
     gui::pop_item_width();
+    if (password_popup_wrong) {
+      gui::text_wrapped(fan::tr("That password was not right"), {.color = fan::color(1.f, 0.5f, 0.45f, 1.f)});
+    }
+    else if (password_popup_too_many) {
+      gui::text_wrapped(fan::tr("Too many wrong tries, wait a minute"), {.color = fan::color(1.f, 0.5f, 0.45f, 1.f)});
+    }
     // the dots hide a typo, this shows what is being sent
     gui::checkbox(fan::tr("Show password"), &password_prompt_show);
-    gui::text_wrapped_disabled(fan::tr("It is remembered on this computer, you are not asked again for this channel."));
-    bool can_join = !password_input.empty();
-    gui::begin_disabled(!can_join);
-    if (gui::primary_button(fan::tr("Join")) || (enter && can_join)) {
+    auto answer = gui::dialog_buttons(fan::tr("Join"), fan::tr("Cancel"), !password_input.empty());
+    if (answer == gui::dialog_answer_e::yes) {
       backend_queue([id = password_popup_channel, password = password_input]() -> fan::event::task_t {
         auto joined = co_await ecps_expected(ecps_backend.channel_join(id, false, password));
         if (!joined) {
           fan::print("Failed to join channel: " + joined.error());
+          gui::notify("Could not join the channel", gui::notice_e::problem, joined.error());
           co_return;
         }
         if (auto listed = co_await ecps_expected(ecps_backend.request_channel_list()); !listed) {
@@ -233,18 +217,13 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
           fan::print("Failed to load the channel's users: " + sessions.error());
         }
       });
+    }
+    if (answer != gui::dialog_answer_e::none) {
       password_input.clear();
       password_popup_open = false;
       gui::close_current_popup();
     }
-    gui::end_disabled();
-    gui::same_line();
-    if (gui::button(fan::tr("Cancel"))) {
-      password_input.clear();
-      password_popup_open = false;
-      gui::close_current_popup();
-    }
-    gui::end_popup();
+    gui::end_dialog();
   }
 
 void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_t::Protocol_ChannelID_t channel_id) {
@@ -322,6 +301,10 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
       backend_queue([channel_id, password = channel_password_input]() -> fan::event::task_t {
         if (auto set = co_await ecps_expected(ecps_backend.channel_set_password(channel_id, password)); !set) {
           fan::print("Failed to set the channel password: " + set.error());
+          gui::notify("Could not set the password", gui::notice_e::problem, set.error());
+        }
+        else {
+          gui::notify("Password set", gui::notice_e::done);
         }
       });
       channel_password_input.clear();
@@ -332,6 +315,10 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
         backend_queue([channel_id]() -> fan::event::task_t {
           if (auto removed = co_await ecps_expected(ecps_backend.channel_set_password(channel_id, std::string())); !removed) {
             fan::print("Failed to remove the channel password: " + removed.error());
+            gui::notify("Could not remove the password", gui::notice_e::problem, removed.error());
+          }
+          else {
+            gui::notify("Password removed", gui::notice_e::done);
           }
         });
       }
@@ -341,24 +328,26 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
 void render_thread_t::ecps_gui_t::render_delete_channel_button(ecps_backend_t::Protocol_ChannelID_t channel_id) {
     bool clicked = gui::danger_button(fan::tr("Delete channel"));
     if (clicked) {
-      gui::open_popup("##delete_channel_confirm");
+      gui::open_dialog("##delete_channel_confirm");
     }
-    if (gui::begin_popup("##delete_channel_confirm")) {
-      gui::text(fan::tr("Delete this channel for everyone?"));
-      gui::text_wrapped_disabled(fan::tr("Everyone in it is sent out, and its chat is lost."));
-      if (gui::danger_button(fan::tr("Delete##delete_channel_yes"))) {
+    if (gui::begin_dialog("##delete_channel_confirm", icon_e::trash, fan::tr("Delete this channel for everyone?"),
+      fan::tr("Everyone in it is sent out, and its chat is lost."), true)) {
+      auto answer = gui::dialog_buttons(fan::tr("Delete"), fan::tr("Cancel"), true, true);
+      if (answer == gui::dialog_answer_e::yes) {
         backend_queue([channel_id]() -> fan::event::task_t {
           if (auto deleted = co_await ecps_expected(ecps_backend.delete_channel(channel_id)); !deleted) {
             fan::print("Failed to delete the channel: " + deleted.error());
+            gui::notify("Could not delete the channel", gui::notice_e::problem, deleted.error());
+          }
+          else {
+            gui::notify("Channel deleted", gui::notice_e::done);
           }
         });
+      }
+      if (answer != gui::dialog_answer_e::none) {
         gui::close_current_popup();
       }
-      gui::same_line();
-      if (gui::button(fan::tr("Cancel##delete_channel_no"))) {
-        gui::close_current_popup();
-      }
-      gui::end_popup();
+      gui::end_dialog();
     }
   }
 
@@ -391,11 +380,6 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
       return;
     }
     auto now = std::chrono::steady_clock::now();
-    auto note = [&](const char* text) {
-      link_note = text;
-      link_note_until = now + std::chrono::seconds(4);
-      link_copy_wanted = false;
-    };
     if (link_copy_wanted) {
       if (auto text = ecps_backend.stream_link_text()) {
         if (text->empty()) {
@@ -403,11 +387,13 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
         }
         else {
           owner->engine.window.set_clipboard(*text);
-          note(fan::tr("Link copied"));
+          gui::notify(fan::tr("Link copied"), gui::notice_e::done);
+          link_copy_wanted = false;
         }
       }
       else if (now - link_copy_since > std::chrono::seconds(5)) {
-        note(fan::tr("No answer: the server needs an update for links"));
+        gui::notify(fan::tr("No answer: the server needs an update for links"), gui::notice_e::problem);
+        link_copy_wanted = false;
       }
     }
     bool no_page = ecps_backend.link_has_no_page;
@@ -443,9 +429,6 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
     }
     if (no_page) {
       gui::text_wrapped_disabled(fan::tr("This server has no web page, links don't work on it"));
-    }
-    else if (now < link_note_until) {
-      gui::text_wrapped(link_note);
     }
   }
 
@@ -985,6 +968,7 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
     auto now = std::chrono::steady_clock::now();
     if (now - resume_share.since > std::chrono::seconds(60)) {
       fan::print("could not share again: the channel did not come back");
+      gui::notify(fan::tr("Sharing did not start again: the channel is gone"), gui::notice_e::problem);
       resume_share.active = false;
       return;
     }
@@ -1332,10 +1316,12 @@ void render_thread_t::ecps_gui_t::update_watch() {
 void render_thread_t::ecps_gui_t::update_stream_state() {
     if (stream_source_lost.exchange(false)) {
       fan::print("share: the shared window closed, stopped sharing");
+      gui::notify(fan::tr("The shared window was closed, sharing stopped"));
       stream_button_renderer_t::set_sharing(false);
     }
     if (stream_capture_failed.exchange(false) && ecps_backend.is_streaming_to_any_channel()) {
       fan::print("share: the screen could not be opened (the share dialog failed or was cancelled), stopped sharing");
+      gui::notify(fan::tr("The screen could not be opened, sharing stopped"), gui::notice_e::problem);
       stream_button_renderer_t::set_sharing(false);
     }
     auto now = std::chrono::steady_clock::now();

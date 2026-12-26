@@ -1,6 +1,5 @@
 #pragma once
 
-inline static fan::vec2 popup_size{ 300, 100 };
 
 struct ecps_gui_t {
 
