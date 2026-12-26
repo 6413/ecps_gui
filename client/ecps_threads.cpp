@@ -602,9 +602,9 @@ fan::event::runv_t<bool> network_tick() {
       }
       flow.Bucket -= static_cast<int64_t>(DataSize * 8);
       ++pass_chunks;
+      // at once, not after the loop: a send that fails ends the pass, the next one sent all of this one's packets again
+      f->SentOffset = sent_offset + 1;
     }
-
-    f->SentOffset = sent_offset;
 
     if (blocked || sent_offset < Possible) {
       break;

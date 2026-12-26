@@ -436,8 +436,12 @@ void voice_chat_t::debug_watch() {
     watch("playback", mixer_open ? "open" : mixer_failed ? "failed" : "closed");
     // the microphone runs but nothing comes from it, or only zeros: the system or the browser took it away
     if (capture.is_running()) {
+      // zeros between words are the headset's own noise gate, it filled half the log: only a long time of them is told
+      if (debug.raw_peak.load() >= 1e-6f || !debug.sound_ms) {
+        debug.sound_ms = now;
+      }
       watch("microphone gives", now - debug.recorded_ms.load() > 2000 ? "NOTHING" :
-        debug.raw_peak.load() < 1e-6f ? "SILENCE" : "sound");
+        now - debug.sound_ms > 60000 ? "SILENCE for a minute" : "sound");
     }
     if (debug.step_ms.load()) {
       bool stuck = now - debug.step_ms.load() > 3000 && has_work();

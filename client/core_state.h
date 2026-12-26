@@ -469,6 +469,7 @@ struct voice_chat_t {
     std::deque<std::pair<std::int64_t, std::string>> events;
     std::string last_error;
     std::int64_t looked_ms = 0;
+    std::int64_t sound_ms = 0; // when the microphone last gave anything but zeros
   };
   debug_t debug;
   // names and values of all of it, the last changes after them
