@@ -761,14 +761,16 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       if (name.empty() || left_channels.count(name)) {
         return nullptr;
       }
+      const ecps_backend_t::channel_list_info_t* found = nullptr;
       for (const auto& channel : ecps_backend.available_channels) {
         // a channel with a password is joined by itself only with a saved one: nobody asked to be asked for it
         if (channel.name == name && !own_channel(channel) &&
-          (!channel.is_password_protected || !ecps_backend.saved_password(channel.channel_id).empty())) {
-          return &channel;
+          (!channel.is_password_protected || !ecps_backend.saved_password(channel.channel_id).empty()) &&
+          (!found || was_in(channel))) {
+          found = &channel;
         }
       }
-      return nullptr;
+      return found;
     };
     // the channel that was open comes before the others we were in
     if (std::find(resume_join.begin(), resume_join.end(), resume_select) != resume_join.end()) {
@@ -841,6 +843,15 @@ std::string render_thread_t::ecps_gui_t::collect_resume_state() {
       }
     }
     state["hosted"] = hosted;
+    // of two with one name, the one that is open or shared into
+    fan::json ids = fan::json::object();
+    for (const auto& channel : ecps_backend.channel_info) {
+      std::string name = channel_name_of(channel.channel_id);
+      if (!name.empty() && (!ids.contains(name) || channel.is_streaming || channel.channel_id.i == selected_channel_id.i)) {
+        ids[name] = (std::uint32_t)channel.channel_id.i;
+      }
+    }
+    state["ids"] = ids;
     state["selected"] = channel_name_of(selected_channel_id);
     state["watching"] = ecps_backend.is_viewing_any_channel();
     state["watched"] = watch_active ? watch_name : std::string();
@@ -932,6 +943,14 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
           }
         }
       }
+      if (state.contains("ids") && state["ids"].is_object()) {
+        fan::json ids = state["ids"];
+        for (auto it = ids.begin(); it != ids.end(); ++it) {
+          if (it.value().is_number()) {
+            resume_ids[it.key()] = it.value().get<std::uint32_t>();
+          }
+        }
+      }
       resume_select = state.value("selected", std::string());
       resume_watching = state.value("watching", false);
       watch_return = state.value("watched", std::string());
@@ -995,6 +1014,7 @@ void render_thread_t::ecps_gui_t::take_over() {
     early_share = joins_beside && resume_share.active;
     early_play = joins_beside && resume_watching;
     early_voice = joins_beside;
+    ecps_backend.view_not_chosen.store(joins_beside && resume_watching);
     if (connect_first) {
       connect_first();
     }
@@ -1012,6 +1032,7 @@ bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
 
 void render_thread_t::ecps_gui_t::old_version_left() {
     old_version_session = 0;
+    ecps_backend.view_not_chosen.store(false);
     if (ecps_backend.name_waits.exchange(false) && !ecps_backend.desired_username.empty()) {
       backend_queue([]() -> fan::event::task_t {
         co_await ecps_backend.send_set_username(ecps_backend.desired_username);
@@ -1096,8 +1117,14 @@ void render_thread_t::ecps_gui_t::update_resume_share() {
     }
     const ecps_backend_t::channel_list_info_t* target = nullptr;
     for (const auto& channel : ecps_backend.available_channels) {
-      // two of one name: the one we are in
-      if (channel.name == resume_share.channel && (!target || !ecps_backend.is_channel_joined(target->channel_id))) {
+      // two of one name: the one we are in, else the one we were in
+      if (channel.name != resume_share.channel) {
+        continue;
+      }
+      auto rank = [&](const ecps_backend_t::channel_list_info_t& c) {
+        return (ecps_backend.is_channel_joined(c.channel_id) ? 2 : 0) + (was_in(c) ? 1 : 0);
+      };
+      if (!target || rank(channel) > rank(*target)) {
         target = &channel;
       }
     }
@@ -1255,6 +1282,7 @@ std::string render_thread_t::ecps_gui_t::session_label(ecps_backend_t::Protocol_
   }
 
 void render_thread_t::ecps_gui_t::set_watch_nobody() {
+    ecps_backend.view_not_chosen.store(false);
     ecps_flick("watching nobody");
     watch_nobody = true;
     watch_nobody_sent.clear();

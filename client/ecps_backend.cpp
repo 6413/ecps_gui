@@ -509,7 +509,8 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
   // repairs it all at once. A decoder that then gives no picture asks again, holding (decode_frame)
   if (frame.after_loss && !frame.keyframe) {
     ecps_flick("frame {} came after one that was lost", frame.sequence);
-    RequestKeyframe("a frame before this one was lost", !ecps_backend.view_intra_refresh.load(std::memory_order_relaxed));
+    RequestKeyframe("a frame before this one was lost",
+      frame.other_stream || !ecps_backend.view_intra_refresh.load(std::memory_order_relaxed));
   }
 
   // after a start or a loss only a keyframe can be decoded cleanly; the frames before it are held back (the last

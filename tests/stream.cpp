@@ -192,3 +192,34 @@ TEST("even display") {
   check(worst < 1.0, "20 ms of jitter: most a frame's time is off, ms", worst);
   check(late < 20, "of 900 frames, came after their time", late);
 }
+
+// another sharer's stream comes in the middle of this one: its first frame is told apart, so the viewer waits for a
+// whole picture of it even when the stream renews itself bit by bit
+TEST("another stream") {
+  frame_assembler_t assembler;
+  int first = 0, others = 0, frames = 0;
+  assembler.on_frame = [&](const frame_assembler_t::frame_t& f) {
+    ++frames;
+    first += f.other_stream;
+    others += f.other_stream && !(f.sequence == 10 || f.sequence == 2000);
+  };
+  std::vector<std::uint8_t> bytes(300, 7);
+  std::uint64_t now = 1000 * ms;
+  auto send = [&](std::uint16_t sequence) {
+    frame_assembler_t::packet_t p;
+    p.sequence = sequence;
+    p.head = true;
+    p.possible = 1;
+    p.data = bytes.data();
+    p.size = bytes.size();
+    assembler.on_packet(p, now += 16 * ms);
+  };
+  for (int i = 0; i < 5; ++i) {
+    send(10 + i);
+  }
+  for (int i = 0; i < 5; ++i) {
+    send(2000 + i);
+  }
+  check(frames == 10, "frames of two streams, handed on", frames);
+  check(first == 2 && others == 0, "first frames told apart", first);
+}

@@ -93,6 +93,7 @@ struct frame_assembler_t {
     bool recovered;    // whole only because lost packets came again
     bool timed;                  // the sharer said when it made the frame
     std::uint64_t sender_ns;     // that time, on the sharer's clock
+    bool other_stream;           // the first of another stream: nothing before it helps, not even with intra refresh
   };
 
   struct stats_t {
@@ -133,6 +134,7 @@ struct frame_assembler_t {
     timed_stream = false;
     started = false;
     loss_pending = true;
+    stream_new = true;
     behind_frames = 0;
   }
 
@@ -424,6 +426,7 @@ private:
 
   std::array<slot_t, slot_count> slots;
   bool started = false;
+  bool stream_new = true;     // no whole frame of this stream was handed on yet
   bool loss_pending = true;   // the first frame after a start counts as after a loss: it needs a keyframe
   std::uint16_t next = 0;     // the frame handed on next
   std::uint16_t newest = 0;   // the newest frame a packet came for
@@ -653,9 +656,10 @@ private:
         ++stats.rebuilt_frames;
       }
       if (on_frame) {
-        on_frame(frame_t{next, slot.data.data(), slot.bytes, slot.keyframe, loss_pending, recovered, slot.timed, slot.sender_ns});
+        on_frame(frame_t{next, slot.data.data(), slot.bytes, slot.keyframe, loss_pending, recovered, slot.timed, slot.sender_ns, stream_new});
       }
       loss_pending = false;
+      stream_new = false;
       slot.clear();
       next = (next + 1) & sequence_mask;
     }

@@ -160,6 +160,13 @@
   std::string auto_host_name;
   std::chrono::steady_clock::time_point auto_host_next_try;
   std::vector<std::string> resume_join;
+  // the channels' ids from before an update: two can have one name, and by the name alone the wrong one was joined.
+  // Only a preference, a server that started again may have given them other ids
+  std::unordered_map<std::string, std::uint32_t> resume_ids;
+  bool was_in(const ecps_backend_t::channel_list_info_t& channel) const {
+    auto it = resume_ids.find(channel.name);
+    return it != resume_ids.end() && it->second == (std::uint32_t)channel.channel_id.i;
+  }
   std::string resume_select;
   // the version before this one is still open and gives its session over (update_swap.h)
   static bool takes_over();

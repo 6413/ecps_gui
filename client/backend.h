@@ -274,6 +274,9 @@ inline struct ecps_backend_t {
   // the decoder needs a keyframe before it can show anything: set when watching starts and when a frame is lost,
   // cleared by the next keyframe. view_keyframe_waits counts the whole frames held back meanwhile
   std::atomic<bool> view_need_keyframe{true};
+  // After an update, until the server knows whom we watch, it sends the channel's default: that could be the version
+  // before this one, still sharing beside us. Its picture came up in the new window for a moment
+  std::atomic<bool> view_not_chosen{false};
   // the watched sharer marks its frames as intra refresh (StreamHeadFlag::IntraRefresh)
   std::atomic<bool> view_intra_refresh{false};
   // this computer's encoder uses intra refresh: its frames get the mark
@@ -641,6 +644,9 @@ inline struct ecps_backend_t {
             co_return;
           }
           relative_size -= sizeof(*command_data);
+          if (view_not_chosen.load(std::memory_order_relaxed)) {
+            co_return;
+          }
           set_channel_viewing(command_data->ChannelID, true);
           view_udp_packets.fetch_add(1, std::memory_order_relaxed);
           view_udp_bytes.fetch_add(relative_size, std::memory_order_relaxed);
@@ -898,7 +904,9 @@ inline struct ecps_backend_t {
       }
       backoff_ms = first_backoff_ms;
       lost_sound_due = false;
-      fan::print("reconnected to", ip + ":" + std::to_string(port), "after " + std::to_string(since_lost_ns() / 1'000'000) + " ms");
+      // never connected before (the server was away when the program started): there is no time to tell
+      fan::print(lost_at_ns.load() ? "reconnected to" : "connected to", ip + ":" + std::to_string(port),
+        lost_at_ns.load() ? "after " + std::to_string(since_lost_ns() / 1'000'000) + " ms" : std::string("once it answered"));
       task_restore = restore();
     }
   }
@@ -1296,6 +1304,11 @@ inline struct ecps_backend_t {
     if (auto sent = co_await ecps_expected(tcp_write(Protocol_C2S_t::Channel_ScreenShare_View_Watch, &rest, sizeof(rest))); !sent) {
       co_return;
     }
+    // what came before this was somebody else's
+    if (view_not_chosen.exchange(false)) {
+      view_resync = true;
+      view_need_keyframe = true;
+    }
     // a new picture starts with a keyframe, ask the new streamer for one
     (void)co_await ecps_expected(send_idr_request(channel_id));
   }
@@ -1395,7 +1408,10 @@ inline struct ecps_backend_t {
     if (auto it = std::find(joins_on_the_way.begin(), joins_on_the_way.end(), key); it != joins_on_the_way.end()) {
       joins_on_the_way.erase(it);
     }
-    co_await send_idr_request(channel_id);
+    // (not chosen yet: asked for with the choice, a sharer makes only one a second)
+    if (!view_not_chosen.load()) {
+      co_await send_idr_request(channel_id);
+    }
     did_just_join = !is_own_channel;
   }
 
