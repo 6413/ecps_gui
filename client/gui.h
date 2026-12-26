@@ -369,7 +369,7 @@ struct ecps_gui_t {
     // above the panels and the stream, it ended up behind them and the restart came unannounced
     if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {} is ready", updater.latest()),
       waits ? std::string(fan::tr("Restarts when you come back to this window")) : fan::trf("Restarting in {} s", seconds),
-      waits ? -1.f : updater.restart_time_left())) {
+      waits ? -1.f : updater.restart_time_left(), {fan::tr("Restart now##update_toast"), fan::tr("Later##update_toast")})) {
       return;
     }
     if (gui::primary_button(fan::tr("Restart now##update_toast"))) {

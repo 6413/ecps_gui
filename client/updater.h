@@ -700,6 +700,15 @@ struct updater_t {
     BOOL off = !on;
     DwmSetWindowAttribute((HWND)window, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof(off));
   }
+  // Cloaked, a window is there and draws, but isn't on the screen. The new version's window opens this way: shown
+  // right after its first picture, it was empty for one refresh, seen as a flicker over the old window
+  static void window_cloak(std::uintptr_t window, bool on) {
+    BOOL cloak = on;
+    DwmSetWindowAttribute((HWND)window, DWMWA_CLOAK, &cloak, sizeof(cloak));
+    if (!on) {
+      DwmFlush(); // on the screen when this returns
+    }
+  }
   static void print_place(const char* which, std::uintptr_t window) {
     RECT r {};
     GetWindowRect((HWND)window, &r);

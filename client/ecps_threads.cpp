@@ -230,8 +230,12 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     bool takes_place = first_drawn && own_gui.takes_over() && (render_thread_instance.engine.window.flags & fan::window_t::flags::hidden) &&
       own_gui.took_over(picture_came);
     if (takes_place) {
-      render_thread_instance.engine.window.flags &= ~fan::window_t::flags::hidden; // shows with the frame drawn now
+      updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), true);
+      render_thread_instance.engine.window.flags &= ~fan::window_t::flags::hidden; // opens with the frame drawn now
     }
+    // a few pictures drawn into the open but cloaked window, then it comes on the screen complete
+    static int cloaked_frames = 0;
+    cloaked_frames = takes_place ? 1 : cloaked_frames ? cloaked_frames + 1 : 0;
   #endif
     render_thread_instance.render([] {});
   #if defined(_WIN32)
@@ -247,7 +251,12 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
         fan::print("update: longest pause between two frames in the first second: " + std::to_string((int)longest_pause) + " ms");
       }
     }
-    if (takes_place) {
+    if (cloaked_frames > 0 && cloaked_frames < 4) {
+      // not on the screen yet
+    }
+    else if (cloaked_frames) {
+      cloaked_frames = 0;
+      updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
       update_swap().shown();
       own_gui.joins_beside = false; // sound, voice and the share start now

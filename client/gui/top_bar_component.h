@@ -364,7 +364,7 @@ struct top_bar_t {
   // the release notes as a list under each version, scrolling past max_height. In the About panel and in the
   // "Changes" window after an update
   static void render_release_notes(const std::vector<updater_t::release_notes_t>& changes, f32_t max_height) {
-    f32_t width = std::max(gui::get_content_region_avail().x, gui::get_font_size() * 26.f);
+    f32_t width = std::max(gui::get_content_region_avail().x, gui::get_font_size() * 21.f);
     f32_t spacing = gui::get_style().ItemSpacing.y;
     f32_t indent = gui::get_font_size() * 0.9f;
     // the height the wrapped lines take, the list scrolls only past max_height
@@ -423,7 +423,7 @@ struct top_bar_t {
         gui::spacing();
         gui::text(from.empty() ? std::string(fan::tr("Recent changes")) : fan::trf("Changes from v{} to v{}", from, std::string(ecps_version)));
         gui::push_id("current_changes");
-        render_release_notes(changes, gui::get_font_size() * 18.f);
+        render_release_notes(changes, gui::get_font_size() * 11.f);
         gui::pop_id();
       }
       else if (!updater.changes_loaded.load()) {
@@ -461,7 +461,7 @@ struct top_bar_t {
           gui::text_wrapped(fan::trf("Update available: {}", updater.latest()) + (size.empty() ? std::string() : " (" + size + ")"));
           auto changes = updater.upcoming();
           if (!changes.empty()) {
-            render_release_notes(changes, gui::get_font_size() * 14.f);
+            render_release_notes(changes, gui::get_font_size() * 9.f);
           }
         }
         if (updater_t::self_updates()) {
