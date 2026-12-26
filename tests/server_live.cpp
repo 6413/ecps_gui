@@ -1,5 +1,6 @@
 // Starts the real server and does to it what the internet does: server_live <server> [a program to run it with ...]
 // Its own port and folder, only on this computer. Linux
+#include <chrono>
 #include <arpa/inet.h>
 #include <csignal>
 #include <cstdint>
@@ -194,6 +195,31 @@ int main(int argc, char** argv) {
   check(closed == (int)stuck.size() && closed == 10, "are disconnected", closed);
   check(memory_kb() - before < 8'000, "and fill no memory, KB more", (double)(memory_kb() - before));
   check(alive() && answers(), "still answers");
+
+  std::printf("a restart, as an update does it\n");
+  {
+    auto now_ms = [] { return (double)std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count() / 1000.0; };
+    int s = connect_to();
+    say(s, packet(1, 32));
+    usleep(200'000);
+    double from = now_ms();
+    kill(server, SIGTERM);
+    bool told = false;
+    for (pollfd p {s, POLLIN, 0}; !told && now_ms() - from < 2000 && poll(&p, 1, 500) > 0; ) {
+      std::uint8_t data[4096];
+      told = recv(s, data, sizeof(data), 0) <= 0;
+    }
+    double told_ms = now_ms() - from;
+    close(s);
+    int ended = -1;
+    waitpid(server, &ended, 0);
+    start(argv + 1, port);
+    double back_ms = now_ms() - from;
+    // the clients come back by this: they see their connection close and try again at once
+    check(told && told_ms < 200, "clients are told at once, ms", told_ms);
+    check(ended == 0 && alive() && answers() && back_ms < 1000, "and it is back on the same port, ms", back_ms);
+  }
 
   kill(server, SIGTERM);
   int status = -1;

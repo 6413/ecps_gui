@@ -643,8 +643,9 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     }
     auto now = std::chrono::steady_clock::now();
     // a new connection: its channel list is asked for at once, "nothing to join" is told as soon as it is here
-    if ((std::uint32_t)ecps_backend.session_id.i != auto_join_session) {
-      auto_join_session = (std::uint32_t)ecps_backend.session_id.i;
+    if (std::uint32_t connection = ecps_backend.connection_serial.load() + 1; connection != auto_join_session) {
+      auto_join_session = connection;
+      auto_join_tried.clear();
       next_auto_join = now;
       next_auto_join_list = now;
       // where we were may come back a moment later (its host updating too): the auto join one waits for it
@@ -654,7 +655,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       return;
     }
     // looked at often until the first list is here, then every 2 s
-    next_auto_join = now + (ecps_backend.channel_list_received ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(100));
+    next_auto_join = now + (ecps_backend.coming_back() ? std::chrono::milliseconds(10) : ecps_backend.channel_list_received ? std::chrono::milliseconds(2000) : std::chrono::milliseconds(100));
     if (now >= next_auto_join_list) {
       next_auto_join_list = now + std::chrono::seconds(6);
       backend_queue([]() -> fan::event::task_t {
@@ -960,6 +961,32 @@ void render_thread_t::ecps_gui_t::update_resume_capture() {
 #endif
   }
 
+bool render_thread_t::ecps_gui_t::wait_for_comeback() {
+    // longer than this is no update of the server any more: the window has to answer again
+    constexpr std::uint64_t longest_ns = 700'000'000;
+    std::uint32_t serial = ecps_backend.connection_serial.load();
+    if (comeback_done == serial) {
+      return false;
+    }
+    std::uint64_t since = ecps_backend.since_lost_ns();
+    if (since < longest_ns) {
+      update_watch();
+      update_auto_join();
+      update_resume_share();
+      bool back = ecps_backend.connected && ecps_backend.session_id.i != 0 && ecps_backend.channel_list_received && !resume_share.active;
+      if (back && ecps_backend.lost_in_channel.load()) {
+        back = ecps_backend.is_channel_joined(selected_channel_id) &&
+          ecps_backend.channel_sessions.contains(selected_channel_id.i);
+      }
+      if (!back) {
+        return true;
+      }
+      fan::print("back where we were " + std::to_string(since / 1'000'000) + " ms after the connection was lost");
+    }
+    comeback_done = serial;
+    return false;
+  }
+
 void render_thread_t::ecps_gui_t::update_resume_share() {
     update_resume_capture();
     if (!resume_share.active) {
@@ -1208,7 +1235,7 @@ void render_thread_t::ecps_gui_t::update_stale_picture() {
     auto quiet = now - picture_last_frame_at;
     // A lag spike (here or at the sharer) keeps the last picture, frozen, instead of going black: it was cleared after
     // 2 s before, and the stream looked like it had stopped. Only a stream that ended, or nothing for 30 s, clears it
-    if (!still_live || quiet > std::chrono::seconds(30)) {
+    if ((!still_live && !ecps_backend.coming_back()) || quiet > std::chrono::seconds(30)) {
       ecps_flick("picture cleared: {}", !still_live ? "the one watched is not sharing any more" : "no frame for 30 s");
       rt->network_frame.set_image(owner->engine.default_texture);
       picture_stalled = false;
@@ -1236,7 +1263,9 @@ void render_thread_t::ecps_gui_t::remember_watched() {
   }
 
 void render_thread_t::ecps_gui_t::update_watch() {
-    if (ecps_backend.session_id.i == 0) {
+    // the connection too: a restarted server gives out the same session ids, and it can be back before this looks
+    if (std::uint32_t serial = ecps_backend.connection_serial.load(); ecps_backend.session_id.i == 0 || watch_serial != serial) {
+      watch_serial = serial;
       remember_watched();
       watch_active = false;
       // a new connection starts watching again
@@ -1271,6 +1300,10 @@ void render_thread_t::ecps_gui_t::update_watch() {
           }
           return;
         }
+      }
+      // everyone comes back at once after a server update: the first to be there is not watched for a moment instead
+      if (ecps_backend.coming_back()) {
+        return;
       }
     }
     // came by a link while its maker was away and watched someone else meanwhile: the maker shares now

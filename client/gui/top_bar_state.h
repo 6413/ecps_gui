@@ -42,6 +42,14 @@
   // screen (the restart stops the stream)
   bool auto_update = false;
   void update_automatically() {
+    // The page of a server: loading it again ends a share (the browser asks for the screen anew) and the sound until a
+    // click, so only while nothing goes on in it. Not in its first minute: a browser that keeps giving out its old copy
+    // would load it over and over
+    if (auto_update && updater_t::from_server && updater.state.load() == updater_t::state_e::available &&
+      ecps_backend.connected && ecps_backend.channel_list_received && ecps_backend.channel_info.empty() && !ecps_backend.coming_back() && startup_ms() > 60'000) {
+      updater.start_update();
+      return;
+    }
     if (!auto_update || !updater_t::self_updates() || updater.state.load() != updater_t::state_e::available) {
       return;
     }

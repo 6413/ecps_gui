@@ -33,6 +33,10 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       }
       render_thread_instance.own_decoder.graphics_queue.clear();
     }
+    if (render_thread_instance.ecps_gui.wait_for_comeback()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      continue;
+    }
 
     // the corner preview: your own frames into their own picture, the same way as the watched stream's
     {

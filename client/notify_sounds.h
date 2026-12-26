@@ -10,7 +10,16 @@ struct notify_sounds_t {
 
   // any thread
   void request(kind_e kind) {
+    if ((kind == join || kind == leave || kind == stream_start || kind == stream_stop) &&
+      std::chrono::steady_clock::now().time_since_epoch().count() < people_quiet_until.load(std::memory_order_relaxed)) {
+      return;
+    }
     pending.fetch_or(1u << kind, std::memory_order_relaxed);
+  }
+
+  // no sounds about people and their streams for this long, any thread
+  void quiet_people(std::chrono::steady_clock::duration time) {
+    people_quiet_until.store((std::chrono::steady_clock::now() + time).time_since_epoch().count(), std::memory_order_relaxed);
   }
 
   // gui thread, every frame. volume 0 is off, 1 the normal level
@@ -62,6 +71,7 @@ private:
   }
 
   std::atomic<std::uint32_t> pending{0};
+  std::atomic<std::chrono::steady_clock::rep> people_quiet_until{0};
   f32_t built_volume = -1.f;
   std::vector<f32_t> pcm[kind_count];
   // live_player_t is in fan.audio_stream, which is also built when the Nix package disables FAN_AUDIO

@@ -130,6 +130,10 @@
   void update_resume_capture();
 
   void update_resume_share();
+  // after a lost connection, before a frame is drawn: goes back to where we were, true while the window keeps its last
+  // picture for it. A server update took the channel, the people and the stream off the screen for that moment
+  bool wait_for_comeback();
+  std::uint32_t comeback_done = 0; // the connection_serial it is over for
 
 
   std::string username_input;
@@ -322,6 +326,7 @@
   bool watch_automatic = false; // picked because someone had to be, not by you or for being watched before
   std::uint32_t watch_channel = 0;
   std::uint32_t watch_source = 0;
+  std::uint32_t watch_serial = 0; // the connection it is from
   std::string watch_name; // of the one watched, as last seen
   // The one watched left while watched: an update of theirs, a lost connection. They come back with a new session, so
   // the name says who it is (the server has each once). Back to them when they share again within 5 minutes

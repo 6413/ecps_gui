@@ -559,6 +559,7 @@ inline struct ecps_backend_t {
       chat_channels.clear();
       chat_live.clear();
       chat_revision.fetch_add(1);
+      lost_at_ns.store(0); // another server: nothing of the last one stays on screen
     }
     this->ip = ip;
     this->port = port;
@@ -812,6 +813,10 @@ inline struct ecps_backend_t {
         }
       }
     }
+    lost_in_channel = !channel_info.empty();
+    lost_at_ns.store(fan::event::now());
+    lost_sound_due = true;
+    notify_sounds.quiet_people(std::chrono::seconds(6)); // everyone comes back at the same time
     connected = false;
     tcp_secure_ready = false;
     forget_link_answer();
@@ -834,13 +839,33 @@ inline struct ecps_backend_t {
       my_username.clear();
     }
     fail_active_file_transfers("connection to the server was lost");
-    notify_sounds.request(notify_sounds_t::disconnect);
     fan::print("disconnected from server:", reason);
   }
+  // A server that updates is back in a tenth of a second, and so are we: the window shows its last picture until then
+  // (wait_for_comeback), the stream stays on screen a little longer, and the sound of a lost connection waits too
+  std::atomic<std::uint64_t> lost_at_ns {0};
+  std::atomic<bool> lost_in_channel {false};
+  bool lost_sound_due = false;
+  static constexpr std::uint64_t comeback_ns = 3'000'000'000;
+  std::uint64_t since_lost_ns() const {
+    std::uint64_t lost = lost_at_ns.load();
+    return lost ? fan::event::now() - lost : ~0ull;
+  }
+  bool coming_back() const { return since_lost_ns() < comeback_ns; }
+
   fan::event::task_t supervise() {
-    std::uint32_t backoff_ms = 500;
+    constexpr std::uint32_t first_backoff_ms = 50;
+    std::uint32_t backoff_ms = first_backoff_ms;
     while (true) {
-      co_await fan::co_sleep(connected ? 1000 : backoff_ms);
+      // in pieces: a connection lost right after a keep alive waited for the rest of the second before it was tried again
+      bool was_connected = connected;
+      for (std::uint32_t waited = 0; waited < (was_connected ? 1000 : backoff_ms) && connected == was_connected; waited += 25) {
+        co_await fan::co_sleep(25);
+      }
+      if (lost_sound_due && !connected && !coming_back()) {
+        lost_sound_due = false;
+        notify_sounds.request(notify_sounds_t::disconnect);
+      }
       if (connected) {
         if (fan::event::now() - last_rx > tcp_timeout_ns) {
           mark_disconnected("timed out");
@@ -859,8 +884,9 @@ inline struct ecps_backend_t {
         backoff_ms = std::min(backoff_ms * 2, 8000u);
         continue;
       }
-      backoff_ms = 500;
-      fan::print("reconnected to", ip + ":" + std::to_string(port));
+      backoff_ms = first_backoff_ms;
+      lost_sound_due = false;
+      fan::print("reconnected to", ip + ":" + std::to_string(port), "after " + std::to_string(since_lost_ns() / 1'000'000) + " ms");
       task_restore = restore();
     }
   }

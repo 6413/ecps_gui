@@ -1546,7 +1546,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_no_stream_setti
       gui::dummy(fan::vec2(side_padding, 0));
       gui::same_line(0, 0);
 
-      if (ecps_backend.channel_info.empty()) {
+      if (ecps_backend.channel_info.empty() && !ecps_backend.coming_back()) {
         if (auto rt = get_render_thread(); rt) {
           if (rt->network_frame.get_image() != engine.default_texture) {
             ecps_flick("picture cleared: in no channel");
