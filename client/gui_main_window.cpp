@@ -382,7 +382,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_footer(f
       // a line over it, no box: the buttons' own fill melted into one
       list->AddLine(at, at + fan::vec2(size.x, 0.f), gui::tone::line, 1.f);
       gui::set_cursor_screen_pos(at + fan::vec2(4.f, 12.f));
-      if (ecps_backend.voice_known(channel_id) && voice_chat.is_wanted(channel_id)) {
+      if (ecps_backend.voice_known(channel_id) && gui_ptr->voice_shown_on(channel_id)) {
         bool muted = voice_chat.muted.load();
         if (gui::icon_button("##mic_footer", muted ? icon_e::mic_muted : icon_e::mic,
           muted ? fan::tr("Your microphone is muted. Click to unmute it") : fan::tr("Click to mute your microphone"),

@@ -116,6 +116,9 @@
   void update_voice_keys();
   // on and not muted when this server was last used
   bool voice_was_on();
+  // The voice chat is on in this channel, or comes back on by itself in a moment (just after an update or a lost
+  // connection): the gui shows it as on, it told for a frame that voice is off and everything under that jumped
+  bool voice_shown_on(ecps_backend_t::Protocol_ChannelID_t channel_id) const;
 
 
   // someone muted just for you with a click on their voice badge, the volume they had comes back on the next click

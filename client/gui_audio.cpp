@@ -136,14 +136,14 @@ int render_thread_t::ecps_gui_t::voice_button_count(ecps_backend_t::Protocol_Cha
     if (!ecps_backend.voice_known(channel_id)) {
       return 0;
     }
-    return voice_chat.is_wanted(channel_id) ? 2 : 1;
+    return voice_shown_on(channel_id) ? 2 : 1;
   }
 
 void render_thread_t::ecps_gui_t::render_voice_buttons(ecps_backend_t::Protocol_ChannelID_t channel_id, f32_t size) {
     if (!ecps_backend.voice_known(channel_id)) {
       return;
     }
-    bool in_voice = voice_chat.is_wanted(channel_id);
+    bool in_voice = voice_shown_on(channel_id);
     if (in_voice) {
       bool deafened = voice_chat.deafened.load();
       if (gui::icon_button("##mute_others", deafened ? icon_e::speaker_muted : icon_e::speaker,
@@ -173,7 +173,7 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
     if (!ecps_backend.voice_known(channel_id)) {
       return false;
     }
-    bool in_voice = voice_chat.is_wanted(channel_id);
+    bool in_voice = voice_shown_on(channel_id);
     if (!in_voice && !gui::settings_filtering()) {
       // off, it is easy to miss that nobody hears you and you hear nobody: a red box with a warning sign, a click
       // on it turns the voice chat on
@@ -647,6 +647,21 @@ bool render_thread_t::ecps_gui_t::voice_was_on() {
     }
     fan::json saved = config["voice_servers"][server_voice_key()];
     return saved.is_object() && saved.value("on", false) && !saved.value("muted", false);
+  }
+
+bool render_thread_t::ecps_gui_t::voice_shown_on(ecps_backend_t::Protocol_ChannelID_t channel_id) const {
+    if (voice_chat.is_wanted(channel_id)) {
+      return true;
+    }
+    // update_server_voice had its turn: off is off
+    if (voice_restored_session == ecps_backend.connection_serial.load() + 1 && voice_restored_channel == (int)channel_id.i) {
+      return false;
+    }
+    if (!config.contains("voice_servers") || !config["voice_servers"].is_object() || !config["voice_servers"].contains(server_voice_key())) {
+      return false;
+    }
+    const fan::json& saved = config["voice_servers"][server_voice_key()];
+    return saved.is_object() && saved.value("on", false);
   }
 
 void render_thread_t::ecps_gui_t::update_server_voice() {

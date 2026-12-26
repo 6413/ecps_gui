@@ -1014,6 +1014,14 @@ void render_thread_t::ecps_gui_t::take_over() {
     early_share = joins_beside && resume_share.active;
     early_play = joins_beside && resume_watching;
     early_voice = joins_beside;
+    // muted as it was, before the window shows: the voice chat itself comes back on after that
+    if (joins_beside && config.contains("voice_servers") && config["voice_servers"].is_object() && config["voice_servers"].contains(server_voice_key())) {
+      const fan::json& saved = config["voice_servers"][server_voice_key()];
+      if (saved.is_object() && saved.value("on", false)) {
+        voice_chat.muted.store(saved.value("muted", false));
+        voice_chat.deafened.store(saved.value("deafened", false));
+      }
+    }
     ecps_backend.view_not_chosen.store(joins_beside && resume_watching);
     if (connect_first) {
       connect_first();
