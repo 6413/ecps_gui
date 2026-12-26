@@ -18,6 +18,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   fan::print("startup: decoder ready, drawing starts at " + std::to_string(startup_ms()) + " ms");
+  bool picture_came = false;
   while (!render_thread_instance.engine.should_close() && !render_thread_instance.should_stop.load()) {
     {
       std::lock_guard<std::mutex> lock(render_thread_instance.screen_decoder.mutex);
@@ -145,6 +146,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
     std::uint64_t came = 0;
     if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused(), &came)) {
+      picture_came = true;
       render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());
       static fan::time::timer display_fps_timer(1e+9, true);
@@ -223,12 +225,37 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
     static bool first_drawn = false;
     std::int64_t frame_began = first_drawn ? 0 : startup_ms();
+  #if defined(_WIN32)
+    auto& own_gui = render_thread_instance.ecps_gui;
+    bool takes_place = first_drawn && own_gui.takes_over() && (render_thread_instance.engine.window.flags & fan::window_t::flags::hidden) &&
+      own_gui.took_over(picture_came);
+    if (takes_place) {
+      render_thread_instance.engine.window.flags &= ~fan::window_t::flags::hidden; // shows with the frame drawn now
+    }
+  #endif
     render_thread_instance.render([] {});
+  #if defined(_WIN32)
+    if (takes_place) {
+      update_swap().shown();
+      fan::print("update: took the old version's place " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it stopped");
+    }
+    else if (!first_drawn && own_gui.takes_over()) {
+      // all that takes long is done, the first picture too
+      fan::print("update: ready beside the old version at " + std::to_string(startup_ms()) + " ms");
+      update_swap().wait_go(std::chrono::seconds(10));
+      own_gui.take_over();
+    }
+    else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
+      updater_t::old_version_gone();
+      update_swap().close();
+    }
+  #endif
     // the first frame drawn: how long the start took until the window showed, and the first frame's own share
     if (!first_drawn) {
       first_drawn = true;
       std::int64_t shown = startup_ms();
-      fan::print("window shown at " + std::to_string(shown) + " ms (the first frame took " + std::to_string(shown - frame_began) + " ms)");
+      fan::print(std::string(render_thread_instance.ecps_gui.takes_over() ? "first picture" : "window shown") + " at " + std::to_string(shown) + " ms (the first frame took " + std::to_string(shown - frame_began) + " ms)");
     }
     notify_sounds.tick(render_thread_instance.ecps_gui.stream_settings.notify_volume);
     {

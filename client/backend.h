@@ -842,6 +842,13 @@ inline struct ecps_backend_t {
     fail_active_file_transfers("connection to the server was lost");
     fan::print("disconnected from server:", reason);
   }
+  // the new version takes over this one's session: the server is let go of, and not connected to again
+  bool left_for_good = false;
+  void leave_for_good() {
+    left_for_good = true;
+    mark_disconnected("the new version goes on");
+    tcp_client.reset();
+  }
   // A server that updates is back in a tenth of a second, and so are we: the window shows its last picture until then
   // (wait_for_comeback), the stream stays on screen a little longer, and the sound of a lost connection waits too
   std::atomic<std::uint64_t> lost_at_ns {0};
@@ -862,6 +869,9 @@ inline struct ecps_backend_t {
       bool was_connected = connected;
       for (std::uint32_t waited = 0; waited < (was_connected ? 1000 : backoff_ms) && connected == was_connected; waited += 25) {
         co_await fan::co_sleep(25);
+      }
+      if (left_for_good) {
+        co_return;
       }
       if (lost_sound_due && !connected && !coming_back()) {
         lost_sound_due = false;
@@ -1055,8 +1065,6 @@ inline struct ecps_backend_t {
   std::atomic<bool> link_inactive {false}; // the server knows no such link: it was ended, or is too old
   // the server to connect to at the start instead of the saved one: "ecps --server=ip:port"
   std::string start_server;
-  // started by the page to share from here: "ecps://share?..." (app_link.h), the gui asks first
-  std::string start_app_link;
 
   bool open_stream_link(std::string_view text) {
     std::size_t at = text.rfind("#s=");

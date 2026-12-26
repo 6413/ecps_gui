@@ -3,6 +3,10 @@
 
 render_thread_t::render_thread_t() {
     fan::print("startup: window and graphics ready at " + std::to_string(startup_ms()) + " ms");
+    // the old version's window is still on the screen, this one shows when it takes its place (run_render_thread)
+    if (ecps_gui.takes_over()) {
+      engine.window.flags |= fan::window_t::flags::hidden;
+    }
     window_icon = engine.image_load("icons/ecps_logo.png");
 
     request_precise_timers();

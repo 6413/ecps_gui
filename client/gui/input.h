@@ -167,7 +167,6 @@
     chat_send_compressed_done();
     update_server_voice();
     update_server_logs();
-    update_app_link();
     update_resume_share();
     update_midi_forward();
     remote_logs.tick([this](const std::function<fan::event::task_t()>& task) {

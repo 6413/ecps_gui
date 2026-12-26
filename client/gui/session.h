@@ -130,19 +130,6 @@
   void update_resume_capture();
 
   void update_resume_share();
-  // ---- sharing an HDR screen from the page through the app ------------------------------------------------------
-  // A browser gets a cut off picture of an HDR screen. The page offers to go on in the app and opens an app_link; the
-  // app asks, goes into the channel and shares there
-  void open_app_link(const std::string& text);
-  void start_app_links();
-  void render_app_link();         // the app's question
-  void update_app_link();
-  void render_share_through_app(); // the page's
-  std::optional<app_link::link_t> app_link_asked;
-  bool app_link_open_dialog = false;
-  std::optional<app_link::link_t> app_link_going; // said yes to: waiting for its server's channel list
-  std::chrono::steady_clock::time_point app_link_since;
-  bool cut_off_told = false; // once for as long as the page is open
   // after a lost connection, before a frame is drawn: goes back to where we were, true while the window keeps its last
   // picture for it. A server update took the channel, the people and the stream off the screen for that moment
   bool wait_for_comeback();
@@ -174,6 +161,14 @@
   std::chrono::steady_clock::time_point auto_host_next_try;
   std::vector<std::string> resume_join;
   std::string resume_select;
+  // the version before this one is still open and gives its session over (update_swap.h)
+  static bool takes_over();
+  void take_over();
+  // we are back where it was: the window may show
+  bool took_over(bool picture_came);
+  std::function<void()> connect_first;
+  bool resume_watching = false;
+  std::chrono::steady_clock::time_point took_over_at;
   std::chrono::steady_clock::time_point resume_wait_until{};
   std::chrono::steady_clock::time_point next_auto_join;
   std::uint32_t auto_join_session = 0;

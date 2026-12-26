@@ -175,8 +175,25 @@ struct ecps_gui_t {
       }
       fan::print("update: closed the video encoder, decoder and audio before restarting");
     };
-    load_resume_state();
-    start_app_links();
+    updater.save_settings = [] {
+      if (auto* settings = fan_settings_menu()) {
+        settings->save();
+      }
+    };
+    updater.leave_server = [this] {
+      auto left = std::make_shared<std::atomic<bool>>(false);
+      backend_queue([left]() -> fan::event::task_t {
+        ecps_backend.leave_for_good();
+        left->store(true);
+        co_return;
+      });
+      for (int i = 0; i < 300 && !left->load(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    };
+    if (!takes_over()) {
+      load_resume_state();
+    }
 
     if (config.contains("camera")) {
       stream_settings.camera_device = config["camera"].value("device", std::string());
@@ -238,7 +255,7 @@ struct ecps_gui_t {
       port = start.substr(start.rfind(':') + 1);
     }
     if (ip.size() && port.size()) {
-      backend_queue([=]() -> fan::event::task_t {
+      connect_first = [this, ip, port] { backend_queue([=]() -> fan::event::task_t {
         auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
         if (!connected || !*connected) {
           co_return;
@@ -253,6 +270,10 @@ struct ecps_gui_t {
         // no channel is made for you, pick one from the list or make your own with "Add new"
         (void)co_await ecps_expected(ecps_backend.request_channel_list());
         });
+      };
+      if (!takes_over()) {
+        connect_first();
+      }
     }
   }
   static uint32_t string_to_number(const std::string& str) {
@@ -558,8 +579,6 @@ struct ecps_gui_t {
     render_file_offers();
     render_file_drop();
     render_username_popup();
-    render_app_link();
-    render_share_through_app();
     render_profile_window();
     pop_theme();
 

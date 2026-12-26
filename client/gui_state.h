@@ -10,7 +10,6 @@
 #include "gui/window_monitor.h"
 #include "startup_time.h"
 #include "stream_cursor.h"
-#include "app_link.h"
 
 struct render_thread_t {
   render_thread_t();

@@ -46,6 +46,7 @@
 
 #include "version_decl.h"
 #include "log_capture.h"
+#include "update_swap.h"
 
 struct updater_t {
   enum class state_e : std::uint8_t { idle, checking, up_to_date, available, failed, building, ready, build_failed };
@@ -79,6 +80,10 @@ struct updater_t {
   // freeze or crash a game running on the same GPU. Windows calls it once the new version is started, Linux just
   // before it replaces itself
   std::function<void()> before_restart;
+  // Windows, the new version takes over while this one is still open (update_swap.h): the settings that are only written
+  // now and then, and letting go of the server
+  std::function<void()> save_settings;
+  std::function<void()> leave_server;
 
   static constexpr bool can_install = true;
   static constexpr bool windows =
@@ -639,10 +644,135 @@ struct updater_t {
       return;
     }
 #endif
+#if defined(_WIN32)
+    if (swap.state() != update_swap_t::state_e::none) {
+      tick_swap();
+      return;
+    }
+#endif
     if (state.load() == state_e::ready && !held.load() && std::chrono::steady_clock::now() >= restart_at) {
       restart();
     }
   }
+
+#if defined(_WIN32)
+  update_swap_t swap;
+  int swaps_again = 0;
+  std::string settings_were;
+
+  static std::string settings_now() {
+    std::string all;
+    for (const char* name : {"config.json", "fan_settings.json"}) {
+      std::ifstream in(name, std::ios::binary);
+      all.append(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+      all += '\n';
+    }
+    return all;
+  }
+  void write_marker() {
+    std::ofstream marker(restarted_file, std::ios::trunc);
+    marker << "v" << ecps_version << '\n';
+    // an update restarts in the background, often during a game: the new version hands the focus back to it
+    marker << (std::uintptr_t)GetForegroundWindow() << '\n';
+    // in front on its monitor (other windows behind it, a game on another monitor): the new one comes up in front
+    marker << (is_in_front_on_its_monitor((HWND)own_hwnd) ? "1" : "0") << '\n';
+  }
+  void write_state() {
+    if (!collect_state) {
+      return;
+    }
+    std::string text = collect_state();
+    if (!text.empty()) {
+      std::ofstream out(state_file, std::ios::trunc);
+      out << text;
+    }
+  }
+  // the new version, once the old one it took over from has ended: its files could not be removed while it ran
+  static void old_version_gone() { cleanup_windows(); }
+  // every frame while the new version gets ready beside this one
+  void tick_swap() {
+    auto now = swap.state();
+    if (held.load()) { // "Later" after all
+      swap.end_new();
+      std::error_code ec;
+      std::filesystem::remove(restarted_file, ec);
+      return;
+    }
+    if (now == update_swap_t::state_e::starting) {
+      return;
+    }
+    if (now == update_swap_t::state_e::failed) {
+      // two of them at once can be too much for the graphics card: once more with this one out of the way
+      fan::print("update: the new version did not get ready beside this one, restarting into it");
+      swap.end_new();
+      restart_at_once();
+      return;
+    }
+    if (save_settings) {
+      save_settings();
+    }
+    if (settings_now() != settings_were && swaps_again < 2) {
+      // it read them before that change (a muted microphone, a moved window) and would undo it
+      ++swaps_again;
+      fan::print("update: a setting changed meanwhile, the new version starts again with it");
+      swap.end_new();
+      restart();
+      return;
+    }
+    fan::print("update: the new version is ready and takes over");
+    write_state();
+    if (leave_server) {
+      leave_server();
+    }
+    swap.go();
+    if (before_restart) {
+      before_restart();
+    }
+    // this window keeps its last picture until then
+    if (!swap.wait_shown(std::chrono::seconds(4)) && swap.is_gone()) {
+      fan::print("update: the new version ended before its window was there, started again");
+      write_marker();
+      start_new_version();
+    }
+    log_capture().restore();
+    TerminateProcess(GetCurrentProcess(), 0);
+  }
+  bool start_new_version() {
+    std::filesystem::path exe = exe_path();
+    std::wstring command = L"\"" + exe.wstring() + L"\"";
+    std::wstring dir = exe.parent_path().wstring();
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    // shown without being activated, where Windows lets the starter choose
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_SHOWNOACTIVATE;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(exe.wstring().c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) {
+      return false;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+  }
+  // this one ends first, its window is gone until the new one has its own
+  void restart_at_once() {
+    write_marker();
+    write_state();
+    fan::print("update: starting the new version, this one closes");
+    if (start_new_version()) {
+      if (before_restart) {
+        before_restart();
+      }
+      log_capture().restore();
+      TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::error_code ec;
+    std::filesystem::remove(restarted_file, ec);
+    std::lock_guard<std::mutex> lock(mutex);
+    error_text = "the update is installed, but the new version did not start. Start it by hand";
+    state = state_e::build_failed;
+  }
+#endif
 
   // replaces this process with the new build. Only returns when that fails
   void restart() {
@@ -680,45 +810,20 @@ struct updater_t {
     error_text = "could not start the new version";
     state = state_e::build_failed;
 #else
-    std::filesystem::path exe = exe_path();
-    {
-      std::ofstream marker(restarted_file, std::ios::trunc);
-      marker << "v" << ecps_version << '\n';
-      // an update restarts in the background, often during a game: the new version hands the focus back to it
-      marker << (std::uintptr_t)GetForegroundWindow() << '\n';
-      // in front on its monitor (other windows behind it, a game on another monitor): the new one comes up in front
-      marker << (is_in_front_on_its_monitor((HWND)own_hwnd) ? "1" : "0") << '\n';
+    if (swap.state() != update_swap_t::state_e::none) {
+      return; // on its way
     }
-    if (collect_state) {
-      std::string state = collect_state();
-      if (!state.empty()) {
-        std::ofstream out(state_file, std::ios::trunc);
-        out << state;
-      }
+    held = false;
+    if (save_settings) {
+      save_settings();
     }
-    fan::print("update: starting the new version, this one closes");
-    std::wstring command = L"\"" + exe.wstring() + L"\"";
-    std::wstring dir = exe.parent_path().wstring();
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    // shown without being activated, where Windows lets the starter choose
-    si.dwFlags = STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_SHOWNOACTIVATE;
-    PROCESS_INFORMATION pi{};
-    if (CreateProcessW(exe.wstring().c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, dir.c_str(), &si, &pi)) {
-      CloseHandle(pi.hThread);
-      CloseHandle(pi.hProcess);
-      if (before_restart) {
-        before_restart();
-      }
-      log_capture().restore();
-      TerminateProcess(GetCurrentProcess(), 0);
+    settings_were = settings_now();
+    write_marker();
+    if (swap.start(exe_path().wstring(), exe_path().parent_path().wstring())) {
+      fan::print("update: the new version gets ready beside this one");
+      return;
     }
-    std::error_code ec;
-    std::filesystem::remove(restarted_file, ec);
-    std::lock_guard<std::mutex> lock(mutex);
-    error_text = "the update is installed, but the new version did not start. Start it by hand";
-    state = state_e::build_failed;
+    restart_at_once();
 #endif
   }
 
