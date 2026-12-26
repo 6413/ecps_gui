@@ -6,6 +6,12 @@
     if (!stream_settings.share_camera) {
       return;
     }
+    // also when it was left on: the list was never asked for then
+    if (std::uint32_t version = fan::audio::devices_version(); !camera_devices_asked || version != camera_devices_version) {
+      camera_devices_asked = true;
+      camera_devices_version = version;
+      camera_devices = fan::graphics::get_camera_devices();
+    }
     std::string preview = camera_devices.empty() ? std::string(fan::tr("No camera found")) : camera_devices.front().name;
     for (const auto& device : camera_devices) {
       if (device.id == stream_settings.camera_device) {
@@ -51,3 +57,5 @@
 
   std::vector<fan::graphics::camera_device_t> camera_devices;
   bool camera_combo_open = false;
+  bool camera_devices_asked = false;
+  std::uint32_t camera_devices_version = 0;

@@ -89,6 +89,9 @@
     // chat message, join and leave sounds, 0 is off
     f32_t notify_volume = 1.f;
     std::string voice_output;
+    // what the picked ones are called, shown while the system doesn't tell of them
+    std::string voice_device_name;
+    std::string voice_output_name;
     bool voice_echo_cancel = false;
     bool voice_noise_suppress = true;
     // evens out how loud each of the others is, so a quiet one and a loud one come to about the same level

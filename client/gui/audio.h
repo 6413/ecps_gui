@@ -166,6 +166,7 @@
   std::unordered_map<std::uint32_t, f32_t> midi_meter_levels;
   std::vector<fan::audio::loopback_device_t> voice_inputs;
   std::vector<fan::audio::loopback_device_t> voice_outputs;
+  std::uint32_t voice_devices_version = 0;
   bool voice_combo_open[2] = {};
 
   void save_audio_settings();

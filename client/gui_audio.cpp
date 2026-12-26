@@ -235,16 +235,29 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
       settings_hint(fan::tr("Join the voice chat of this channel to try these"));
     }
 
-    if (voice_inputs.empty()) {
+    if (std::uint32_t version = fan::audio::devices_version(); voice_inputs.empty() || version != voice_devices_version) {
+      voice_devices_version = version;
       voice_inputs = fan::audio::get_microphone_devices();
       voice_outputs = fan::audio::get_loopback_devices();
     }
-    auto device_row = [&](const char* label, const char* id, int index, std::string& chosen) {
+    auto device_row = [&](const char* label, const char* id, int index, std::string& chosen, std::string& chosen_name) {
       auto& devices = index == 0 ? voice_inputs : voice_outputs;
-      std::string preview = chosen.empty() ? devices.front().name : std::string(fan::tr("(unplugged device)"));
-      for (const auto& device : devices) {
-        if (!chosen.empty() && device.id == chosen) {
-          preview = device.name;
+      std::string preview = devices.front().name;
+      if (!chosen.empty()) {
+        auto found = std::find_if(devices.begin(), devices.end(), [&](const auto& device) { return device.id == chosen; });
+        if (found != devices.end()) {
+          preview = found->name;
+          if (chosen_name != found->name) {
+            chosen_name = found->name;
+            save_voice_settings();
+          }
+        }
+        else if (chosen_name.empty()) {
+          preview = fan::tr("(unplugged device)");
+        }
+        else {
+          // only the default in the list: the system doesn't tell of its devices yet, that is not unplugged
+          preview = devices.size() > 1 ? chosen_name + " " + fan::tr("(unplugged device)") : chosen_name;
         }
       }
       bool open = false;
@@ -258,7 +271,9 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
             gui::push_id(device.id.empty() ? std::string("default") : device.id);
             if (gui::selectable(device.name, device.id == chosen)) {
               chosen = device.id;
+              chosen_name = device.id.empty() ? std::string() : device.name;
               save_voice_settings();
+              fan::audio::set_page_output(stream_settings.voice_output);
             }
             gui::pop_id();
           }
@@ -270,7 +285,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
 
     settings_section_icon(icon_e::mic, fan::tr("INPUT"));
     settings_group_begin();
-    device_row(fan::tr("Microphone"), "##voice_device", 0, stream_settings.voice_device);
+    device_row(fan::tr("Microphone"), "##voice_device", 0, stream_settings.voice_device, stream_settings.voice_device_name);
     gui::settings_row(fan::tr("Mic level"), [&] {
       bool muted = voice_chat.muted.load();
       if (gui::icon_button("##mute_mic", muted ? icon_e::mic_muted : icon_e::mic, muted ? fan::tr("Unmute mic") : fan::tr("Mute mic"))) {
@@ -401,7 +416,7 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
 
     settings_section_icon(icon_e::speaker, fan::tr("OUTPUT"));
     settings_group_begin();
-    device_row(fan::tr("Speakers"), "##voice_output", 1, stream_settings.voice_output);
+    device_row(fan::tr("Speakers"), "##voice_output", 1, stream_settings.voice_output, stream_settings.voice_output_name);
     if (voice_chat.mixer_failed) {
       settings_hint(fan::tr("Could not open the speakers"));
     }
@@ -664,6 +679,8 @@ void render_thread_t::ecps_gui_t::save_voice_settings() {
     fan::json voice;
     voice["device"] = stream_settings.voice_device;
     voice["output"] = stream_settings.voice_output;
+    voice["device_name"] = stream_settings.voice_device_name;
+    voice["output_name"] = stream_settings.voice_output_name;
     voice["gain"] = stream_settings.voice_gain;
     voice["threshold"] = stream_settings.voice_threshold;
     voice["volume"] = stream_settings.voice_volume;

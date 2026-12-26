@@ -188,6 +188,9 @@ struct ecps_gui_t {
       stream_settings.voice_volume = voice.value("volume", stream_settings.voice_volume);
       stream_settings.notify_volume = voice.value("notify_volume", stream_settings.notify_volume);
       stream_settings.voice_output = voice.value("output", std::string());
+      stream_settings.voice_device_name = voice.value("device_name", std::string());
+      stream_settings.voice_output_name = voice.value("output_name", std::string());
+      fan::audio::set_page_output(stream_settings.voice_output);
       stream_settings.voice_echo_cancel = voice.value("echo_cancel", stream_settings.voice_echo_cancel);
       stream_settings.voice_noise_suppress = voice.value("noise_suppress", stream_settings.voice_noise_suppress);
       stream_settings.voice_normalize = voice.value("normalize", stream_settings.voice_normalize);
