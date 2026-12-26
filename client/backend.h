@@ -326,6 +326,80 @@ inline struct ecps_backend_t {
       last_report.store(now, std::memory_order_relaxed);
       return true;
     }
+    // The same line full further on, in the router: nothing waits here then, but each trip to the server takes longer, and
+    // packets get lost once the router has no more room. Asked with each ping, once a second: three in a row far over
+    // the usual one lower the bitrate, at most three times. The ping can have other reasons (a download, someone else on the line): when it
+    // did not come down from that, the bitrate goes back up and the ping is not looked at for two minutes
+    std::atomic<uint64_t> hold_until{0}; // not raised before this
+    struct {
+      double low = 0, low_before = 0; // the shortest of this minute and of the one before
+      uint64_t minute_at = 0, checked_at = 0, ignored_until = 0;
+      int high = 0, cuts = 0;
+      double high_sum = 0, at_cut = 0, after_sum = 0;
+      int after = 0;
+      float scale_before = 1.f;
+    } trip; // the network loop's alone
+    void on_ping(double ms, bool sharing) {
+      constexpr uint64_t second = 1'000'000'000ull;
+      uint64_t now = fan::event::now();
+      auto& t = trip;
+      if (now - t.minute_at > 60 * second) {
+        t.low_before = t.low;
+        t.low = 0;
+        t.minute_at = now;
+      }
+      t.low = t.low > 0 ? std::min(t.low, ms) : ms;
+      double usual = t.low_before > 0 ? std::min(t.low, t.low_before) : t.low;
+      if (!sharing || sending_little.load(std::memory_order_relaxed)) {
+        t.high = t.cuts = 0;
+        t.high_sum = t.at_cut = 0;
+        return;
+      }
+      // did the last cut help? The router first has to get rid of what it holds: looked at from the second one on
+      if (t.at_cut > 0) {
+        if (++t.after >= 3) {
+          t.after_sum += ms;
+        }
+        if (t.after < 5) {
+          return;
+        }
+        double over = t.after_sum / 3 - usual;
+        bool helped = over < (t.at_cut - usual) * 0.6;
+        t.at_cut = 0;
+        if (over <= 35) {
+          t.cuts = 0;
+        }
+        else if (!helped && ++t.cuts >= 3) {
+          t.cuts = 0;
+          t.ignored_until = now + 120 * second;
+          hold_until.store(0, std::memory_order_relaxed);
+          scale.store(std::max(scale.load(std::memory_order_relaxed), t.scale_before), std::memory_order_relaxed);
+          return;
+        }
+      }
+      if (ms - usual <= 35 || now < t.ignored_until) {
+        t.high = 0;
+        t.high_sum = 0;
+        return;
+      }
+      t.high_sum += ms;
+      if (++t.high < 3 || now - last_cut.load(std::memory_order_relaxed) < 3 * second) {
+        return;
+      }
+      t.at_cut = t.high_sum / t.high;
+      t.high = t.after = 0;
+      t.high_sum = t.after_sum = 0;
+      float before = scale.load(std::memory_order_relaxed);
+      if (t.cuts == 0) {
+        t.scale_before = before;
+      }
+      last_cut.store(now, std::memory_order_relaxed);
+      last_report.store(now, std::memory_order_relaxed);
+      hold_until.store(now + 30 * second, std::memory_order_relaxed);
+      cut_here.store(true, std::memory_order_relaxed);
+      scale.store(std::min(before, std::max(0.4f, before * (t.cuts ? 0.75f : 0.85f))), std::memory_order_relaxed);
+      this->cuts.fetch_add(1, std::memory_order_relaxed);
+    }
     void on_report(int percent) {
       uint64_t now = fan::event::now();
       last_report.store(now, std::memory_order_relaxed);
@@ -554,6 +628,7 @@ inline struct ecps_backend_t {
             uint64_t now = fan::event::now();
             ping_ms = (now - keepalive_sent_time) / 1000000.0;
             keepalive_sent_time = 0;
+            share_congestion.on_ping(ping_ms, streaming_channel() != nullptr);
           }
         }
         else if (bp.Command == ProtocolUDP::S2C_t::Channel_ScreenShare_View_StreamData) {

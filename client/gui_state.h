@@ -53,8 +53,7 @@ struct render_thread_t {
   void render(auto l) {
     if (engine.process_frame([this, l] { ecps_gui.render(); l(); })) {
       should_stop.store(true);
-      stop_worker_threads();
-      std::exit(0);
+      end_program();
     }
   }
 

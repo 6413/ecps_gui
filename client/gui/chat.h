@@ -130,6 +130,7 @@
   // across lines and messages like on a web page
   struct chat_wrapped_t {
     f32_t width = -1.f;
+    std::uint32_t fonts = 0; // gui::fonts_generation then: a letter is as wide as its font has it
     std::string source;
     std::string shown;
     std::vector<std::size_t> soft_breaks; // positions in shown of the line breaks added here

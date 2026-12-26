@@ -174,7 +174,7 @@ void run_encode_thread() {
     uint64_t now = fan::event::now();
     static uint64_t last_raise = 0;
     float scale = congestion.scale.load(std::memory_order_relaxed);
-    if (scale < 1.f && now - congestion.last_report.load(std::memory_order_relaxed) > 3'000'000'000ull &&
+    if (scale < 1.f && now >= congestion.hold_until.load(std::memory_order_relaxed) && now - congestion.last_report.load(std::memory_order_relaxed) > 3'000'000'000ull &&
       now - last_raise > 1'000'000'000ull) {
       last_raise = now;
       scale = std::min(1.f, scale + std::max(0.05f, (1.f - scale) * 0.1f));

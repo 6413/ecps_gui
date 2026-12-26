@@ -244,6 +244,21 @@ stage_scope_t::~stage_scope_t() {
 }
 
 
+// Ends the program. exit() destroys the globals first, on the thread that closed the window, while the network loop, the
+// sound and the detached helper threads still use them. On Linux that can wait for good: glibc's destructor of a
+// condition variable waits until nobody sleeps on it, and the sound devices are drained. The window belongs to none of
+// them, so it stayed on the screen until it was forced to quit. Nothing is saved by those destructors (the settings are
+// written when they change, the log at each line), and the system takes back the rest
+void end_program() {
+  stop_worker_threads();
+#if defined(__linux__)
+  std::_Exit(0);
+#else
+  std::exit(0);
+#endif
+}
+
+
 midi_host_t::~midi_host_t() {
     stop();
   }

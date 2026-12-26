@@ -1100,16 +1100,34 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         return;
       }
       gui::dummy(fan::vec2(0.f, 2.f)); // apart from the row or graph above
-      // the words over the lines, not under them
+      std::size_t count = history.values.size();
+      // memory graphs (unit MB) say each value with its own unit, GB from 1024 MB on
+      bool memory = std::strcmp(unit, "MB") == 0;
+      auto value_text = [&](f32_t value) { return memory ? memory_text(value) : number(value, 0); };
+      f32_t now_value = history.values[(history.head + count - 1) % count];
+      std::string text = memory ? fan::trf("{}  now {}, peak {}", fan::tr(label), value_text(now_value), value_text(peak)) :
+        fan::trf("{}  now {}, peak {} {}", fan::tr(label), value_text(now_value), value_text(peak), unit);
+      if (second && second_label) {
+        f32_t second_value = second->values[(second->head + count - 1) % count];
+        text += memory ? fan::trf(",  {} {}", fan::tr(second_label), value_text(second_value)) :
+          fan::trf(",  {} {} {}", fan::tr(second_label), value_text(second_value), unit);
+      }
+      // the words over the lines, not under them. In a narrow panel on more than one line, the peak was cut off
       f32_t head = gui::get_font_size() * 1.3f;
-      fan::vec2 size(std::max(gui::get_content_region_avail().x, 120.f), gui::get_frame_height() * 1.8f + head);
+      f32_t graph_width = std::max(gui::get_content_region_avail().x, 120.f);
+      std::vector<std::string> words;
+      {
+        gui::text_scale_t small(0.85f);
+        words = gui::wrap_to_width(text, graph_width - 16.f);
+        head += gui::get_font_size() * (std::max<std::size_t>(words.size(), 1) - 1);
+      }
+      fan::vec2 size(graph_width, gui::get_frame_height() * 1.8f + head);
       std::uint32_t main_color = gui::widget_palette.accent_hover;
       std::uint32_t second_color = 0xff909090u;
       fan::vec2 min = gui::get_cursor_screen_pos();
       auto* list = gui::get_window_draw_list();
       list->AddRectFilled(min, min + size, gui::tone::field, 8.f);
       list->AddRect(min, min + size, gui::tone::line, 8.f, 0, 1.f);
-      std::size_t count = history.values.size();
       f32_t left = min.x + 8.f, width = size.x - 16.f;
       f32_t bottom = min.y + size.y - 6.f, tall = size.y - head - 8.f;
       auto point = [&](const debug_sample_t::history_t& h, std::size_t i) {
@@ -1139,20 +1157,13 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         list->PathLineTo(point(history, i));
       }
       list->PathStroke(main_color, 0, 1.5f);
-      // memory graphs (unit MB) say each value with its own unit, GB from 1024 MB on
-      bool memory = std::strcmp(unit, "MB") == 0;
-      auto value_text = [&](f32_t value) { return memory ? memory_text(value) : number(value, 0); };
-      f32_t now_value = history.values[(history.head + count - 1) % count];
-      std::string text = memory ? fan::trf("{}  now {}, peak {}", fan::tr(label), value_text(now_value), value_text(peak)) :
-        fan::trf("{}  now {}, peak {} {}", fan::tr(label), value_text(now_value), value_text(peak), unit);
-      if (second && second_label) {
-        f32_t second_value = second->values[(second->head + count - 1) % count];
-        text += memory ? fan::trf(",  {} {}", fan::tr(second_label), value_text(second_value)) :
-          fan::trf(",  {} {} {}", fan::tr(second_label), value_text(second_value), unit);
-      }
       {
         gui::text_scale_t small(0.85f);
-        list->AddText(min + fan::vec2(8.f, 5.f), 0xffa0a0a0u, gui::fit_title(text, size.x - 16.f).c_str());
+        f32_t y = min.y + 5.f;
+        for (const auto& line : words) {
+          list->AddText(fan::vec2(min.x + 8.f, y), 0xffa0a0a0u, gui::fit_title(line, size.x - 16.f).c_str());
+          y += gui::get_font_size();
+        }
       }
       gui::dummy(size);
     };
@@ -1265,6 +1276,11 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       row(fan::tr("Frames dropped"), fan::trf("{} of {}", (unsigned long long)stats.Frame_Drop, (unsigned long long)stats.Frame_Total));
       row(fan::tr("Packets lost"), fan::trf("{} of {}, repaired frames {}", (unsigned long long)(stats.Packet_HeadDrop + stats.Packet_BodyDrop),
         (unsigned long long)stats.Packet_Total, (unsigned long long)stats.Frame_Corrected));
+      // all that didn't come the first time, from the sharer to here. The connection's own count below tells what
+      // of it was lost between the server and here
+      auto& lost = ecps_backend.view.assembler.stats;
+      row(fan::tr("Lost on all the way"), fan::trf("{} rebuilt, {} came again, {} gone", (unsigned long long)lost.rebuilt,
+        (unsigned long long)lost.resent, (unsigned long long)lost.dropped_packets));
       row(fan::tr("Shown"), number(rt->displayed_fps, 0) + " fps");
       row(fan::tr("Held to even out"), number(ecps_backend.view_playout_ms.load(std::memory_order_relaxed), 0) + " ms");
       for (const auto& [name, value] : rt->screen_decoder.debug_values()) {

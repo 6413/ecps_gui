@@ -3,7 +3,7 @@
 // Puts the shared screen's frames back together from their 1 KB UDP packets and hands them on in order.
 //
 // A lost packet is asked for again (the server keeps the last frames and sends them again) and the frame waits for it
-// for about two round trips. Frames after it are held meanwhile, they refer to it. Only a frame that still isn't whole
+// for a few round trips, as long as resends have been taking. Frames after it are held meanwhile, they refer to it. Only a frame that still isn't whole
 // then is dropped, and the frame after a dropped one is marked, so the viewer waits for a keyframe instead of decoding
 // it into blocks.
 //
@@ -106,6 +106,7 @@ struct frame_assembler_t {
     std::uint64_t dropped_packets = 0;  // packets missing from the dropped ones
     std::uint64_t requests = 0;         // resend requests sent
     std::uint64_t requested_packets = 0;
+    std::uint64_t resent = 0;           // lost packets that came again
     std::uint64_t restarts = 0;
     std::uint64_t repair_packets = 0;   // repair packets that arrived
     std::uint64_t rebuilt = 0;          // lost packets rebuilt from them
@@ -215,6 +216,13 @@ struct frame_assembler_t {
       ++slot.received;
       ++stats.packets;
       if (slot.requests) {
+        // one from below a newer packet: it was asked for
+        if (p.index < slot.highest) {
+          ++stats.resent;
+          if (!slot.resent_arrived) {
+            learn_resend(now - slot.first_request_at);
+          }
+        }
         slot.resent_arrived = true;
       }
       if (p.size != packet_bytes) {
@@ -277,11 +285,28 @@ struct frame_assembler_t {
       // in order they come within a fraction of a ms of each other; a short pause lets a reordered one land first
       bool due = now - slot.stalled_since >= hole_delay_ns &&
         (slot.requests == 0 || now - slot.requested_at >= retry_ns());
-      if (due && slot.requests < max_requests && on_request) {
+      bool last_wait = now - slot.stalled_since >= give_up_ns(); // only what was asked for already is waited for
+      bool again = due && slot.requests < max_requests && !last_wait;
+      // Seen missing only after the last request (a second hole, or the rest of a frame whose first packet had to say
+      // how many there are): asked for now, not a round trip later. The server passes on one request each 5 ms
+      if (!again && !last_wait && slot.requests && now - slot.requested_at >= more_delay_ns) {
+        std::erase_if(missing, [&](std::uint16_t index) { return slot.asked[index] != 0; });
+        again = !missing.empty();
+        if (again) {
+          --slot.requests; // not one of the tries
+        }
+      }
+      if (again && on_request) {
         if (missing.size() > max_request_indices) {
           missing.resize(max_request_indices);
         }
         on_request(sequence, missing);
+        for (std::uint16_t index : missing) {
+          slot.asked[index] = 1;
+        }
+        if (slot.first_request_at == 0) {
+          slot.first_request_at = now;
+        }
         ++slot.requests;
         slot.requested_at = now;
         ++stats.requests;
@@ -293,6 +318,10 @@ struct frame_assembler_t {
       slot_t& slot = slots[next % slot_count];
       bool waiting = slot.used && slot.sequence == next && slot.stalled_since != 0;
       if (!waiting || now - slot.stalled_since < give_up_ns()) {
+        break;
+      }
+      // the last request gets its time too: many were given up on a few ms before it was answered
+      if (slot.requests && now - slot.requested_at < retry_ns()) {
         break;
       }
       drop_next(now);
@@ -331,6 +360,7 @@ private:
     std::uint16_t sequence = 0;
     std::vector<std::uint8_t> data;
     std::vector<std::uint8_t> got = std::vector<std::uint8_t>(max_packets);
+    std::vector<std::uint8_t> asked = std::vector<std::uint8_t>(max_packets);   // asked for again
     std::uint32_t received = 0;
     std::int32_t count = -1;     // packets in the frame, -1 until the head or the short last packet says
     std::size_t bytes = 0;       // the frame's size, once its last packet is here
@@ -339,6 +369,7 @@ private:
     std::uint64_t first_at = 0;
     std::uint64_t last_packet_at = 0;
     std::uint64_t stalled_since = 0;   // when a loss was first seen, 0 = none
+    std::uint64_t first_request_at = 0;
     std::uint64_t requested_at = 0;
     int requests = 0;
     bool resent_arrived = false;
@@ -357,6 +388,9 @@ private:
     void clear() {
       if (used) {
         std::fill(got.begin(), got.end(), 0);
+        if (first_request_at) {
+          std::fill(asked.begin(), asked.end(), 0);
+        }
       }
       if (fec_count) {
         parity_got.fill(0);
@@ -375,7 +409,7 @@ private:
       bytes = 0;
       keyframe = false;
       highest = 0;
-      first_at = last_packet_at = stalled_since = requested_at = 0;
+      first_at = last_packet_at = stalled_since = first_request_at = requested_at = 0;
       requests = 0;
       resent_arrived = false;
     }
@@ -383,9 +417,10 @@ private:
   };
 
   static constexpr std::uint64_t hole_delay_ns = 2'000'000ull;
+  static constexpr std::uint64_t more_delay_ns = 6'000'000ull;
   // a frame whose packets stopped coming, with its count known and no newer frame yet: its tail is late or lost
   static constexpr std::uint64_t quiet_ns = 12'000'000ull;
-  static constexpr int max_requests = 3;
+  static constexpr int max_requests = 5;
 
   std::array<slot_t, slot_count> slots;
   bool started = false;
@@ -403,10 +438,22 @@ private:
 
   static std::uint16_t distance(std::uint16_t from, std::uint16_t to) { return (to - from) & sequence_mask; }
 
-  // a resend comes back in about a round trip: ask again after that, give up after about two and a half
-  std::uint64_t retry_ns() const { return std::max<std::uint64_t>(rtt_ns + rtt_ns / 4, 8'000'000ull); }
+  // How long resends usually take, from the first request on. The ping doesn't tell: it is measured now and then and a
+  // full line makes a trip ten times that, and a packet lost before the server comes from the sharer, a round trip
+  // more that is not known here. Not the slowest: one whose resend was lost too would make all ask later
+  std::uint64_t resend_ns = 0;
+  void learn_resend(std::uint64_t took) {
+    std::int64_t off = (std::int64_t)std::min<std::uint64_t>(took, 300'000'000ull) - (std::int64_t)resend_ns;
+    resend_ns += off / 4;
+  }
+
+  // asked again after a round trip. Given up on after some of them, but not before min_wait: a picture that stands
+  // for a tenth of a second is seen less than the wait for a keyframe after a dropped frame
+  static constexpr std::uint64_t min_wait_ns = 120'000'000ull;
+  std::uint64_t trip_ns() const { return std::max(rtt_ns, resend_ns); }
+  std::uint64_t retry_ns() const { return std::clamp<std::uint64_t>(trip_ns() + trip_ns() / 4, 8'000'000ull, 100'000'000ull); }
   std::uint64_t give_up_ns() const {
-    return std::clamp<std::uint64_t>(rtt_ns * 5 / 2 + 15'000'000ull, 40'000'000ull, 300'000'000ull) + extra_ns;
+    return std::clamp<std::uint64_t>(trip_ns() * 5 / 2 + 15'000'000ull, min_wait_ns, 300'000'000ull) + extra_ns;
   }
 
   // when each recent frame was given up on, to see how late its resends came after that

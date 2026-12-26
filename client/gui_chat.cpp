@@ -2289,8 +2289,9 @@ void render_thread_t::ecps_gui_t::chat_draw_link_line(const std::string& line, c
 void render_thread_t::ecps_gui_t::chat_plain_lines(const std::string& text, const std::string& id) {
     f32_t width = std::max(gui::get_content_region_avail().x - 4.f, 50.f);
     auto& wrapped = chat_wrap_cache[id];
-    if (wrapped.width != width || wrapped.source != text) {
+    if (wrapped.width != width || wrapped.fonts != gui::fonts_generation() || wrapped.source != text) {
       chat_wrap(wrapped, text, width);
+      wrapped.fonts = gui::fonts_generation();
     }
     gui::push_style_var(gui::style_var_item_spacing, fan::vec2(gui::get_style().ItemSpacing.x, 1.f));
     // links are found in the text without the added line breaks, so one cut by the wrap stays a link on every line

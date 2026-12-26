@@ -181,6 +181,8 @@ inline void close_capture(auto& encoder) {
 }
 
 void stop_worker_threads();
+// stops them and ends the process, does not return
+[[noreturn]] void end_program();
 // stops waiting for a pick in the Linux share dialog (ecps_encode.cpp)
 void cancel_capture_open();
 
