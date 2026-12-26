@@ -242,13 +242,26 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     // the longest time between two frames just after the window took over: a pause there is what one sees of an update
     static std::chrono::steady_clock::time_point shown_at{}, frame_at{};
     static double longest_pause = 0;
+    // and the text: a frame with far fewer letters than the one before the window showed is text gone for a moment
+    static std::uint32_t letters_first = 0, letters_least = 0, letters_last = 0, fonts_first = 0;
+    static int frames_shown = 0, least_at = 0, frames_few = 0;
     if (shown_at != std::chrono::steady_clock::time_point{}) {
       auto frame_now = std::chrono::steady_clock::now();
       longest_pause = std::max(longest_pause, std::chrono::duration<double, std::milli>(frame_now - frame_at).count());
       frame_at = frame_now;
+      letters_last = gui::drawn_letters();
+      ++frames_shown;
+      if (letters_last < letters_least) {
+        letters_least = letters_last;
+        least_at = frames_shown;
+      }
+      frames_few += letters_last < letters_first * 0.8;
       if (frame_now - shown_at > std::chrono::seconds(1)) {
         shown_at = {};
         fan::print("update: longest pause between two frames in the first second: " + std::to_string((int)longest_pause) + " ms");
+        fan::print("update: letters drawn: " + std::to_string(letters_first) + " when it showed, least " + std::to_string(letters_least) +
+          " in frame " + std::to_string(least_at) + ", " + std::to_string(letters_last) + " after a second, " + std::to_string(frames_few) +
+          " of " + std::to_string(frames_shown) + " frames had far fewer, fonts made again " + std::to_string(gui::fonts_generation() - fonts_first) + " times");
       }
     }
     if (cloaked_frames > 0 && cloaked_frames < 4) {
@@ -258,6 +271,8 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       cloaked_frames = 0;
       updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
+      letters_first = letters_least = gui::drawn_letters();
+      fonts_first = gui::fonts_generation();
       update_swap().shown();
       own_gui.joins_beside = false; // sound, voice and the share start now
       updater_t::print_place("new", (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
