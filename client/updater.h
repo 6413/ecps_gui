@@ -608,6 +608,12 @@ struct updater_t {
     auto left = std::chrono::duration_cast<std::chrono::milliseconds>(restart_at - std::chrono::steady_clock::now()).count();
     return left > 0 ? (int)((left + 999) / 1000) : 0;
   }
+  // how much of that time is left, 1 to 0
+  float restart_time_left() {
+    std::lock_guard<std::mutex> lock(mutex);
+    std::chrono::duration<float> left = restart_at - std::chrono::steady_clock::now();
+    return std::clamp(left / std::chrono::duration<float>(restart_delay), 0.f, 1.f);
+  }
 
   // Linux X11: a new window takes the focus from what is in front, a game, so the restart waits for the window to be
   // in front again. Wayland compositors don't give a new window the focus unless asked to: there the countdown just

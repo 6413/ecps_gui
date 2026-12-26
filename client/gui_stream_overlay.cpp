@@ -616,8 +616,8 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       detail = fan::tr("Join or create one in the channels panel");
       action = panel_shown(side_channels) ? 0 : 2;
     }
-    // a big faint screen over the words
-    f32_t sign = gui::get_font_size() * 3.2f;
+    // a big screen in a soft patch over the words
+    f32_t sign = gui::get_font_size() * 4.6f;
     // the words end in the middle of the view, higher when what is under them would reach the bar at the bottom
     f32_t line = gui::get_text_line_height_with_spacing();
     f32_t bar = area.y - gui::get_frame_height() * 1.9f - 12.f;
@@ -632,8 +632,8 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     }
     f32_t sign_y = top - gui::get_font_size() * 0.5f - sign * 0.5f;
     if (sign_y - sign * 0.5f > 4.f) {
-      gui::draw_icon(gui::get_window_draw_list(), icon_e::monitor, gui::get_window_pos() + fan::vec2(area.x * 0.5f, sign_y), sign,
-        gui::with_style_alpha(0xff383838u));
+      gui::draw_icon_patch(gui::get_window_draw_list(), action == 3 ? icon_e::server : icon_e::monitor,
+        gui::get_window_pos() + fan::vec2(area.x * 0.5f, sign_y), sign, gui::widget_palette.accent_text);
     }
     gui::text_centered_disabled(detail);
     if (action == 0) {

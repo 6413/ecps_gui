@@ -1210,7 +1210,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
     chat_lines.clear();
     if (gui::begin_child("##chat_log", fan::vec2(0, std::max(avail.y - input_height, 80.f)), false)) {
       if (messages.empty()) {
-        gui::text_wrapped_disabled(fan::tr("No messages yet. Text, pasted text and files go to everyone in this channel."));
+        gui::empty_state(icon_e::chat, fan::tr("No messages yet"), fan::tr("Text, pasted text and files go to everyone in this channel."));
       }
       std::uint32_t last_from = (std::uint32_t)-1;
       std::int64_t last_time = 0;
@@ -1409,13 +1409,9 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
       if (!near_bottom && !channel_changed) {
         std::string label = chat_new_below > 0 ? (chat_new_below == 1 ? fan::trf("{} new message", 1) : fan::trf("{} new messages", chat_new_below))
           : std::string(fan::tr("Jump to latest"));
-        label += "##chat_jump_latest";
-        f32_t width = gui::calc_text_size(label.substr(0, label.find("##"))).x + gui::get_style().FramePadding.x * 2.f;
         fan::vec2 window_at = gui::get_window_pos();
         fan::vec2 window_size = gui::get_window_size();
-        gui::set_cursor_screen_pos(fan::vec2(window_at.x + (window_size.x - width) * 0.5f,
-          window_at.y + window_size.y - gui::get_frame_height() - 10.f));
-        if (gui::button(label.c_str())) {
+        if (gui::jump_down_button("##chat_jump_latest", label, window_at + fan::vec2(window_size.x * 0.5f, window_size.y - 10.f), chat_new_below > 0)) {
           chat_jump_latest = true;
         }
       }

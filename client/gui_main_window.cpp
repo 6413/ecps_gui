@@ -114,8 +114,15 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         join_channel(channel.channel_id);
       }
       if (hovered && !gui::is_popup_open("##channel_menu")) {
-        gui::set_tooltip(joined ? fan::tr("Click to open, right-click for more") : fan::tr("Double click to join, right-click for more"));
+        // a password channel shows nobody's count until its password is entered (joined) or it is your own
+        std::string tip = joined ? fan::tr("Click to open, right-click for more") : fan::tr("Double click to join, right-click for more");
+        if (!channel.is_password_protected || joined || mine) {
+          tip = (viewers == 1 ? fan::trf("{} viewer", 1) : fan::trf("{} viewers", std::max(viewers, 0))) + "\n" + tip;
+        }
+        gui::set_tooltip(tip);
       }
+      f32_t hot = gui::slide_to("##row_hot", hovered ? 1.f : 0.f);
+      f32_t chosen = gui::slide_to("##row_chosen", is_selected ? 1.f : 0.f);
       if (right_clicked) {
         gui::open_popup("##channel_menu");
       }
@@ -134,25 +141,34 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         });
       }
       auto* list = gui::get_window_draw_list();
-      if (is_selected || hovered) {
-        list->AddRectFilled(at, at + fan::vec2(width, row_height), is_selected ? 0x0effffffu : 0x08ffffffu, 8.f);
+      if (f32_t lit = std::max(hot * 0.6f, chosen); lit > 0.f) {
+        list->AddRectFilled(at, at + fan::vec2(width, row_height), gui::faded(0x0effffffu, lit), 8.f);
       }
-      if (is_selected) {
-        list->AddRectFilled(at + fan::vec2(0, 6.f), at + fan::vec2(3.f, row_height - 6.f), gui::widget_palette.accent_hover, 1.5f);
+      if (chosen > 0.f) {
+        // grows from its middle
+        f32_t half = (row_height * 0.5f - 6.f) * chosen;
+        list->AddRectFilled(at + fan::vec2(0, row_height * 0.5f - half), at + fan::vec2(3.f, row_height * 0.5f + half),
+          gui::faded(gui::widget_palette.accent_hover, chosen), 1.5f);
       }
       f32_t text_y = at.y + (row_height - gui::get_font_size()) * 0.5f;
       // a red dot while someone shares, grey otherwise
       f32_t dot = 4.f;
-      list->AddCircleFilled(fan::vec2(at.x + 14.f, at.y + row_height * 0.5f), dot, live_ns ? 0xff4040ffu : 0x40ffffffu, 12);
-
-      // at the right: how many watch, and for how long it has been live
-      // a password channel shows nobody's count until its password is entered (joined) or it is your own
-      bool locked = channel.is_password_protected && !joined && !mine;
-      std::string right = locked ? std::string() : viewers == 1 ? fan::trf("{} viewer", 1) : fan::trf("{} viewers", std::max(viewers, 0));
+      fan::vec2 dot_at(at.x + 14.f, at.y + row_height * 0.5f);
       if (live_ns) {
-        right = channel_live_time(live_ns) + (right.empty() ? "" : "   ") + right;
+        gui::draw_live_dot(list, dot_at, dot, 0xff4040ffu);
       }
-      f32_t right_width = gui::calc_text_size(right).x;
+      else {
+        list->AddCircleFilled(dot_at, dot, 0x40ffffffu, 12);
+      }
+
+      // at the right: for how long it has been live, and an eye with how many watch. In words in the tooltip
+      bool locked = channel.is_password_protected && !joined && !mine;
+      std::string count = locked ? std::string() : std::to_string(std::max(viewers, 0));
+      std::string live_time = live_ns ? channel_live_time(live_ns) : std::string();
+      f32_t eye = std::round(gui::get_font_size() * 0.9f);
+      f32_t count_width = count.empty() ? 0.f : eye + 6.f + gui::calc_text_size(count).x;
+      f32_t time_width = live_time.empty() ? 0.f : gui::calc_text_size(live_time).x;
+      f32_t right_width = count_width + time_width + (count_width > 0.f && time_width > 0.f ? 14.f : 0.f);
       f32_t name_x = at.x + 28.f;
       f32_t room = std::max(width - (name_x - at.x) - right_width - 18.f, 30.f);
       std::string name = gui::fit_title(channel.name, room);
@@ -203,7 +219,17 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
           gui::draw_icon(list, icon_e::speaker_muted, fan::vec2(after_name + mic * 0.5f, at.y + row_height * 0.5f), mic, 0xff8080ffu);
         }
       }
-      list->AddText(fan::vec2(at.x + width - right_width - 10.f, text_y), 0xff909090u, right.c_str());
+      f32_t right_x = at.x + width - right_width - 10.f;
+      if (!live_time.empty()) {
+        list->AddText(fan::vec2(right_x, text_y), gui::pack_color(gui::screen_color(0xff8a8a)), live_time.c_str());
+      }
+      if (!count.empty()) {
+        // nobody there: fainter, the busy ones stand out
+        std::uint32_t ink = viewers > 0 ? 0xffb0b0b0u : 0xff505050u;
+        f32_t x = at.x + width - count_width - 10.f;
+        gui::draw_icon(list, icon_e::eye, fan::vec2(x + eye * 0.5f, at.y + row_height * 0.5f), eye, ink);
+        list->AddText(fan::vec2(x + eye + 6.f, text_y), ink, count.c_str());
+      }
     
 }
 
@@ -446,6 +472,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
       f32_t row_height = gui::get_frame_height() + 10.f + 2.f;
       f32_t padding = gui::get_style().WindowPadding.y * 2.f;
       f32_t fitted = std::max<std::size_t>(shown.size(), 1) * row_height + padding + 4.f;
+      if (ecps_backend.available_channels.empty()) {
+        fitted = gui::get_font_size() * 13.f; // the words for an empty list, see empty_state
+      }
       f32_t list_height = channels_list_height > 0.f ? channels_list_height : fitted;
       list_height = std::clamp(list_height, std::min(row_height * 2.f + padding, rest * 0.3f), rest * 0.6f);
       f32_t handle = 12.f;
@@ -458,23 +487,21 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         }
         if (ecps_backend.available_channels.empty()) {
           if (!ecps_backend.connected) {
-            gui::text_wrapped_disabled(fan::tr("Not connected to a server"));
-            if (gui::primary_button(fan::tr("Connect to a server"))) {
+            if (gui::empty_state(icon_e::server, fan::tr("Not connected"), fan::tr("Connect to a server to see its channels"), fan::tr("Connect to a server"))) {
               gui_ptr->drop_down_server.toggle_render_server_connect = true;
             }
           }
           else if (ecps_backend.channel_list_received) {
-            gui::text_wrapped_disabled(fan::tr("No channels yet"));
-            if (gui::primary_button(fan::tr("Create a channel"))) {
+            if (gui::empty_state(icon_e::chat, fan::tr("No channels yet"), fan::tr("Make the first one and share your screen in it"), fan::tr("Create a channel"))) {
               gui_ptr->new_channel_popup_requested = true;
             }
           }
           else {
-            gui::text_wrapped_disabled(fan::tr("Loading the channels..."));
+            gui::empty_state(icon_e::refresh, fan::tr("Loading the channels..."));
           }
         }
         else if (shown.empty()) {
-          gui::text_disabled(fan::tr("No channel matches the search"));
+          gui::text_centered_disabled(fan::tr("No channel matches the search"));
         }
       }
       gui::end_child();

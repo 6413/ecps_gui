@@ -317,37 +317,37 @@ struct ecps_gui_t {
     if (updater.state.load() != updater_t::state_e::ready || updater.held.load()) {
       return;
     }
-    fan::vec2 display = gui::get_io().DisplaySize;
-    gui::set_next_window_pos(fan::vec2(display.x - 16.f, display.y - 16.f), gui::cond_always, fan::vec2(1.f, 1.f));
-    if (gui::begin("##update_toast", nullptr, gui::window_flags_no_title_bar | gui::window_flags_no_resize |
-      gui::window_flags_no_move | gui::window_flags_no_saved_settings | gui::window_flags_always_auto_resize |
-      gui::window_flags_no_docking | gui::window_flags_no_focus_on_appearing | gui::window_flags_no_collapse |
-      // above the panels and the stream, it ended up behind them and the restart came unannounced
-      gui::window_flags_topmost)) {
-      gui::text(fan::trf("Update {} is ready", updater.latest()));
-      int seconds = updater.seconds_to_restart();
-      // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
-      if (seconds == 0 && updater.waits_for_focus()) {
-        gui::text_disabled(fan::tr("Restarts when you come back to this window"));
-      }
-      else {
-        gui::text_disabled(fan::trf("Restarting in {} s", seconds));
-      }
-      if (gui::primary_button(fan::tr("Restart now##update_toast"))) {
-        updater.restart();
-      }
-      gui::same_line();
-      if (gui::button(fan::tr("Later##update_toast"))) {
-        updater.held.store(true);
-        fan::print("update: ready, restart later from About");
-      }
+    int seconds = updater.seconds_to_restart();
+    // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
+    bool waits = seconds == 0 && updater.waits_for_focus();
+    // above the panels and the stream, it ended up behind them and the restart came unannounced
+    if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {} is ready", updater.latest()),
+      waits ? std::string(fan::tr("Restarts when you come back to this window")) : fan::trf("Restarting in {} s", seconds),
+      waits ? -1.f : updater.restart_time_left())) {
+      return;
     }
-    gui::end();
+    if (gui::primary_button(fan::tr("Restart now##update_toast"))) {
+      updater.restart();
+    }
+    gui::same_line();
+    if (gui::button(fan::tr("Later##update_toast"))) {
+      updater.held.store(true);
+      fan::print("update: ready, restart later from About");
+    }
+    gui::end_corner_card();
   }
 
   // every key set in Keybinds, in one window: F1
   void render_shortcuts() {
-    if (!show_shortcuts) {
+    bool open = gui::is_popup_open("##ecps_shortcuts");
+    if (!show_shortcuts && !open) {
+      return;
+    }
+    if (!open) {
+      gui::open_dialog("##ecps_shortcuts");
+    }
+    if (!gui::begin_dialog("##ecps_shortcuts", icon_e::gear, fan::tr("Shortcuts"), fan::tr("Change them in Settings > Keybinds"))) {
+      show_shortcuts = false;
       return;
     }
     auto& actions = engine.get_input_action();
@@ -361,23 +361,32 @@ struct ecps_gui_t {
       }
     }
     std::sort(rows.begin(), rows.end());
-    fan::vec2 display = gui::get_io().DisplaySize;
-    gui::set_next_window_pos(fan::vec2(display.x * 0.5f, display.y * 0.5f), gui::cond_appearing, fan::vec2(0.5f, 0.5f));
-    if (gui::begin(fan::tr("Shortcuts###ecps_shortcuts"), &show_shortcuts, gui::window_flags_no_collapse |
-      gui::window_flags_no_saved_settings | gui::window_flags_always_auto_resize | gui::window_flags_no_docking)) {
-      f32_t name_width = 0.f;
-      for (const auto& row : rows) {
-        name_width = std::max(name_width, gui::calc_text_size(row.first).x);
+    // a line for each, what it does at the left and its keys at the right. Longer than the window: it scrolls
+    f32_t row_height = std::round(gui::get_font_size() * 2.2f);
+    f32_t height = std::min((f32_t)rows.size() * row_height, gui::get_io().DisplaySize.y * 0.55f);
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(0.f, 0.f));
+    if (gui::begin_child("##shortcut_rows", fan::vec2(0.f, height), false)) {
+      f32_t width = gui::get_content_region_avail().x;
+      for (const auto& [name, keys] : rows) {
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        auto* list = gui::get_window_draw_list();
+        list->AddText(at + fan::vec2(0.f, std::round((row_height - gui::get_text_line_height()) * 0.5f)), gui::get_color_u32(gui::col_text), name.c_str());
+        gui::set_cursor_screen_pos(at + fan::vec2(width - gui::key_caps_width(keys), std::round((row_height - gui::get_font_size() * 1.5f) * 0.5f)));
+        gui::key_caps(keys);
+        list->AddLine(at + fan::vec2(0.f, row_height - 1.f), at + fan::vec2(width, row_height - 1.f), gui::tone::line, 1.f);
+        gui::set_cursor_screen_pos(at + fan::vec2(0.f, row_height));
       }
-      for (const auto& row : rows) {
-        gui::text(row.first);
-        gui::same_line(name_width + 30.f);
-        gui::text_disabled(row.second);
-      }
-      gui::spacing();
-      gui::text_disabled(fan::tr("Change them in Settings > Keybinds"));
+      gui::dummy(fan::vec2(0.f, 0.f));
     }
-    gui::end();
+    gui::end_child();
+    gui::pop_style_var();
+    if (gui::dialog_buttons(fan::tr("Close"), nullptr) != gui::dialog_answer_e::none) {
+      show_shortcuts = false;
+    }
+    if (!show_shortcuts) {
+      gui::close_current_popup();
+    }
+    gui::end_dialog();
   }
 
   void set_fullscreen_stream(bool on) {
