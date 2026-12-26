@@ -472,6 +472,12 @@ struct top_bar_t {
             gui::text_wrapped_disabled(fan::tr("Downloads it from GitHub, replaces the files next to this exe and restarts. Your settings are kept"));
           }
         }
+        else if (updater_t::from_server) {
+          if (gui::primary_button(fan::tr("Update now"))) {
+            updater.start_update();
+          }
+          gui::text_wrapped_disabled(fan::tr("Loads the page again. A stream you share ends, the voice chat is cut off for a moment"));
+        }
         else if (updater_t::installer() == "pacman") {
           gui::text_wrapped_disabled(fan::tr("Update it the way it was installed: in the ecps_gui/arch folder run makepkg -si"));
         }

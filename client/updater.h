@@ -92,8 +92,11 @@ struct updater_t {
   static std::string installer() {
     return build_info("installer");
   }
+  // in a browser: the server it came from updates it, opening it again gets the new one. Never by itself, a call or a
+  // share would end
+  static constexpr bool from_server = !fan::can_start_programs;
   static bool self_updates() {
-    return can_install && installer().empty();
+    return can_install && !from_server && installer().empty();
   }
 
   std::string latest() {
@@ -108,6 +111,9 @@ struct updater_t {
 
   // what this build is, and so what an update check compares: commits from a Nix build, else the number
   std::string build_label() {
+    if (from_server) {
+      return fan::tr("The server you opened this from keeps it up to date");
+    }
     std::string ecps = build_info("ecps");
     std::string fan = build_info("fan");
     if (!windows && is_commit(ecps)) {
@@ -336,6 +342,21 @@ struct updater_t {
     }
     state = state_e::checking;
     std::thread([this] {
+      if (from_server) {
+        std::string there = fan::program_on_server();
+        std::lock_guard<std::mutex> lock(mutex);
+        if (there.empty()) {
+          error_text = fan::tr("The server did not answer");
+          state = state_e::failed;
+          return;
+        }
+        if (opened_program.empty()) {
+          opened_program = there;
+        }
+        latest_version = fan::tr("a new version is on the server");
+        state = there != opened_program ? state_e::available : state_e::up_to_date;
+        return;
+      }
       // a Nix build knows the commits it was made from, then any push to ecps_gui or fan counts as an
       // update, no version bump needed. Anything else compares the number in version.h
       std::string built_ecps = build_info("ecps");
@@ -412,6 +433,10 @@ struct updater_t {
 
   // Linux: build the new release in the background
   void start_update() {
+    if (from_server && state.load() == state_e::available) {
+      fan::open_program_again();
+      return;
+    }
     if (!self_updates() || state.load() != state_e::available) {
       return;
     }
@@ -449,11 +474,31 @@ struct updater_t {
   // count against the 60 an hour its API allows without an account (the API is what check() reads); only when one
   // of them shows something new does the full check() run. A background look that fails changes nothing on screen
   void auto_check() {
-    // without curl, git or nix there is nothing to look with, and nothing to install
-    if (!fan::can_start_programs) {
+    auto now = std::chrono::steady_clock::now();
+    if (from_server) {
+      // no curl, git or nix there: the server is asked, once right away for what this one is, then every minute
+      state_e current = state.load();
+      if (now < next_auto_check || auto_check_running.load() || (current != state_e::idle && current != state_e::up_to_date && current != state_e::failed)) {
+        return;
+      }
+      next_auto_check = now + std::chrono::minutes(1);
+      auto_check_running = true;
+      std::thread([this] {
+        std::string there = fan::program_on_server();
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          if (!there.empty() && opened_program.empty()) {
+            opened_program = there;
+          }
+          else if (!there.empty() && there != opened_program) {
+            latest_version = fan::tr("a new version is on the server");
+            state = state_e::available;
+          }
+        }
+        auto_check_running = false;
+      }).detach();
       return;
     }
-    auto now = std::chrono::steady_clock::now();
     if (auto_check_running.load() || now < next_auto_check) {
       return;
     }
@@ -1527,6 +1572,7 @@ private:
   std::vector<release_notes_t> brought_changes;
   std::string brought_from;
   std::string latest_version;
+  std::string opened_program; // from_server: which one this is, as the server names it
   std::string error_text;
   std::string built_path;
   std::chrono::steady_clock::time_point last_poll;

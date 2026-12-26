@@ -16,7 +16,6 @@ exec > >(tee -a /var/log/ecps-setup.log) 2>&1
 echo "=== ecps server setup $(date)"
 
 PORT=43254
-FLAKE=github:6413/ecps_gui
 WEB=1
 
 case "$(uname -m)" in
@@ -54,26 +53,8 @@ if [ ! -x /nix/var/nix/profiles/default/bin/nix ]; then
 fi
 NIX=/nix/var/nix/profiles/default/bin/nix
 
-# ---- the update command: builds the newest server and restarts it
-cat > /usr/local/bin/ecps-server-update <<EOF
-#!/bin/bash
-set -euo pipefail
-echo "building the ecps server from $FLAKE (the first build takes a while)"
-# the repo has no flake.lock, nix makes one for the build and must not try to write it back to GitHub
-$NIX build --refresh --no-write-lock-file "$FLAKE#ecps-server" --out-link /opt/ecps/server
-# SELinux (Oracle Linux) only lets systemd start programs labelled as programs
-if command -v getenforce >/dev/null && [ "\$(getenforce)" = "Enforcing" ]; then
-  chcon -t bin_t "\$(readlink -f /opt/ecps/server/bin/ecps-server)" || true
-fi
-echo "done: \$(readlink -f /opt/ecps/server)"
-# the web page ships with the server: the same commit, updated together, and the server starts it. Its update
-# restarts the server once both are new
-if [ -x /usr/local/bin/ecps-web-update ]; then
-  /usr/local/bin/ecps-web-update
-else
-  systemctl restart ecps-server 2>/dev/null || true
-fi
-EOF
+# ---- the update command: the newest server, ready made or built here, and the page
+curl -sfL --retry 5 https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-server-update.sh -o /usr/local/bin/ecps-server-update
 chmod +x /usr/local/bin/ecps-server-update
 # sudo on Oracle Linux does not look in /usr/local/bin, a link where it does look
 ln -sf /usr/local/bin/ecps-server-update /usr/bin/ecps-server-update

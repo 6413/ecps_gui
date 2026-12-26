@@ -162,6 +162,10 @@
   std::uint32_t auto_join_session = 0;
   std::chrono::steady_clock::time_point next_auto_join_list;
   std::unordered_map<std::string, std::chrono::steady_clock::time_point> auto_join_tried;
+  // our own channel from before the connection was lost: gone back into when the server still has it, also without
+  // "Open automatically". Not looked for longer than two minutes
+  std::string reopen_own;
+  std::chrono::steady_clock::time_point reopen_own_until;
   // channels left by hand: nothing joins them by itself again (auto join, Open automatically, an update's rejoin)
   // until they are joined by hand or the program starts again. The settings stay as they are
   std::unordered_set<std::string> left_channels;

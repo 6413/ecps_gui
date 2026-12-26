@@ -720,6 +720,12 @@ inline struct ecps_backend_t {
       }
       for (const auto& joined : channel_info) {
         if (joined.is_own) {
+          // our own: the server keeps it over a restart, without us in it a link to it led to nobody
+          for (const auto& channel : available_channels) {
+            if (channel.channel_id.i == joined.channel_id.i) {
+              own_after_reconnect = channel.name;
+            }
+          }
           continue;
         }
         for (const auto& channel : available_channels) {
@@ -1070,6 +1076,7 @@ inline struct ecps_backend_t {
   // filled when the connection is lost, taken by the gui (resume_join) to join them again
   std::mutex rejoin_mutex;
   std::vector<std::string> rejoin_after_reconnect;
+  std::string own_after_reconnect; // our own channel we were in
   // channels joined by themselves (auto join, going back after a reconnect): a password error there asks nothing
   std::unordered_set<std::uint32_t> quiet_joins;
 

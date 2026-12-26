@@ -88,16 +88,10 @@ EOF
 chmod +x /usr/local/bin/ecps-web-update
 ln -sf /usr/local/bin/ecps-web-update /usr/bin/ecps-web-update
 
-# ---- the web page ships with the server: the server's update command updates the page too (a server set up before
-# the page has a command without that), and ecps-update is a shorter name for it
-if [ -f /usr/local/bin/ecps-server-update ] && ! grep -q ecps-web-update /usr/local/bin/ecps-server-update; then
-  cat >> /usr/local/bin/ecps-server-update <<'EOF'
-# the web page ships with the server: the same commit, updated together
-if [ -x /usr/local/bin/ecps-web-update ]; then
-  /usr/local/bin/ecps-web-update
-fi
-EOF
-fi
+# ---- the server's update command updates the page too, with the same commit (a server set up before has an older one
+# that compiles everything), and ecps-update is a shorter name for it
+curl -sfL --retry 5 https://raw.githubusercontent.com/6413/ecps_gui/main/nix/oracle-server-update.sh -o /usr/local/bin/ecps-server-update
+chmod +x /usr/local/bin/ecps-server-update
 cat > /usr/local/bin/ecps-update <<'EOF'
 #!/bin/bash
 exec /usr/local/bin/ecps-server-update "$@"

@@ -585,6 +585,11 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         }
       }
       ecps_backend.rejoin_after_reconnect.clear();
+      if (!ecps_backend.own_after_reconnect.empty()) {
+        reopen_own = std::exchange(ecps_backend.own_after_reconnect, {});
+        reopen_own_until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+        auto_host_next_try = {};
+      }
       std::string reshare = std::move(ecps_backend.reshare_after_reconnect);
       ecps_backend.reshare_after_reconnect.clear();
       if (!reshare.empty() && !left_channels.count(reshare)) {
@@ -626,7 +631,10 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         remember_last_channel(*joined);
       }
     }
-    if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host) {
+    if (!reopen_own.empty() && (left_channels.count(reopen_own) || std::chrono::steady_clock::now() > reopen_own_until)) {
+      reopen_own.clear();
+    }
+    if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host && reopen_own.empty()) {
       return;
     }
     // a channel asked for its password: no joins without it meanwhile, their failures would cancel the one with it
@@ -665,17 +673,22 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
 
     // Our own channel, "Open automatically": once the server's list is here, joined back when it still has it (it
     // keeps a channel its host left), made again when it doesn't. Not while an update's own resume does the same
-    if (auto_host && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
+    if ((auto_host || !reopen_own.empty()) && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
       bool have_own = false;
       for (const auto& channel : ecps_backend.channel_info) {
         have_own |= ecps_backend.is_hosting_channel(channel.channel_id);
       }
-      std::string own_name = auto_host_target();
+      if (have_own) {
+        reopen_own.clear();
+      }
+      std::string own_name = reopen_own.empty() ? auto_host_target() : reopen_own;
       if (!have_own && !left_channels.count(own_name)) {
         auto_host_next_try = now + std::chrono::seconds(6);
         const ecps_backend_t::channel_list_info_t* kept = nullptr;
+        bool listed = false;
         for (const auto& channel : ecps_backend.available_channels) {
           bool someone_hosts = channel.host_session_id.i != decltype(channel.host_session_id.i)(-1);
+          listed |= channel.name == own_name;
           if (channel.name == own_name && !someone_hosts) {
             kept = &channel;
           }
@@ -693,7 +706,8 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
             }
           });
         }
-        else {
+        // still there with a host: the session we had before, until the server lets go of it. The next try finds it free
+        else if (auto_host && (reopen_own.empty() || !listed)) {
           // made again under the name it had (the new-channel name may be another channel's)
           backend_queue([this, own_name]() -> fan::event::task_t {
             ecps_backend.own_channel_title = own_name;

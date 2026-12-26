@@ -784,6 +784,7 @@ void evio_udp_cb(EV_t* listener, EV_event_t* evio_udp, uint32_t flag) {
 
 int main(int argc, char** argv) {
   fan::print(std::string("ecps server v") + ecps_version);
+  std::fflush(stdout); // into a file or a pipe it would wait for a full buffer: an update looks for this line
   uint16_t port = 43254;
   if (argc != 2) {
     fan::print("usage:a.exe <port number>");
