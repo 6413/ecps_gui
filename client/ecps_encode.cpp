@@ -103,7 +103,11 @@ void run_encode_thread() {
     constexpr uint64_t second = 1'000'000'000ull;
     uint64_t now = fan::event::now();
     bool automatic = rt->ecps_gui.stream_settings.bitrate_mode == 0;
-    int most = std::max(usual, (int)(rt->ecps_gui.stream_settings.max_bitrate_mbps * 1e6f));
+    int most = (int)(rt->ecps_gui.stream_settings.max_bitrate_mbps * 1e6f);
+    if (automatic) {
+      usual = std::min(usual, most);
+    }
+    most = std::max(usual, most);
     auto mbps = [](int bits) { return fan::number_text(bits / 1e6, 1); };
     int current = automatic ? std::clamp(quality.bitrate, usual, most) : usual;
 
@@ -185,8 +189,9 @@ void run_encode_thread() {
     ecps_backend.share_intra_refresh.store(encoder.uses_intra_refresh(), std::memory_order_relaxed);
     bool lossless = rt->ecps_gui.lossless;
     // Automatic: worked out here every time, so it is right however the size, the frame rate or the mode changed
+    // The rate a picture needs is that of its video, everything else counts with all that goes out (send_limit_t)
     int chosen = !lossless && rt->ecps_gui.stream_settings.bitrate_mode == 0 ?
-      (int)dynamic_config_t::get_adaptive_bitrate() : rt->screen_encoder.config_.bitrate;
+      (int)(dynamic_config_t::get_adaptive_bitrate() * send_limit_t::overhead) : rt->screen_encoder.config_.bitrate;
     if (!lossless) {
       chosen = follow_quality(chosen);
       scale = congestion.scale.load(std::memory_order_relaxed);
@@ -209,9 +214,10 @@ void run_encode_thread() {
     // every frame, several times the bitrate
     static uint64_t bitrate_set_at = 0;
     int active = encoder.active_bitrate();
-    if (active > 0 && std::abs(active - wanted) > wanted / 50 && now - bitrate_set_at >= 500'000'000ull) {
+    int video = (int)(wanted / send_limit_t::overhead);
+    if (active > 0 && std::abs(active - video) > video / 50 && now - bitrate_set_at >= 500'000'000ull) {
       bitrate_set_at = now;
-      encoder.set_active_bitrate(wanted);
+      encoder.set_active_bitrate(video);
     }
     // the log: a cut, a burst that was let pass, and being back at the full bitrate. Not every step back up
     static uint32_t told_cuts = 0, told_bursts = 0;
@@ -320,7 +326,7 @@ void run_encode_thread() {
       limit.reset();
       return true;
     }
-    bool ok = limit.allows(bitrate, now);
+    bool ok = limit.allows(bitrate / send_limit_t::overhead, now);
     if (limit.kept + limit.left_out >= 300) {
       // a few after a keyframe are nothing to tell
       if (limit.left_out >= 60 && now - told_at > 30'000'000'000ull) {

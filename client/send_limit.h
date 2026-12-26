@@ -7,7 +7,10 @@ struct send_limit_t {
   // this much may go out ahead: a keyframe is several frames' worth, and the encoder keeps to an eighth of a second
   static constexpr double burst_seconds = 0.35;
   // the encoder is a percent or two over the bitrate by itself: no reason to leave a frame out now and then
-  static constexpr double slack = 1.05;
+  static constexpr double slack = 1.02;
+  // The bitrate somebody picks is all that goes out: the video, a tenth more of repair packets (stream_fec_t) and the
+  // packets' headers. The encoder gets what is left for the video
+  static constexpr double overhead = 1.14;
 
   double ahead_bits = 0;   // sent and not yet covered by the bitrate
   std::uint64_t at = 0;    // ns
@@ -16,7 +19,7 @@ struct send_limit_t {
   void reset() {
     *this = {};
   }
-  // before each frame, bits a second and ns. False: leave this frame out
+  // before each frame, bits a second for the video and ns. False: leave this frame out
   bool allows(double bitrate, std::uint64_t now) {
     if (at && now > at) {
       ahead_bits = std::max(0.0, ahead_bits - bitrate * slack * ((now - at) / 1e9));

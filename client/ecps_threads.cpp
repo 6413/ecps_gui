@@ -528,13 +528,12 @@ fan::event::runv_t<bool> network_tick() {
     rate_window_bytes = total;
     rate_window_start = ctime;
   }
-  // and a tenth more for the repair packets sent after each frame (stream_fec_t)
-  // The target is what the encoder is set to now: lowered for viewers who lose packets, the pace has to go down too
+  // The target counts the repair packets sent after each frame (stream_fec_t), what the encoder made doesn't. It is what the encoder is set to now: lowered for viewers who lose packets, the pace has to go down too
   double target_bps = ecps_backend.share_bitrate_now.load(std::memory_order_relaxed);
   if (target_bps <= 0) {
     target_bps = rt->screen_encoder.config_.bitrate;
   }
-  double pace_bps = std::max(target_bps, encoder_bps) * 1.12;
+  double pace_bps = std::max(target_bps, encoder_bps * 1.12);
 
   double seconds_elapsed = static_cast<double>(DeltaTime) / 1000000000.0;
   // A big frame (a keyframe, or the first after a still screen: 640 KB at 30 Mb/s) is spread out. It went out on credit
