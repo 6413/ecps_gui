@@ -138,11 +138,13 @@ struct Protocol {
 
   enum class KickedFromChannel_Reason_t : uint8_t {
     Unknown,
-    ChannelIsClosed
+    ChannelIsClosed,
+    Removed /* by the host */
   };
   inline static const char* KickedFromChannel_Reason_String[] = {
     "Unknown",
-    "ChannelIsClosed"
+    "ChannelIsClosed",
+    "Removed"
   };
 
   enum class JoinChannel_Error_Reason_t : uint8_t {
@@ -150,15 +152,25 @@ struct Protocol {
     InvalidChannelID,
     PasswordRequired,
     WrongPassword,
-    LinkInactive
+    LinkInactive,
+    TooManyTries, /* wrong passwords: not looked at for a while, right or wrong */
+    Removed,      /* the host put this one out a moment ago */
+    ChannelLimit  /* no more channels for this one, or on this server */
   };
   inline static const char* JoinChannel_Error_Reason_String[] = {
     "InvalidChannelType",
     "InvalidChannelID",
     "PasswordRequired",
     "WrongPassword",
-    "LinkInactive"
+    "LinkInactive",
+    "TooManyTries",
+    "Removed",
+    "ChannelLimit"
   };
+  static const char* JoinChannel_Error_Text(JoinChannel_Error_Reason_t Reason) {
+    std::size_t i = (std::size_t)Reason;
+    return i < std::size(JoinChannel_Error_Reason_String) ? JoinChannel_Error_Reason_String[i] : "Unknown";
+  }
   static constexpr std::size_t ChannelPasswordMax = 64;
   // the secret in a stream link, and the server's own web address the link starts with
   static constexpr std::size_t LinkKeySize = 16;
@@ -299,6 +311,13 @@ struct ProtocolUDP {
       Protocol_ChannelSessionID_t ChannelSessionID;
       uint8_t On;
       uint8_t Key[Protocol::LinkKeySize];
+    );
+    /* the host puts Target out of its channel, who can't come back for ten minutes. Over udp like the delete, an
+       older server ignores it, and sent again until Target is gone from the list */
+    __dme(Channel_Remove,
+      Protocol_ChannelID_t ChannelID;
+      Protocol_ChannelSessionID_t ChannelSessionID;
+      Protocol_SessionID_t Target;
     );
   }C2S;
   struct S2C_t : __dme_inherit(S2C_t) {

@@ -28,7 +28,7 @@ void Profile_SessionClosed(Protocol_SessionID_t SessionID){
   g_ProfileAware.erase((uint32_t)SessionID.i);
 }
 
-void Profile_Save(){
+void Profile_Write(){
   std::string temporary = std::string(ProfileStateFile) + ".tmp";
   std::FILE *file = std::fopen(temporary.c_str(), "wb");
   if(!file){
@@ -53,11 +53,7 @@ void Profile_Save(){
   std::fflush(file);
   bool closed = std::fclose(file) == 0;
   if(ok && closed){
-    std::remove(ProfileStateFile);
-    if(std::rename(temporary.c_str(), ProfileStateFile) != 0){
-      fan::print("profiles: can't replace", ProfileStateFile);
-      std::remove(temporary.c_str());
-    }
+    State_Replace(temporary, ProfileStateFile);
   }
   else{
     std::remove(temporary.c_str());
@@ -104,6 +100,7 @@ void Profile_Load(){
   std::fclose(file);
   if(!ok){
     fan::print("profiles: could not read", ProfileStateFile);
+    State_KeepBroken(ProfileStateFile);
     return;
   }
   g_Profiles = std::move(profiles);
@@ -167,7 +164,8 @@ void Profile_Query(Protocol_SessionID_t SessionID, uint8_t Kind, Protocol_Channe
       break;
     }
     case Protocol::ProfileKind_Message:{
-      if(IsChannelInvalid(ChannelID)){
+      /* who wrote in a channel is told only to those in it */
+      if(!ScreenShare_IsMember(SessionID, ChannelID)){
         break;
       }
       auto Channel = &g_pile->ChannelList[ChannelID];
@@ -241,7 +239,7 @@ void Profile_Set(Protocol_SessionID_t SessionID, const Protocol_C2S_t::Profile_S
     Profile.Bio = std::move(Bio);
     Profile.Picture = std::move(Upload.Data);
     ++Profile.Revision;
-    Profile_Save();
+    State_Changed(StateFile_Profiles);
   }
   g_ProfileUploads.erase(Id);
   /* the one who set it learns its id now; the others that it changed */

@@ -43,10 +43,18 @@ void Link_Tell(Protocol_SessionID_t SessionID, Protocol_ChannelID_t ChannelID, b
   Session::WriteCommand(SessionID, 0, Protocol_S2C_t::Channel_Link, rest);
 }
 
-/* came into this channel by a link */
-bool Link_IsGuest(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID){
-  auto Session = &g_pile->SessionList[SessionID];
-  return Session->CameByLink && Session->CameToChannel == ChannelID.i;
+/* came into this channel by a link. Kept with the channel: a second link into another one doesn't make it a full
+   member of the first */
+bool Link_IsGuest(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID, const std::array<uint8_t, 32>* Hash = nullptr){
+  auto Channel = &g_pile->ChannelList[ChannelID];
+  for(auto nr = Channel->SessionList.GetNodeFirst(); nr != Channel->SessionList.dst;){
+    auto n = Channel->SessionList.GetNodeByReference(nr);
+    if(n->data.SessionID == SessionID){
+      return n->data.ByLink && (!Hash || n->data.ByHash == *Hash);
+    }
+    nr = n->NextNodeReference;
+  }
+  return false;
 }
 
 Channel_ScreenShare_Data_t* Link_Channel(Protocol_ChannelID_t ChannelID){
@@ -181,8 +189,7 @@ void Link_End(Protocol_ChannelID_t ChannelID, const std::array<uint8_t, 32>& Has
     auto _nr = n->NextNodeReference;
     Protocol_SessionID_t GuestID = n->data.SessionID;
     auto Guest = &g_pile->SessionList[GuestID];
-    if(Link_IsGuest(ChannelID, GuestID) && Guest->CameByHash == Hash){
-      Guest->CameByLink = false;
+    if(Link_IsGuest(ChannelID, GuestID, &Hash)){
       if(Guest->Watching && Guest->WatchChannel == ChannelID.i){
         Guest->Watching = 0;
       }
@@ -262,7 +269,7 @@ void Link_Set(Protocol_SessionID_t SessionID, Protocol_ChannelID_t ChannelID, co
   for(auto nr = Channel->SessionList.GetNodeFirst(); nr != Channel->SessionList.dst;){
     auto n = Channel->SessionList.GetNodeByReference(nr);
     Protocol_SessionID_t GuestID = n->data.SessionID;
-    if(Link_IsGuest(ChannelID, GuestID) && g_pile->SessionList[GuestID].CameByHash == Hash){
+    if(Link_IsGuest(ChannelID, GuestID, &Hash)){
       Link_Tell(GuestID, ChannelID, true, SessionID);
     }
     nr = n->NextNodeReference;

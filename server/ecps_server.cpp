@@ -1,4 +1,5 @@
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -14,6 +15,9 @@
 #include <map>
 #include <unordered_set>
 #if !defined(_WIN32)
+  #include <arpa/inet.h>
+  #include <netinet/in.h>
+  #include <sys/socket.h>
   #include <sys/stat.h>
   #include <unistd.h>
 #endif
@@ -43,6 +47,7 @@ import fan.network.crypto;
 import fan.network.web_relay;
 
 #include "web_page.h"
+#include "password_guard.h"
 
 #include "Base.h"
 #include "../client/version.h"
@@ -116,6 +121,8 @@ struct voice_stats_t {
   }
 }g_voice_stats;
 
+#include "udp_batch.h"
+
 template <typename T>
 void
 UDP_send(
@@ -127,7 +134,12 @@ UDP_send(
   IO_size_t size
 ) {
   auto Session = &g_pile->SessionList[SessionID];
+#if defined(__linux__)
+  uint8_t Own[2048];
+  uint8_t* buffer = g_UdpBatch.Collecting ? g_UdpBatch.Next() : Own;
+#else
   uint8_t buffer[2048];
+#endif
   auto BasePacket = (ProtocolUDP::BasePacket_t*)buffer;
   BasePacket->SessionID = SessionID;
   BasePacket->ID = ID;
@@ -141,17 +153,18 @@ UDP_send(
   if (!TotalSize) {
     return;
   }
-  IO_ssize_t r = NET_sendto(&g_pile->udp, buffer, TotalSize, &Session->UDP.Address);
-  if (r != TotalSize) {
-    if (r == 0) {
-      fan::print_throttled("UDP send buffer full, backing off\r\n");
-    }
-    else {
-      fan::print_throttled("[INTERNAL ERROR] NET_sendto failed. wanted " + std::to_string(TotalSize) + " got " + std::to_string(r));
-    }
+#if defined(__linux__)
+  if (g_UdpBatch.Collecting) {
+    g_UdpBatch.Commit(TotalSize, Session->UDP.Address);
+    return;
   }
+#endif
+  UDP_SendNow(buffer, TotalSize, &Session->UDP.Address);
 }
 
+static password_guard_t g_PasswordGuard;
+
+#include "state_file.h"
 #include "channel.h"
 
 #include "Session.h"
@@ -392,7 +405,10 @@ bool IsInputLineDone(uint8_t** buffer, uintptr_t* size) {
       *size -= i + 1;
       return 1;
     }
-    g_pile->Input[g_pile->InputSize++] = (*buffer)[i];
+    // a longer line is cut, nothing said it ends
+    if (g_pile->InputSize < sizeof(g_pile->Input)) {
+      g_pile->Input[g_pile->InputSize++] = (*buffer)[i];
+    }
   }
   return 0;
 }
@@ -482,17 +498,13 @@ void track_server_packet(Protocol_SessionID_t host_session_id,
   }
 }
 
-// reads and handles one datagram, false when the socket has nothing more
-static bool udp_read_one() {
-  uint8_t buffer[0x800];
-  NET_addr_t dstaddr;
-  IO_ssize_t size = NET_recvfrom(&g_pile->udp, buffer, sizeof(buffer), &dstaddr);
-  if (size < 0) {
-    return false;
-  }
+static constexpr IO_ssize_t UdpPacketMax = 0x800;
+
+// handles one datagram, false when it may have been an empty read of a socket with nothing more
+static bool udp_handle(uint8_t* buffer, IO_ssize_t size, const NET_addr_t& dstaddr) {
   ++g_udp_stats.received;
   g_udp_stats.report();
-  if (size == sizeof(buffer)) {
+  if (size == UdpPacketMax) {
     fan::print_throttled("udp packet too big, dropping\r\n");
     return true;
   }
@@ -694,6 +706,18 @@ static bool udp_read_one() {
     Link_Set(SessionID, RestPacket->ChannelID, RestPacket->Key, RestPacket->On != 0);
     break;
   }
+  case ProtocolUDP::C2S_t::Channel_Remove: {
+    auto RestPacket = (ProtocolUDP::C2S_t::Channel_Remove_t*)&BasePacket[1];
+    IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
+    if (RestPacketSize < sizeof(*RestPacket)) {
+      break;
+    }
+    if (IsAnythingInvalid(SessionID, RestPacket->ChannelID, RestPacket->ChannelSessionID) == true) {
+      break;
+    }
+    ScreenShare_Remove(RestPacket->ChannelID, SessionID, RestPacket->Target);
+    break;
+  }
   case ProtocolUDP::C2S_t::Session_AuthorKey: {
     auto RestPacket = (ProtocolUDP::C2S_t::Session_AuthorKey_t*)&BasePacket[1];
     IO_size_t RestPacketSize = size - sizeof(ProtocolUDP::BasePacket_t);
@@ -704,8 +728,12 @@ static bool udp_read_one() {
     std::array<uint8_t, 32> Hash;
     if (fan::network::crypto::hkdf(RestPacket->Key, sizeof(RestPacket->Key),
       g_pile->StaticPrivate.data(), g_pile->StaticPrivate.size(), "ecps chat author", Hash.data(), Hash.size())) {
+      bool New = !Session->HasAuthorKey || Session->AuthorHash != Hash;
       Session->AuthorHash = Hash;
       Session->HasAuthorKey = true;
+      if (New && Channel_AuthorKnown(SessionID)) {
+        Channel_BroadcastChannelList();
+      }
     }
     break;
   }
@@ -776,10 +804,23 @@ static bool udp_read_one() {
   return true;
 }
 
+#if !defined(__linux__)
+static bool udp_read_one() {
+  uint8_t buffer[UdpPacketMax];
+  NET_addr_t dstaddr;
+  IO_ssize_t size = NET_recvfrom(&g_pile->udp, buffer, sizeof(buffer), &dstaddr);
+  return size >= 0 && udp_handle(buffer, size, dstaddr);
+}
+#endif
+
 void evio_udp_cb(EV_t* listener, EV_event_t* evio_udp, uint32_t flag) {
   // a stream is hundreds of packets a second, one loop iteration per packet would be most of the work.
   // The limit lets tcp and the timers run between bursts
+#if defined(__linux__)
+  g_UdpBatch.Receive(4, udp_handle);
+#else
   for (uint32_t i = 0; i < 64 && udp_read_one(); ++i) {}
+#endif
 }
 
 int main(int argc, char** argv) {
@@ -791,7 +832,12 @@ int main(int argc, char** argv) {
     fan::print("defaulting to port:", port);
   }
   else {
-    port = std::stoul(argv[1]);
+    int given = std::atoi(argv[1]);
+    if (given <= 0 || given > 65535) {
+      fan::print("not a port number:", argv[1]);
+      return 1;
+    }
+    port = (uint16_t)given;
   }
 
   g_pile = new pile_t;
@@ -810,6 +856,7 @@ int main(int argc, char** argv) {
   Profile_Load();
 
   EV_open(&g_pile->listener);
+  State_Open(g_pile->listener.loop);
 
   EV_event_t evio_stdin;
   IO_fd_t fd_stdin;
@@ -845,6 +892,18 @@ int main(int argc, char** argv) {
   if (NET_setsockopt(&g_pile->udp, NET_SOL_SOCKET, NET_SO_RCVBUF, 8388608) < 0) {
     WriteInformation("Failed to set SO_RCVBUF\r\n");
   }
+#if defined(__linux__)
+  // past the limit when run as root. Linux says yes and gives less otherwise, and doubles what it gives
+  {
+    int wanted = 8388608, given = 0;
+    socklen_t given_size = sizeof(given);
+    setsockopt(g_pile->udp.fd.fd, SOL_SOCKET, SO_RCVBUFFORCE, &wanted, sizeof(wanted));
+    setsockopt(g_pile->udp.fd.fd, SOL_SOCKET, SO_SNDBUFFORCE, &wanted, sizeof(wanted));
+    if (getsockopt(g_pile->udp.fd.fd, SOL_SOCKET, SO_RCVBUF, &given, &given_size) == 0 && given / 2 < 1 << 20) {
+      fan::print("only", given / 2048, "KB of room for datagrams, packets can get lost here. More: sudo sysctl -w net.core.rmem_max=8388608");
+    }
+  }
+#endif
 
   NET_addr_t udpaddr;
   udpaddr.ip = NET_INADDR_ANY;

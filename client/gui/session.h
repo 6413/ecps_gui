@@ -52,6 +52,7 @@
 
   bool password_popup_open = false;
   bool password_popup_wrong = false;
+  bool password_popup_too_many = false;
   ecps_backend_t::Protocol_ChannelID_t password_popup_channel{ (uint16_t)-1 };
   std::string password_popup_name;
   std::string password_input;

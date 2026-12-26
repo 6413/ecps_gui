@@ -76,4 +76,10 @@ if [ -d $page/.git ]; then
   git -C $page reset -q --hard FETCH_HEAD
   echo "web page: $(git -C $page log -1 --format='%h %s' | cut -c1-80)"
 fi
+# the server asks for 8 MB of room for datagrams, Linux gives 208 KB of it by default: a keyframe or two, what comes
+# while the server is busy with something else is lost
+if [ ! -f /etc/sysctl.d/60-ecps.conf ]; then
+  printf 'net.core.rmem_max = 8388608\nnet.core.wmem_max = 8388608\n' > /etc/sysctl.d/60-ecps.conf
+  sysctl -q -p /etc/sysctl.d/60-ecps.conf || true
+fi
 systemctl restart ecps-server 2>/dev/null || true

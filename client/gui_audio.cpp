@@ -537,6 +537,7 @@ void render_thread_t::ecps_gui_t::set_user_volume(const std::string& name, f32_t
 
 void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (!gui::begin_popup("##user_volume")) {
+      remove_user_asked = false;
       return;
     }
     // who it is, then their voice on one line: mute, how loud, back to 100%
@@ -582,6 +583,27 @@ void render_thread_t::ecps_gui_t::render_user_volume_popup() {
         ecps_backend_t::Protocol_SessionID_t peer{};
         peer.i = (decltype(peer.i))volume_user_session;
         send_file_dialog(selected_channel_id, peer);
+      }
+      if (ecps_backend.is_hosting_channel(selected_channel_id) && volume_user_session != (std::uint32_t)ecps_backend.session_id.i) {
+        gui::separator();
+        if (!remove_user_asked) {
+          remove_user_asked = gui::button(fan::tr("Remove from channel"));
+        }
+        else {
+          gui::text_disabled(fan::tr("They can't come back for ten minutes"));
+          if (gui::danger_button(fan::tr("Remove##remove_user_yes"))) {
+            backend_queue([channel_id = selected_channel_id, session = volume_user_session]() -> fan::event::task_t {
+              if (auto removed = co_await ecps_expected(ecps_backend.remove_session(channel_id, session)); !removed) {
+                fan::print("Failed to remove the user: " + removed.error());
+              }
+            });
+            gui::close_current_popup();
+          }
+          gui::same_line();
+          if (gui::button(fan::tr("Cancel##remove_user_no"))) {
+            remove_user_asked = false;
+          }
+        }
       }
     }
     gui::end_popup();

@@ -83,7 +83,10 @@ void TCP_WriteCommand(NET_TCP_peer_t *peer, uint32_t ID, Protocol_CI_t Command, 
 #define BLL_set_declare_rest 1
 #define BLL_set_NodeData \
   Protocol_SessionID_t SessionID; \
-  SessionChannelList_NodeReference_t SessionChannelID;
+  SessionChannelList_NodeReference_t SessionChannelID; \
+  /* came into this channel by a link, and by which: see Link.h */ \
+  bool ByLink; \
+  std::array<uint8_t, 32> ByHash;
 #define BLL_set_IsNodeRecycled 1
 #include <BLL/BLL.h>
 
@@ -135,13 +138,15 @@ void TCP_WriteCommand(NET_TCP_peer_t *peer, uint32_t ID, Protocol_CI_t Command, 
   Protocol_SessionID_t::Type WatchSource; \
   bool HasAuthorKey; \
   std::array<uint8_t, 32> AuthorHash; \
-  /* the link to this session's stream, and the link this session came in by. See Link.h */ \
+  uint64_t ChatWindowAt; \
+  uint32_t ChatSent; \
+  /* the link to this session's stream. See Link.h */ \
   bool HasLink; \
   Protocol_ChannelID_t::Type LinkChannel; \
   std::array<uint8_t, 32> LinkHash; \
+  /* here only by a link so far: it is told only of the channel that led to (Channel_SendChannelList) */ \
   bool CameByLink; \
-  Protocol_ChannelID_t::Type CameToChannel; \
-  std::array<uint8_t, 32> CameByHash;
+  Protocol_ChannelID_t::Type CameToChannel;
 #define BLL_set_IsNodeRecycled 1
 #include <BLL/BLL.h>
 
@@ -212,10 +217,19 @@ struct Channel_ScreenShare_Data_t{
   /* the channel's password is not kept, only a keyed hash of it */
   bool HasPassword = false;
   std::array<uint8_t, 32> PasswordHash{};
-  /* who made it, by name. The channel stays when its host leaves: it is shown under this name, and the one with
-     this name becomes its host again on joining */
+  /* who made it, by name. The channel stays when its host leaves: it is shown under this name */
   char OwnerName[32] = {};
-  /* the name the host gave it (Channel_Rename), shown instead of OwnerName. OwnerName still decides who the host is */
+  /* and by the hash of its author key: that client becomes its host again on joining, whatever its name is now. A
+     channel without one (from before it, or made by an older client) goes to the one with OwnerName */
+  bool HasOwnerHash = false;
+  std::array<uint8_t, 32> OwnerHash{};
+  /* who the host put out, by the hash of the author key, and until when (EV_nowi) */
+  struct Removed_t{
+    std::array<uint8_t, 32> Author{};
+    uint64_t Until = 0;
+  };
+  std::vector<Removed_t> Removed;
+  /* the name the host gave it (Channel_Rename), shown instead of OwnerName */
   char Title[32] = {};
   /* the links into it, kept while their makers are away. See Link.h */
   struct Link_t{

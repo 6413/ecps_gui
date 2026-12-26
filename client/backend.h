@@ -1348,6 +1348,7 @@ inline struct ecps_backend_t {
   struct password_prompt_t {
     bool wanted = false;
     bool wrong = false;
+    bool too_many = false; // after wrong ones, the server looks at no more for a while
     Protocol_ChannelID_t channel_id = 0;
     std::string name;
   };
@@ -1360,10 +1361,7 @@ inline struct ecps_backend_t {
   fan::retry_until_known_t<std::uint32_t, std::uint8_t> chat_probes;
   fan::retry_until_known_t<std::uint32_t, std::uint8_t> draw_probes;
   void channel_rename(Protocol_ChannelID_t channel_id, std::string name) {
-    name = trim_password(name);
-    if (name.size() > 31) {
-      name.resize(31);
-    }
+    name = channel_title_of(name);
     own_channel_title = name;
     pending_renames.set((std::uint32_t)channel_id.i, name,
       Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Rename_t>());
@@ -1396,6 +1394,15 @@ inline struct ecps_backend_t {
       ++start;
     }
     return password.substr(start);
+  }
+  // a channel's name as the server keeps it: at most 31 bytes, cut between two characters and not in one
+  static std::string channel_title_of(const std::string& name) {
+    std::string title = trim_password(name);
+    std::size_t end = std::min<std::size_t>(title.size(), 31);
+    while (end > 0 && end < title.size() && ((std::uint8_t)title[end] & 0xC0) == 0x80) {
+      --end;
+    }
+    return title.substr(0, end);
   }
   std::string saved_password(Protocol_ChannelID_t channel_id) {
     std::string name = channel_name_of(channel_id);
@@ -1865,6 +1872,24 @@ inline struct ecps_backend_t {
     }
     co_await request_channel_list();
   }
+
+  // the host puts someone out of its channel. An older server ignores it
+  fan::event::task_t remove_session(Protocol_ChannelID_t channel_id, std::uint32_t session) {
+    auto* channel = find_channel(channel_id);
+    if (!channel) {
+      co_return;
+    }
+    ProtocolUDP::C2S_t::Channel_Remove_t rest;
+    rest.ChannelID = channel->channel_id;
+    rest.ChannelSessionID = channel->session_id;
+    rest.Target.i = session;
+    for (int i = 0; i < 3; ++i) {
+      co_await udp_write(0, ProtocolUDP::C2S_t::Channel_Remove, rest, nullptr, 0);
+    }
+  }
+  // why there is no channel, told where the stream would be until one is joined
+  enum class channel_notice_e : std::uint8_t { none, removed, limit };
+  std::atomic<channel_notice_e> channel_notice {channel_notice_e::none};
 
   bool is_channel_id_valid(Protocol_ChannelID_t channel_id) const {
     return channel_id.i != (uint16_t)-1 && channel_id.i != 0;

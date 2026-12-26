@@ -137,13 +137,17 @@ ecps_backend_t::ecps_backend_t() {
 
   s2c(CreateChannel_Error) {
     s2c_read(CreateChannel_Error);
-    fan::print("the server refused to create the channel:", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 5]);
+    fan::print("the server refused to create the channel:", Protocol::JoinChannel_Error_Text(msg->Reason));
+    if (msg->Reason == Protocol::JoinChannel_Error_Reason_t::ChannelLimit) {
+      backend.channel_notice = ecps_backend_t::channel_notice_e::limit;
+    }
     backend.finish_request(base.ID, Protocol_ChannelID_t((uint16_t)-1));
     co_return;
   };
 
   s2c(JoinChannel_OK) {
     s2c_read(JoinChannel_OK);
+    backend.channel_notice = ecps_backend_t::channel_notice_e::none;
     if (backend.on_link_joined(base.ID, msg->ChannelID)) {
       (void)co_await ecps_expected(backend.request_channel_list());
       (void)co_await ecps_expected(backend.request_channel_session_list(msg->ChannelID));
@@ -190,7 +194,7 @@ ecps_backend_t::ecps_backend_t() {
     // the channel was added when the join was sent, it has to go again
     for (const auto& channel : backend.channel_info) {
       if (channel.join_request_id == base.ID) {
-        fan::print("could not join channel", (uint64_t)channel.channel_id.i, ":", Protocol::JoinChannel_Error_Reason_String[(std::uint8_t)msg->Reason % 5]);
+        fan::print("could not join channel", (uint64_t)channel.channel_id.i, ":", Protocol::JoinChannel_Error_Text(msg->Reason));
         backend.did_just_join = false;
         auto channel_id = channel.channel_id;
         std::string name = backend.channel_name_of(channel_id);
@@ -211,10 +215,15 @@ ecps_backend_t::ecps_backend_t() {
           // a joined-by-itself one isn't tried again with it either
           backend.forget_password(name);
         }
-        if (!quiet && (msg->Reason == Protocol::JoinChannel_Error_Reason_t::PasswordRequired || wrong)) {
+        // the password was not looked at: a saved one is kept
+        bool too_many = msg->Reason == Protocol::JoinChannel_Error_Reason_t::TooManyTries;
+        if (msg->Reason == Protocol::JoinChannel_Error_Reason_t::Removed) {
+          backend.channel_notice = ecps_backend_t::channel_notice_e::removed;
+        }
+        if (!quiet && (msg->Reason == Protocol::JoinChannel_Error_Reason_t::PasswordRequired || wrong || too_many)) {
           std::lock_guard<std::mutex> lock(backend.password_mutex);
-          if (!backend.password_prompt.wanted || wrong) {
-            backend.password_prompt = { true, wrong, channel_id, name };
+          if (!backend.password_prompt.wanted || wrong || too_many) {
+            backend.password_prompt = { true, wrong, too_many, channel_id, name };
           }
         }
         break;
@@ -631,7 +640,13 @@ ecps_backend_t::ecps_backend_t() {
   s2c_forward(Channel_File_Cancel, backend.on_file_cancel(msg.data));
 
   // a channel closed (its host left) or we were put out of it
-  s2c_forward(KickedFromChannel, backend.forget_channel(msg->ChannelID));
+  s2c(KickedFromChannel) {
+    s2c_read(KickedFromChannel);
+    backend.forget_channel(msg->ChannelID);
+    if (msg->Reason == Protocol::KickedFromChannel_Reason_t::Removed) {
+      backend.channel_notice = ecps_backend_t::channel_notice_e::removed;
+    }
+  };
 }
 #undef s2c
 #undef s2c_read

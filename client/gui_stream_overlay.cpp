@@ -604,6 +604,13 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       title = fan::tr("This link is not on");
       detail = fan::tr("It was ended, or not used for a month. Ask for a new one");
     }
+    else if (auto notice = ecps_backend.channel_notice.load(); notice != ecps_backend_t::channel_notice_e::none) {
+      bool removed = notice == ecps_backend_t::channel_notice_e::removed;
+      title = removed ? fan::tr("The host removed you") : fan::tr("No more channels");
+      detail = removed ? fan::tr("You can come back to that channel in ten minutes") :
+        fan::tr("You have as many as this server allows. Delete one first");
+      action = panel_shown(side_channels) ? 0 : 2;
+    }
     else {
       title = fan::tr("Not in a channel");
       detail = fan::tr("Join or create one in the channels panel");

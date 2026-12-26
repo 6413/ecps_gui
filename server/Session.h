@@ -39,6 +39,8 @@ Protocol_SessionID_t OpenFromTCPPeer(NET_TCP_peer_t *peer){
   Session->HasAuthorKey = false;
   Session->HasLink = false;
   Session->CameByLink = false;
+  Session->ChatWindowAt = 0;
+  Session->ChatSent = 0;
 
   Session->ChannelList.Open();
 

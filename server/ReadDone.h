@@ -161,6 +161,16 @@ case Protocol_C2S_t::CreateChannel:{
       if(Channel_FindOwnedEmpty(SessionID, &ChannelID) && !ScreenShare_IsMember(SessionID, ChannelID)){
         Channel_ReclaimHost(ChannelID, SessionID);
       }
+      else if(!Channel_MayCreate(SessionID)){
+        Protocol_S2C_t::JoinChannel_Error_t rest;
+        rest.Reason = Protocol::JoinChannel_Error_Reason_t::ChannelLimit;
+        TCP_WriteCommand(
+          peer,
+          BasePacket->ID,
+          Protocol_S2C_t::CreateChannel_Error,
+          rest);
+        goto StateDone_gt;
+      }
       else{
         ChannelID = AddChannel_ScreenShare(SessionID);
       }
@@ -242,11 +252,32 @@ case Protocol_C2S_t::JoinChannel:{
   }
   auto Channel = &g_pile->ChannelList[ChannelID];
 
-  if(!ByLink && Channel_HasPassword(ChannelID) && GetChannelHost(ChannelID) != SessionID && !Channel_CheckPassword(ChannelID, Password)){
+  if(ScreenShare_IsRemoved(ChannelID, SessionID)){
+    Protocol_S2C_t::JoinChannel_Error_t rest;
+    rest.Reason = ByLink ? Protocol::JoinChannel_Error_Reason_t::LinkInactive : Protocol::JoinChannel_Error_Reason_t::Removed;
+    TCP_WriteCommand(
+      peer,
+      BasePacket->ID,
+      Protocol_S2C_t::JoinChannel_Error,
+      rest);
+    goto StateDone_gt;
+  }
+
+  bool NeedsPassword = !ByLink && Channel_HasPassword(ChannelID) && GetChannelHost(ChannelID) != SessionID;
+  uint64_t Guess = password_guard_t::key(peer->sdstaddr.ip, ChannelID.i);
+  uint64_t GuessAt = EV_nowi(&g_pile->listener);
+  bool MayTry = Password[0] == 0 || g_PasswordGuard.may_try(Guess, GuessAt);
+  if(NeedsPassword && MayTry && Password[0] != 0 && Channel_CheckPassword(ChannelID, Password)){
+    g_PasswordGuard.passed(Guess);
+  }
+  else if(NeedsPassword){
+    if(MayTry && Password[0] != 0){
+      g_PasswordGuard.failed(Guess, GuessAt);
+    }
     Protocol_S2C_t::JoinChannel_Error_t rest;
     rest.Reason = Password[0] == 0
       ? Protocol::JoinChannel_Error_Reason_t::PasswordRequired
-      : Protocol::JoinChannel_Error_Reason_t::WrongPassword;
+      : MayTry ? Protocol::JoinChannel_Error_Reason_t::WrongPassword : Protocol::JoinChannel_Error_Reason_t::TooManyTries;
     TCP_WriteCommand(
       peer,
       BasePacket->ID,
@@ -258,6 +289,7 @@ case Protocol_C2S_t::JoinChannel:{
   Protocol_ChannelSessionID_t ChannelSessionID;
   switch(Channel->Type){
     case Protocol::ChannelType_ScreenShare_e:{
+      bool WasIn = ScreenShare_IsMember(SessionID, ChannelID);
       Protocol_CI_t CI = ScreenShare_AddPeer(
         ChannelID,
         SessionID,
@@ -267,22 +299,26 @@ case Protocol_C2S_t::JoinChannel:{
         goto StateDone_gt;
       }
       /* a name is anyone's to pick: one who came by a link doesn't become the host with the owner's */
+      auto ChannelSession = &Channel->SessionList[ChannelSessionID];
       if(!ByLink){
+        ChannelSession->ByLink = false;
+        Session->CameByLink = false;
         Channel_ReclaimHost(ChannelID, SessionID);
+      }
+      /* one who is in with the password stays that when it opens a link too */
+      else if(!WasIn){
+        ChannelSession->ByLink = true;
+        ChannelSession->ByHash = LinkHash;
+        /* one who was somewhere already keeps seeing the other channels */
+        if(Session->ChannelList.GetNodeByReference(Session->ChannelList.GetNodeFirst())->NextNodeReference == Session->ChannelList.dst){
+          Session->CameByLink = true;
+        }
+        Session->CameToChannel = ChannelID.i;
       }
 
       break;
     }
   }
-  if(ByLink){
-    Session->CameByLink = true;
-    Session->CameToChannel = ChannelID.i;
-    Session->CameByHash = LinkHash;
-  }
-  else if(Session->CameToChannel == ChannelID.i){
-    Session->CameByLink = false;
-  }
-
   {
     Protocol_S2C_t::JoinChannel_OK_t jc;
     jc.Type = Protocol::ChannelType_ScreenShare_e;

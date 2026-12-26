@@ -83,6 +83,27 @@ const char* GetSessionUsername(Protocol_SessionID_t SessionID);
 bool Username_Equal(const char* a, const char* b);
 
 void Channel_Save();
+void Channel_BroadcastSessionList(Protocol_ChannelID_t ChannelID);
+
+/* Channels stay when everyone left, so without a limit one client could fill the server, and more than the file may
+   hold would lose them all at the next start */
+static constexpr uint32_t ChannelCountMax = 1024;
+static constexpr uint32_t ChannelsPerHostMax = 16;
+bool Channel_MayCreate(Protocol_SessionID_t SessionID){
+  auto Session = &g_pile->SessionList[SessionID];
+  uint32_t Total = 0, Own = 0;
+  for(auto nr = g_pile->ChannelList.GetNodeFirst(); nr != g_pile->ChannelList.dst;){
+    auto n = g_pile->ChannelList.GetNodeByReference(nr);
+    if(n->data.Type == Protocol::ChannelType_ScreenShare_e){
+      auto ChannelData = (Channel_ScreenShare_Data_t *)n->data.Buffer;
+      ++Total;
+      Own += ChannelData->HostSessionID == SessionID ||
+        (ChannelData->HasOwnerHash && Session->HasAuthorKey && ChannelData->OwnerHash == Session->AuthorHash);
+    }
+    nr = n->NextNodeReference;
+  }
+  return Total < ChannelCountMax && Own < ChannelsPerHostMax;
+}
 
 ChannelList_NodeReference_t AddChannel_ScreenShare(Protocol_SessionID_t HostSessionID){
   auto cnr = g_pile->ChannelList.NewNodeLast();
@@ -93,7 +114,12 @@ ChannelList_NodeReference_t AddChannel_ScreenShare(Protocol_SessionID_t HostSess
   cn->data.Buffer = A_resize(0, sizeof(Channel_ScreenShare_Data_t));
   auto data = new (cn->data.Buffer) Channel_ScreenShare_Data_t;
   data->HostSessionID = HostSessionID;
-  snprintf(data->OwnerName, sizeof(data->OwnerName), "%s", g_pile->SessionList[HostSessionID].Username);
+  auto Host = &g_pile->SessionList[HostSessionID];
+  snprintf(data->OwnerName, sizeof(data->OwnerName), "%s", Host->Username);
+  data->HasOwnerHash = Host->HasAuthorKey;
+  if(Host->HasAuthorKey){
+    data->OwnerHash = Host->AuthorHash;
+  }
 
   Channel_Save();
   return cnr;
@@ -107,6 +133,23 @@ void Channel_DropHost(Protocol_ChannelID_t ChannelID){
   ChannelData->Flag = 0;
 }
 
+/* the host's author key, once it is known, is the channel's owner */
+void Channel_KeepOwner(Channel_ScreenShare_Data_t& ChannelData, Protocol_SessionID_t HostSessionID){
+  auto Host = &g_pile->SessionList[HostSessionID];
+  if(!ChannelData.HasOwnerHash && Host->HasAuthorKey){
+    ChannelData.HasOwnerHash = true;
+    ChannelData.OwnerHash = Host->AuthorHash;
+    Channel_Save();
+  }
+}
+
+/* A name is anyone's to pick once its owner is away: with the author key known only that decides */
+bool Channel_IsOwner(const Channel_ScreenShare_Data_t& ChannelData, Protocol_SessionID_t SessionID){
+  auto Session = &g_pile->SessionList[SessionID];
+  return ChannelData.HasOwnerHash ? Session->HasAuthorKey && Session->AuthorHash == ChannelData.OwnerHash :
+    Session->Username[0] && Username_Equal(Session->Username, ChannelData.OwnerName);
+}
+
 /* the owner joining a channel without a host is its host again */
 void Channel_ReclaimHost(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID){
   auto Channel = &g_pile->ChannelList[ChannelID];
@@ -114,10 +157,49 @@ void Channel_ReclaimHost(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t Se
     return;
   }
   auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  const char *Name = g_pile->SessionList[SessionID].Username;
-  if(GetSessionUsername(ChannelData->HostSessionID)[0] == 0 && Name[0] && Username_Equal(Name, ChannelData->OwnerName)){
-    ChannelData->HostSessionID = SessionID;
+  bool HasHost = GetSessionUsername(ChannelData->HostSessionID)[0] != 0;
+  /* the host is this client's own connection from before a reconnect, which this side hasn't seen drop yet: its name
+     went over to the new one already (SetUsername), the channel does too */
+  if(HasHost && ChannelData->HostSessionID != SessionID){
+    auto Session = &g_pile->SessionList[SessionID];
+    auto Host = &g_pile->SessionList[ChannelData->HostSessionID];
+    if(Session->HasAuthorKey && Host->HasAuthorKey && Session->AuthorHash == Host->AuthorHash){
+      Channel_DropHost(ChannelID);
+      HasHost = false;
+    }
   }
+  if(!HasHost && Channel_IsOwner(*ChannelData, SessionID)){
+    ChannelData->HostSessionID = SessionID;
+    Channel_KeepOwner(*ChannelData, SessionID);
+  }
+}
+
+/* The author key comes over udp and can be later than the join: what the session is in is looked at again with it.
+   True when it became the host of one */
+bool Channel_AuthorKnown(Protocol_SessionID_t SessionID){
+  bool Changed = false;
+  auto Session = &g_pile->SessionList[SessionID];
+  for(auto nr = Session->ChannelList.GetNodeFirst(); nr != Session->ChannelList.dst;){
+    auto n = Session->ChannelList.GetNodeByReference(nr);
+    Protocol_ChannelID_t ChannelID = n->data.ChannelID;
+    auto Channel = &g_pile->ChannelList[ChannelID];
+    bool ByLink = Channel->SessionList[n->data.ChannelSessionID].ByLink;
+    nr = n->NextNodeReference;
+    if(Channel->Type != Protocol::ChannelType_ScreenShare_e || ByLink){
+      continue;
+    }
+    auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
+    if(ChannelData->HostSessionID == SessionID){
+      Channel_KeepOwner(*ChannelData, SessionID);
+      continue;
+    }
+    Channel_ReclaimHost(ChannelID, SessionID);
+    if(ChannelData->HostSessionID == SessionID){
+      Changed = true;
+      Channel_BroadcastSessionList(ChannelID);
+    }
+  }
+  return Changed;
 }
 
 /* the name a channel shows: its host's, which follows renames, or the owner's while the host is away */
@@ -139,10 +221,6 @@ const char* Channel_ShownName(Protocol_ChannelID_t ChannelID){
 
 /* an owner's channel waiting without a host and without a password, for "Add new" to give back instead of a second one */
 bool Channel_FindOwnedEmpty(Protocol_SessionID_t SessionID, Protocol_ChannelID_t *Out){
-  const char *Name = g_pile->SessionList[SessionID].Username;
-  if(!Name[0]){
-    return false;
-  }
   auto nr = g_pile->ChannelList.GetNodeFirst();
   while(nr != g_pile->ChannelList.dst){
     auto n = g_pile->ChannelList.GetNodeByReference(nr);
@@ -150,7 +228,7 @@ bool Channel_FindOwnedEmpty(Protocol_SessionID_t SessionID, Protocol_ChannelID_t
     if(n->data.Type == Protocol::ChannelType_ScreenShare_e){
       auto ChannelData = (Channel_ScreenShare_Data_t *)n->data.Buffer;
       if(GetSessionUsername(ChannelData->HostSessionID)[0] == 0 && !ChannelData->HasPassword &&
-        Username_Equal(Name, ChannelData->OwnerName)){
+        Channel_IsOwner(*ChannelData, SessionID)){
         *Out = ChannelID;
         return true;
       }
@@ -225,6 +303,8 @@ static constexpr char ChannelStateMagicV1[8] = {'E', 'C', 'P', 'S', 'C', 'H', '0
 /* The stream links (Link.h) come after all the channels, each with the number of its channel in the file: a server from
    before them reads the channels and stops there */
 static constexpr char ChannelLinksMagic[8] = {'E', 'C', 'P', 'S', 'L', 'K', '0', '1'};
+/* and after those, the same way, whose channel each is (OwnerHash) */
+static constexpr char ChannelOwnersMagic[8] = {'E', 'C', 'P', 'S', 'O', 'W', '0', '1'};
 
 /* a chat message without its channel and session: those belong to the run */
 static bool Channel_WriteChatMessage(std::FILE* file, const Protocol_S2C_t::Channel_Chat_Message_t& message) {
@@ -253,7 +333,7 @@ static bool Channel_ReadChatMessage(std::FILE* file, Protocol_S2C_t::Channel_Cha
   return true;
 }
 
-void Channel_Save() {
+void Channel_Write() {
   std::string temporary = std::string(ChannelStateFile) + ".tmp";
   std::FILE* file = std::fopen(temporary.c_str(), "wb");
   if (!file) {
@@ -305,12 +385,16 @@ void Channel_Save() {
     nr = node->NextNodeReference;
   }
   std::vector<std::pair<uint32_t, Channel_ScreenShare_Data_t::Link_t>> links;
+  std::vector<std::pair<uint32_t, std::array<uint8_t, 32>>> owners;
   uint32_t index = 0;
   for (nr = g_pile->ChannelList.GetNodeFirst(); nr != g_pile->ChannelList.dst;) {
     auto node = g_pile->ChannelList.GetNodeByReference(nr);
     if (node->data.Type == Protocol::ChannelType_ScreenShare_e) {
       for (const auto& link : ((Channel_ScreenShare_Data_t*)node->data.Buffer)->Links) {
         links.push_back({index, link});
+      }
+      if (((Channel_ScreenShare_Data_t*)node->data.Buffer)->HasOwnerHash) {
+        owners.push_back({index, ((Channel_ScreenShare_Data_t*)node->data.Buffer)->OwnerHash});
       }
       ++index;
     }
@@ -325,19 +409,25 @@ void Channel_Save() {
       std::fwrite(link.Author.data(), 1, link.Author.size(), file) == link.Author.size() &&
       std::fwrite(&link.SeenAt, sizeof(link.SeenAt), 1, file) == 1;
   }
+  uint32_t owner_count = (uint32_t)owners.size();
+  ok = ok && std::fwrite(ChannelOwnersMagic, 1, sizeof(ChannelOwnersMagic), file) == sizeof(ChannelOwnersMagic) &&
+    std::fwrite(&owner_count, sizeof(owner_count), 1, file) == 1;
+  for (const auto& [channel, hash] : owners) {
+    ok = ok && std::fwrite(&channel, sizeof(channel), 1, file) == 1 && std::fwrite(hash.data(), 1, hash.size(), file) == hash.size();
+  }
   std::fflush(file);
   bool closed = std::fclose(file) == 0;
   if (ok && closed) {
-    std::remove(ChannelStateFile);
-    if (std::rename(temporary.c_str(), ChannelStateFile) != 0) {
-      fan::print("channels: can't replace", ChannelStateFile);
-      std::remove(temporary.c_str());
-    }
+    State_Replace(temporary, ChannelStateFile);
   }
   else {
     std::remove(temporary.c_str());
     fan::print("channels: save failed");
   }
+}
+
+void Channel_Save() {
+  State_Changed(StateFile_Channels);
 }
 
 void Channel_Load() {
@@ -354,6 +444,7 @@ void Channel_Load() {
     std::fread(&count, sizeof(count), 1, file) != 1 || count > 4096) {
     std::fclose(file);
     fan::print("channels:", ChannelStateFile, "is not a channel file");
+    State_KeepBroken(ChannelStateFile);
     return;
   }
   uint32_t loaded = 0;
@@ -442,9 +533,11 @@ void Channel_Load() {
   }
   char links_magic[sizeof(ChannelLinksMagic)] = {};
   uint32_t link_count = 0;
+  bool links_whole = false;
   if (i == count && std::fread(links_magic, 1, sizeof(links_magic), file) == sizeof(links_magic) &&
     std::memcmp(links_magic, ChannelLinksMagic, sizeof(links_magic)) == 0 &&
     std::fread(&link_count, sizeof(link_count), 1, file) == 1 && link_count <= 65536) {
+    links_whole = true;
     for (uint32_t l = 0; l < link_count; ++l) {
       uint32_t channel = 0;
       Channel_ScreenShare_Data_t::Link_t link;
@@ -452,6 +545,7 @@ void Channel_Load() {
         std::fread(link.Hash.data(), 1, link.Hash.size(), file) != link.Hash.size() ||
         std::fread(link.Author.data(), 1, link.Author.size(), file) != link.Author.size() ||
         std::fread(&link.SeenAt, sizeof(link.SeenAt), 1, file) != 1) {
+        links_whole = false;
         break;
       }
       if (auto found = by_index.find(channel); found != by_index.end()) {
@@ -459,7 +553,28 @@ void Channel_Load() {
       }
     }
   }
+  char owners_magic[sizeof(ChannelOwnersMagic)] = {};
+  uint32_t owner_count = 0;
+  if (links_whole && std::fread(owners_magic, 1, sizeof(owners_magic), file) == sizeof(owners_magic) &&
+    std::memcmp(owners_magic, ChannelOwnersMagic, sizeof(owners_magic)) == 0 &&
+    std::fread(&owner_count, sizeof(owner_count), 1, file) == 1) {
+    for (uint32_t o = 0; o < std::min(owner_count, count); ++o) {
+      uint32_t channel = 0;
+      std::array<uint8_t, 32> hash;
+      if (std::fread(&channel, sizeof(channel), 1, file) != 1 || std::fread(hash.data(), 1, hash.size(), file) != hash.size()) {
+        break;
+      }
+      if (auto found = by_index.find(channel); found != by_index.end()) {
+        found->second->HasOwnerHash = true;
+        found->second->OwnerHash = hash;
+      }
+    }
+  }
   std::fclose(file);
+  // a cut or damaged one: the next save writes only what could be read
+  if (i != count) {
+    State_KeepBroken(ChannelStateFile);
+  }
   fan::print("channels: loaded", loaded, "from", ChannelStateFile);
 }
 
@@ -653,7 +768,7 @@ void Channel_SendChannelList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_Session
   while (nr != g_pile->ChannelList.dst) {
     auto n = g_pile->ChannelList.GetNodeByReference(nr);
     Protocol_ChannelID_t channel_id(nr);
-    if (viewer.CameByLink && viewer.CameToChannel != channel_id.i) {
+    if (viewer.CameByLink && viewer.CameToChannel != channel_id.i && !Channel_IsInChannel(channel_id, Viewer)) {
       nr = n->NextNodeReference;
       continue;
     }

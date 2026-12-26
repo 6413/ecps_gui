@@ -32,6 +32,9 @@
 #include <vector>
 
 #include "update_package.h"
+#if defined(_WIN32)
+  #include "update_signature.h"
+#endif
 
 #if !defined(_WIN32)
   #include <unistd.h>
@@ -1077,6 +1080,20 @@ private:
     return best_rank > 0 && !tag.empty();
   }
 
+  // the download's "<url>.sig" says it is ours (update_signature.h). Always true while no key is set
+  bool is_signed(const std::filesystem::path& file, const std::string& url) {
+    if constexpr (!update_signature::enabled) {
+      return true;
+    }
+    std::filesystem::path signature_path = file;
+    signature_path += ".sig";
+    fan::bytes_t data, signature;
+    return run_hidden(system_tool(L"curl.exe"), L"-fsSL --max-time 60 -o \"" + signature_path.wstring() + L"\" \"" +
+      std::filesystem::path(url + ".sig").wstring() + L"\"") &&
+      update_package::read_file(file, data) && update_package::read_file(signature_path, signature) &&
+      update_signature::verify(data, signature, update_signature::file_name(url), latest());
+  }
+
   void fail_install(const std::string& text) {
     std::lock_guard<std::mutex> lock(mutex);
     error_text = text;
@@ -1112,7 +1129,7 @@ private:
         [&] { std::error_code e; auto n = fs::file_size(package_path, e); if (!e) downloaded = n; });
       fan::bytes_t package;
       fs::path changed = work / "changed";
-      if (got && update_package::read_file(package_path, package) && update_package::apply(package, dir, exe, changed)) {
+      if (got && is_signed(package_path, small_url) && update_package::read_file(package_path, package) && update_package::apply(package, dir, exe, changed)) {
         fan::print("update: downloaded only what changed (" + size_text(package.size()) + ")");
         source = changed;
         for (auto it = fs::directory_iterator(changed, ec); it != fs::directory_iterator(); it.increment(ec)) {
@@ -1135,6 +1152,10 @@ private:
       [&] { std::error_code e; auto n = fs::file_size(archive, e); if (!e) downloaded = n; });
     if (!ok) {
       fail_install("downloading the update failed");
+      return;
+    }
+    if (!is_signed(archive, url)) {
+      fail_install("the update is not signed by its maker, nothing was installed");
       return;
     }
     fan::print("update: downloaded, unpacking");

@@ -64,6 +64,10 @@ id ecps >/dev/null 2>&1 || useradd --system --home-dir /var/lib/ecps --create-ho
 mkdir -p /opt/ecps /var/lib/ecps
 chown ecps:ecps /var/lib/ecps
 
+# ---- room for datagrams, see oracle-server-update.sh
+printf 'net.core.rmem_max = 8388608\nnet.core.wmem_max = 8388608\n' > /etc/sysctl.d/60-ecps.conf
+sysctl -q -p /etc/sysctl.d/60-ecps.conf || true
+
 cat > /etc/systemd/system/ecps-server.service <<EOF
 [Unit]
 Description=ecps server

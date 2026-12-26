@@ -137,7 +137,7 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
       std::string name = channel_rename_input;
       write_to_config("channel_title", name);
       backend_queue([this, name]() -> fan::event::task_t {
-        ecps_backend.own_channel_title = ecps_backend_t::trim_password(name).substr(0, 31);
+        ecps_backend.own_channel_title = ecps_backend_t::channel_title_of(name);
         auto created = co_await ecps_expected(ecps_backend.channel_create());
         if (!created) {
           fan::print("Failed to create channel: " + created.error());
@@ -179,6 +179,7 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
         password_popup_channel = ecps_backend.password_prompt.channel_id;
         password_popup_name = ecps_backend.password_prompt.name;
         password_popup_wrong = ecps_backend.password_prompt.wrong;
+        password_popup_too_many = ecps_backend.password_prompt.too_many;
         open_now = true;
       }
     }
@@ -201,6 +202,9 @@ void render_thread_t::ecps_gui_t::render_password_popup() {
     gui::text(fan::trf("\"{}\" needs a password", password_popup_name));
     if (password_popup_wrong) {
       gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), fan::tr("That password was not right"));
+    }
+    else if (password_popup_too_many) {
+      gui::text(fan::color(1.f, 0.5f, 0.45f, 1.f), fan::tr("Too many wrong tries, wait a minute"));
     }
     gui::push_item_width(320);
     if (open_now) {
@@ -272,13 +276,13 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
       std::string name = channel_manage_rename_input;
       write_to_config("channel_title", name);
       // the channel "Open automatically" opens was renamed: it keeps opening it under the new name
-      if (!auto_host_name.empty() && ecps_backend_t::trim_password(current_name).substr(0, 31) == auto_host_name) {
-        auto_host_name = ecps_backend_t::trim_password(name).substr(0, 31);
+      if (!auto_host_name.empty() && ecps_backend_t::channel_title_of(current_name) == auto_host_name) {
+        auto_host_name = ecps_backend_t::channel_title_of(name);
         write_to_config("auto_host_name", auto_host_name);
       }
       // the list shows the trimmed, shortened name the backend sends; do not let the old one replace the box while
       // the rename is on its way
-      std::string sent = ecps_backend_t::trim_password(name);
+      std::string sent = ecps_backend_t::channel_title_of(name);
       if (sent.size() > 31) {
         sent.resize(31);
       }
@@ -531,7 +535,7 @@ void render_thread_t::ecps_gui_t::set_auto_host(const std::string& channel_name,
     // one channel only: the one this was turned on in replaces the one before. Kept apart from the name new channels
     // get, so making or renaming another channel doesn't move it
     if (on && !channel_name.empty()) {
-      auto_host_name = ecps_backend_t::trim_password(channel_name).substr(0, 31);
+      auto_host_name = ecps_backend_t::channel_title_of(channel_name);
       write_to_config("auto_host_name", auto_host_name);
     }
   }
@@ -541,14 +545,14 @@ std::string render_thread_t::ecps_gui_t::auto_host_target() const {
       return auto_host_name;
     }
     return channel_rename_input.empty() ? ecps_backend.get_current_username() :
-      ecps_backend_t::trim_password(channel_rename_input).substr(0, 31);
+      ecps_backend_t::channel_title_of(channel_rename_input);
   }
 
 bool render_thread_t::ecps_gui_t::auto_host_is(const std::string& channel_name) const {
     if (!auto_host) {
       return false;
     }
-    return ecps_backend_t::trim_password(channel_name).substr(0, 31) == auto_host_target();
+    return ecps_backend_t::channel_title_of(channel_name) == auto_host_target();
   }
 
 bool render_thread_t::ecps_gui_t::own_channel_waits() const {

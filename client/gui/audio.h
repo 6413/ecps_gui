@@ -131,6 +131,7 @@
   std::uint32_t volume_user_session = 0;
   std::string volume_user_name;
   f32_t volume_user_value = 1.f;
+  bool remove_user_asked = false;
 
   f32_t user_volume(const std::string& name) const;
 

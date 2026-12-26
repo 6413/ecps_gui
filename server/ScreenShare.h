@@ -21,6 +21,8 @@ ScreenShare_AddPeer
   auto ChannelSessionID = Channel->SessionList.NewNodeLast();
   auto ChannelSession = &Channel->SessionList[ChannelSessionID];
   ChannelSession->SessionID = SessionID;
+  ChannelSession->ByLink = false;
+  ChannelSession->ByHash = {};
 
   auto Session = &g_pile->SessionList[SessionID];
 
@@ -791,6 +793,20 @@ void ScreenShare_ChatSend(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t S
     Length = Protocol::ChatTextMax;
   }
   auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
+  /* far above what anyone types: a flood pushes everyone's messages out of the history */
+  static constexpr uint32_t ChatPerWindow = 30;
+  {
+    auto Session = &g_pile->SessionList[SessionID];
+    uint64_t Now = EV_nowi(&g_pile->listener);
+    if(Now - Session->ChatWindowAt >= 5000000000ULL){
+      Session->ChatWindowAt = Now;
+      Session->ChatSent = 0;
+    }
+    if(Session->ChatSent >= ChatPerWindow){
+      return;
+    }
+    ++Session->ChatSent;
+  }
   /* the sender is in the chat, also when its probe was lost */
   uint32_t SenderId = (uint32_t)SessionID.i;
   if(std::find(ChannelData->ChatAware.begin(), ChannelData->ChatAware.end(), SenderId) == ChannelData->ChatAware.end()){
@@ -922,5 +938,47 @@ void ScreenShare_ChatChange(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t
       continue;
     }
     Session::WriteCommand(Target, 0, Protocol_S2C_t::Channel_Chat_Message, Found);
+  }
+}
+
+/* the host puts someone out. Those with an author key can't come back for a while, joining by itself would bring them
+   back at once */
+static constexpr uint64_t RemovedFor = 10 * 60 * 1000000000ULL;
+bool ScreenShare_IsRemoved(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID){
+  auto Session = &g_pile->SessionList[SessionID];
+  auto ChannelData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[ChannelID].Buffer;
+  uint64_t Now = EV_nowi(&g_pile->listener);
+  std::erase_if(ChannelData->Removed, [&](const auto& Removed){ return Now >= Removed.Until; });
+  return Session->HasAuthorKey && std::any_of(ChannelData->Removed.begin(), ChannelData->Removed.end(), [&](const auto& Removed){
+    return Removed.Author == Session->AuthorHash;
+  });
+}
+
+void ScreenShare_Remove(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID, Protocol_SessionID_t Target){
+  auto Channel = &g_pile->ChannelList[ChannelID];
+  if(Channel->Type != Protocol::ChannelType_ScreenShare_e){
+    return;
+  }
+  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
+  if(ChannelData->HostSessionID != SessionID || Target == SessionID){
+    return;
+  }
+  for(auto nr = Channel->SessionList.GetNodeFirst(); nr != Channel->SessionList.dst;){
+    auto n = Channel->SessionList.GetNodeByReference(nr);
+    if(n->data.SessionID == Target){
+      auto Session = &g_pile->SessionList[Target];
+      if(Session->HasAuthorKey && !ScreenShare_IsRemoved(ChannelID, Target)){
+        ChannelData->Removed.push_back({Session->AuthorHash, EV_nowi(&g_pile->listener) + RemovedFor});
+      }
+      if(Session->Watching && Session->WatchChannel == ChannelID.i){
+        Session->Watching = 0;
+      }
+      ScreenShare_SetStreamer(ChannelID, Target, false, false);
+      Channel_KickSession(ChannelID, nr, Protocol::KickedFromChannel_Reason_t::Removed);
+      Channel_BroadcastSessionList(ChannelID);
+      Channel_BroadcastChannelList();
+      return;
+    }
+    nr = n->NextNodeReference;
   }
 }

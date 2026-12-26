@@ -157,7 +157,8 @@ namespace update_package {
       fan::bytes_t data(package.begin() + at, package.begin() + at + size);
       at += size;
       std::filesystem::path rel = std::filesystem::path(path).lexically_normal();
-      if (rel.empty() || rel.is_absolute() || *rel.begin() == "..") {
+      // has_root_path: on Windows "\\x" and "c:x" are not absolute, but dir / rel leaves the folder with them
+      if (rel.empty() || rel.has_root_path() || *rel.begin() == "..") {
         return false;
       }
       fan::bytes_t result;
