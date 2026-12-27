@@ -595,8 +595,13 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
   // a stamped frame waits for its time before decoding, so the network's bunching isn't shown (playout_t)
   std::uint64_t due = frame.timed ?
     playout.due(frame.sender_ns, precise_now_ns()) + (std::uint64_t)display_phase.offset_ns.load(std::memory_order_relaxed) : 0;
+  // the margin is still measured, it is there again when the control ends
+  bool low_delay = ecps_backend.view_low_delay.load(std::memory_order_relaxed);
+  if (low_delay && due) {
+    due = precise_now_ns();
+  }
   if (frame.timed) {
-    ecps_backend.view_playout_ms.store((float)playout.margin_ms(), std::memory_order_relaxed);
+    ecps_backend.view_playout_ms.store(low_delay ? 0.f : (float)playout.margin_ms(), std::memory_order_relaxed);
     frame_trace.maybe_start(ecps_backend.view_timed_frames.fetch_add(1, std::memory_order_relaxed) + 1);
     frame_trace.mark(frame_trace_t::made, frame.sender_ns);
     frame_trace.mark(frame_trace_t::arrived, precise_now_ns());

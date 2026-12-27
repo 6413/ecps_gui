@@ -324,10 +324,14 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
         f32_t button_spacing = 10.0f;
         f32_t margin = 20.0f;
 
-        f32_t settings_x = stream_area.x - (icon_size + 12.f) * 3 - button_spacing * 2 - margin;
+        int buttons = can_control_host() && has_picture ? 4 : 3;
+        f32_t settings_x = stream_area.x - (icon_size + 12.f) * buttons - button_spacing * (buttons - 1) - margin;
         f32_t settings_y = window_size.y - icon_size - margin;
         gui::set_cursor_pos(fan::vec2(settings_x, settings_y));
 
+        if (render_game_button(icon_size + 12.f, 0.f)) {
+          gui::same_line(0, button_spacing);
+        }
         render_side_chat_button("##btn_fullscreen_chat", icon_size + 12.f);
         gui::same_line(0, button_spacing);
         render_side_settings_button("##btn_fullscreen_settings", icon_size + 12.f);

@@ -148,7 +148,8 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   #endif
     frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
     std::uint64_t came = 0;
-    if (render_thread_instance.latest_frame.take(shown_frame, render_thread_instance.engine.window.is_focused(), &came)) {
+    if (render_thread_instance.latest_frame.take(shown_frame,
+      render_thread_instance.engine.window.is_focused() && !ecps_backend.view_low_delay.load(std::memory_order_relaxed), &came)) {
       picture_came = picture_came || render_thread_instance.ecps_gui.watch_active;
       render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());

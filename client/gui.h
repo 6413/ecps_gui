@@ -371,6 +371,10 @@ struct ecps_gui_t {
 
   struct input_forward_t {
     bool captured = false;
+    // game mode: the mouse is held here and only its movement goes over, a game turns its camera by that
+    bool game = false;
+    bool leave_fullscreen = false; // game mode turned it on
+    fan::vec2d game_mouse = 0;
     fan::vec2si last_position {-1, -1};
     std::vector<int> held_keys;
     std::vector<std::uint8_t> held_buttons;

@@ -255,6 +255,9 @@
   std::chrono::steady_clock::time_point picture_stall_idr_at;
 
   void update_stale_picture();
+  // no picture any more. Its size too: this frame may have placed it already, and the empty texture is a checkerboard
+  void clear_picture();
+  bool own_view_was_on = false;
 
 
   void update_watch();
@@ -280,6 +283,12 @@
   // Read from the encode and render threads too, like show_own_stream
   bool own_in_corner() const {
     return own_preview_corner && !show_own_stream && ecps_backend.is_streaming_to_any_channel();
+  }
+
+  // the stream view shows your own screen now. The setting alone stays on after you stop sharing, the view is
+  // the watched one's again then
+  bool own_in_view() const {
+    return show_own_stream && ecps_backend.is_streaming_to_any_channel();
   }
 
   // your own shared screen in the stream view (Preview own stream, and Yourself in the watch picker)

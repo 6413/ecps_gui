@@ -14,6 +14,14 @@
   // double click is the host's then
   void double_click_fullscreen();
 
+  // For games: the mouse is held, its raw movement and every key go to the host, in full screen. Ctrl+Alt+Z, another
+  // window in front or the host turning control off end it
+  void start_game_mode();
+  // the program's own buttons and text fields get none of it meanwhile (ImGuiConfigFlags_NoMouse and _NoKeyboard)
+  static constexpr int gui_input_off = (1 << 4) | (1 << 6);
+  // its button, only while the one watched lets you control them. False: none drawn
+  bool render_game_button(f32_t size, f32_t space_before);
+
   // clicking the stream gives it the mouse and keyboard, clicking elsewhere takes them back
   void forward_input();
 

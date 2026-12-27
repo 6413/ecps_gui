@@ -753,7 +753,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                     f32_t hit_width = row_width - (has_buttons && is_sharing ? button_size + 12.f : 0.f);
                     fan::vec2 hit_end = row_at + fan::vec2(std::max(hit_width, 0.f), row_height);
                     // whose stream is on: their row is lit, with an accent line at its edge
-                    bool watched = is_sharing && gui_ptr->watch_active && !gui_ptr->watch_nobody && !gui_ptr->show_own_stream &&
+                    bool watched = is_sharing && gui_ptr->watch_active && !gui_ptr->watch_nobody && !gui_ptr->own_in_view() &&
                       gui_ptr->watch_channel == (std::uint32_t)gui_ptr->selected_channel_id.i && gui_ptr->watch_source == (std::uint32_t)session.session_id.i;
                     if (watched) {
                       auto* list = gui::get_window_draw_list();
@@ -1562,7 +1562,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_no_stream_setti
           if (rt->network_frame.get_image() != engine.default_texture) {
             ecps_flick("picture cleared: in no channel");
           }
-          rt->network_frame.set_image(engine.default_texture);
+          gui_ptr->clear_picture();
         }
       }
       render_stream_area("##stream_display", fan::vec2(avail_size.x - (side_padding * 2), content_height));
@@ -1913,6 +1913,9 @@ void render_thread_t::ecps_gui_t::set_mini_player(bool on) {
     if (on && is_fullscreen_stream) {
       set_fullscreen_stream(false);
     }
+    if (on) {
+      release_host_input(); // nothing is forwarded from there
+    }
     is_mini_player = on;
     backdrop_black = on;
     apply_backdrop_color();
@@ -1951,6 +1954,13 @@ void render_thread_t::ecps_gui_t::update_panel_keys() {
       }
     }
     if (auto* settings = fan_settings_menu(); settings && settings->keybind_menu.is_capturing()) {
+      return;
+    }
+    // every key is the game's, Esc too
+    if (input_forward.game) {
+      if (owner->engine.window.is_key_clicked(fan::key_escape)) {
+        owner->engine.use_settings_key();
+      }
       return;
     }
     // Ctrl+Shift combos type nothing, they work while typing too (Ctrl+Shift+C closes the chat from its box)

@@ -884,4 +884,6 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Serbian", "serbia"},
   {"Lithuanian", "liettua"},
   {"Latvian", "latvia"},
+  {"Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back", "Pelitila: hiiresi ja näppäimistösi ohjaavat nyt heidän konettaan. Ctrl+Alt+Z palauttaa ne"},
+  {"Game mode: play on their computer, your mouse turns the camera. Ctrl+Alt+Z ends it", "Pelitila: pelaa heidän koneellaan, hiiresi kääntää kameraa. Ctrl+Alt+Z lopettaa"},
 };

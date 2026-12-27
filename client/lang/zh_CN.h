@@ -884,4 +884,6 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Serbian", "塞尔维亚语"},
   {"Lithuanian", "立陶宛语"},
   {"Latvian", "拉脱维亚语"},
+  {"Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back", "游戏模式：你的鼠标和键盘现在控制对方的电脑。按 Ctrl+Alt+Z 收回"},
+  {"Game mode: play on their computer, your mouse turns the camera. Ctrl+Alt+Z ends it", "游戏模式：在对方的电脑上玩，用鼠标转动视角。按 Ctrl+Alt+Z 结束"},
 };

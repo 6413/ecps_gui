@@ -343,6 +343,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     }
     if (!narrow) {
       render_pen_button(frame_height);
+      render_game_button(frame_height, 8.f);
     }
     dock_split();
     bool plain_share = share_in_view_frame >= gui::get_frame_count() - 1 && !ecps_backend.is_streaming_to_any_channel();

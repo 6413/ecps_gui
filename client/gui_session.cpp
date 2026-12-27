@@ -1345,8 +1345,8 @@ void render_thread_t::ecps_gui_t::set_watch_nobody() {
     }
     if (auto* rt = get_render_thread()) {
       rt->host_cursor.reset();
-      rt->network_frame.set_image(owner->engine.default_texture);
     }
+    clear_picture();
     update_watch();
   }
 
@@ -1379,10 +1379,24 @@ void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t
     }
   }
 
+void render_thread_t::ecps_gui_t::clear_picture() {
+    if (auto* rt = get_render_thread()) {
+      rt->network_frame.set_image(owner->engine.default_texture);
+      rt->network_frame.set_size(fan::vec2(0, 0));
+    }
+  }
+
 void render_thread_t::ecps_gui_t::update_stale_picture() {
     auto* rt = get_render_thread();
     if (!rt) {
       return;
+    }
+    bool own_view = own_in_view();
+    if (std::exchange(own_view_was_on, own_view) && !own_view && show_own_stream) {
+      // stopped sharing with your own screen in the view: that picture goes, the one watched starts at a keyframe
+      clear_picture();
+      ecps_backend.view_need_keyframe = true;
+      request_idr_reset();
     }
     auto now = std::chrono::steady_clock::now();
     std::uint64_t decoded = ecps_backend.view_frames_decoded.load();
@@ -1400,8 +1414,8 @@ void render_thread_t::ecps_gui_t::update_stale_picture() {
       return;
     }
     // the stream still on: the person watched still shares (or you, for your own preview)
-    bool still_live = show_own_stream ? ecps_backend.is_streaming_to_any_channel() : watch_active;
-    if (still_live && !show_own_stream) {
+    bool still_live = own_view || watch_active;
+    if (still_live && !own_view) {
       auto sharing = ecps_backend.streamers_of(ecps_backend_t::Protocol_ChannelID_t((std::uint16_t)watch_channel));
       still_live = std::find(sharing.begin(), sharing.end(), watch_source) != sharing.end();
     }
@@ -1410,7 +1424,7 @@ void render_thread_t::ecps_gui_t::update_stale_picture() {
     // 2 s before, and the stream looked like it had stopped. Only a stream that ended, or nothing for 30 s, clears it
     if ((!still_live && !ecps_backend.coming_back()) || quiet > std::chrono::seconds(30)) {
       ecps_flick("picture cleared: {}", !still_live ? "the one watched is not sharing any more" : "no frame for 30 s");
-      rt->network_frame.set_image(owner->engine.default_texture);
+      clear_picture();
       picture_stalled = false;
       return;
     }
@@ -1617,7 +1631,7 @@ void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
       io.MousePos.y >= area_pos.y && io.MousePos.y <= area_pos.y + frame_height * 3.f;
     auto* rt = get_render_thread();
     // only a stream that plays lets it go away: a picture standing still, or left from before, is none
-    bool own_shown = show_own_stream && ecps_backend.is_streaming_to_any_channel();
+    bool own_shown = own_in_view();
     bool has_picture = rt && rt->network_frame.get_image() != owner->engine.default_texture &&
       (own_shown || (watch_active && !watch_nobody && !picture_stalled));
     auto now = std::chrono::steady_clock::now();
@@ -2163,7 +2177,7 @@ void render_thread_t::ecps_gui_t::set_own_stream_shown(bool shown) {
     }
     else {
       ecps_flick("picture cleared: own preview turned off");
-      rt->network_frame.set_image(owner->engine.default_texture);
+      clear_picture();
       // the one watched starts again from its next keyframe
       ecps_backend.view_need_keyframe = true;
       request_idr_reset();
@@ -2205,7 +2219,52 @@ void render_thread_t::ecps_gui_t::release_host_input() {
     for (std::uint8_t button : input_forward.held_buttons) {
       send_host_button(button, false, fan::vec2si(-1));
     }
+    bool game = input_forward.game, leave_fullscreen = input_forward.leave_fullscreen;
     input_forward = {};
+    ecps_backend.view_low_delay.store(false, std::memory_order_relaxed);
+    if (game) {
+      auto& window = owner->engine.window;
+      gui::get_io().ConfigFlags &= ~gui_input_off;
+      window.set_cursor(1);
+      window.set_raw_mouse(false);
+      if (leave_fullscreen) {
+        set_fullscreen_stream(false);
+      }
+    }
+  }
+
+void render_thread_t::ecps_gui_t::start_game_mode() {
+    if (input_forward.game || !can_control_host()) {
+      return;
+    }
+    release_host_input();
+    pen_on = false;
+    auto& window = owner->engine.window;
+    // the mouse first: a browser wants a click for each, and full screen uses it up
+    window.set_raw_mouse(true);
+    window.set_cursor(0);
+    gui::get_io().ConfigFlags |= gui_input_off;
+    input_forward.captured = true;
+    input_forward.game = true;
+    input_forward.leave_fullscreen = !is_fullscreen_stream;
+    input_forward.game_mouse = window.get_mouse_position();
+    set_fullscreen_stream(true);
+    gui::notify(fan::tr("Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back"));
+  }
+
+bool render_thread_t::ecps_gui_t::render_game_button(f32_t size, f32_t space_before) {
+    auto* rt = get_render_thread();
+    if (!rt || !can_control_host() || rt->network_frame.get_image() == owner->engine.default_texture) {
+      return false;
+    }
+    if (space_before > 0.f) {
+      gui::same_line(0, space_before);
+    }
+    if (gui::icon_button("##btn_game_mode", gui::icon_e::gamepad,
+      fan::tr("Game mode: play on their computer, your mouse turns the camera. Ctrl+Alt+Z ends it"), size, icon_style_e::overlay)) {
+      start_game_mode();
+    }
+    return true;
   }
 
 void render_thread_t::ecps_gui_t::double_click_fullscreen() {
@@ -2234,13 +2293,34 @@ void render_thread_t::ecps_gui_t::forward_input() {
       return;
     }
 
+    bool game = input_forward.game;
+    if (game) {
+      auto& window = owner->engine.window;
+      bool ctrl = window.key_pressed(fan::key_left_control) || window.key_pressed(fan::key_right_control);
+      bool alt = window.key_pressed(fan::key_left_alt);
+      // a browser takes the mouse back on its own
+      if (!window.is_focused() || window.is_cursor_enabled() || (ctrl && alt && window.key_pressed(fan::key_z))) {
+        release_host_input();
+        return;
+      }
+      fan::vec2d at = window.get_mouse_position();
+      fan::vec2si motion((int)(at.x - input_forward.game_mouse.x), (int)(at.y - input_forward.game_mouse.y));
+      if (motion.x || motion.y) {
+        // what is less than a whole step stays for the next one
+        input_forward.game_mouse += fan::vec2d(motion.x, motion.y);
+        ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion_t rest;
+        rest.Motion = motion;
+        queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion, rest);
+      }
+    }
+
     fan::vec2 mouse_position = owner->engine.get_mouse_position();
     fan::vec2 frame_size = rt->network_frame.get_size() * 2;
     fan::vec2 frame_min = fan::vec2(rt->network_frame.get_position()) - frame_size / 2;
     fan::vec2 frame_max = frame_min + frame_size;
     fan::vec2ui stream_size = rt->screen_decoder.decoded_size;
 
-    bool over_frame = frame_size.x > 0 && frame_size.y > 0 && stream_size.x > 0 && stream_size.y > 0 &&
+    bool over_frame = !game && frame_size.x > 0 && frame_size.y > 0 && stream_size.x > 0 && stream_size.y > 0 &&
       mouse_position.x >= frame_min.x && mouse_position.x <= frame_max.x &&
       mouse_position.y >= frame_min.y && mouse_position.y <= frame_max.y &&
       !gui::is_any_item_hovered() && !network_frame_helper.own_hovered;
@@ -2263,7 +2343,7 @@ void render_thread_t::ecps_gui_t::forward_input() {
         send_host_button(button, false, position);
       }
       else if (owner->engine.is_mouse_clicked(buttons[button])) {
-        if (!over_frame) {
+        if (!over_frame && !game) {
           release_host_input();
           return;
         }
@@ -2277,8 +2357,8 @@ void render_thread_t::ecps_gui_t::forward_input() {
       return;
     }
 
-    if (over_frame) {
-      if (position != input_forward.last_position) {
+    if (over_frame || game) {
+      if (!game && position != input_forward.last_position) {
         input_forward.last_position = position;
         send_host_position(position);
       }
@@ -2301,7 +2381,7 @@ void render_thread_t::ecps_gui_t::forward_input() {
     }
 
     // typing into our own text fields stays here
-    if (!gui::get_io().WantTextInput) {
+    if (game || !gui::get_io().WantTextInput) {
       for (int key = fan::key_first; key <= fan::key_last; ++key) {
         if (owner->engine.is_key_clicked(key) && fan::window::input::convert_fan_to_scancode(key) != fan::input::key_invalid) {
           held_keys.push_back(key);
@@ -2319,6 +2399,7 @@ void render_thread_t::ecps_gui_t::update_input_control() {
     }
     double_click_fullscreen();
     forward_input();
+    ecps_backend.view_low_delay.store(input_forward.captured, std::memory_order_relaxed);
     update_pen_overlay();
     update_channel_flags();
     update_host_cursor();
