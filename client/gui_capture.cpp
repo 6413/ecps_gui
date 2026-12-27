@@ -275,7 +275,8 @@ void render_thread_t::ecps_gui_t::store_capture_preview_now(const std::uint8_t* 
 
 void render_thread_t::ecps_gui_t::render_preview_fps() {
     gui::settings_row(fan::tr("Preview fps"), [&] {
-      gui::slider("##preview_fps", &preview_fps, 1, 60, gui::slider_flags_always_clamp);
+      static constexpr f32_t common[] = {5, 10, 15, 24, 30, 60};
+      gui::slider("##preview_fps", &preview_fps, 1, 60, common, gui::slider_flags_always_clamp);
       if (gui::is_item_hovered()) {
         gui::set_tooltip(fan::tr("How often the preview updates (costs more)"));
       }

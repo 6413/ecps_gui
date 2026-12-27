@@ -14,11 +14,11 @@
     static const char* share_button_text(bool compact);
 
     // red stops, green starts, plain where another green one is in sight
-    static std::uint32_t share_color(bool sharing, bool hovered, bool plain);
+    static std::uint32_t share_color(bool sharing, bool hovered);
 
     // the channel argument is only kept for the callers, the button acts on your own channel
     static bool render_stream_toggle_button(ecps_backend_t::Protocol_ChannelID_t,
-      fan::vec2 button_size = fan::vec2(200.0f, 0), bool compact = false, bool plain = false);
+      fan::vec2 button_size = fan::vec2(200.0f, 0), bool compact = false);
 
     static bool render_centered_stream_button(ecps_backend_t::Protocol_ChannelID_t channel_id,
       fan::vec2 available_area,

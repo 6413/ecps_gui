@@ -367,13 +367,15 @@ void delay_meter_t::finish() {
     }
   }
 
-bool delay_meter_t::next_probe(bool controlling, float shown_fps, float ping_ms, std::uint64_t now_ns, message_t& out) {
+bool delay_meter_t::next_probe(bool controlling, float shown_fps, float ping_ms, std::uint64_t now_ns, message_t& out, int waited,
+  float decode_ms) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!controlling) {
       open = false;
       total_ms = -1.f;
       return false;
     }
+    ++draws;
     if (now_ns - sent_ns < (open ? give_up_ns : interval_ns)) {
       return false;
     }
@@ -381,7 +383,10 @@ bool delay_meter_t::next_probe(bool controlling, float shown_fps, float ping_ms,
       total_ms = 0.f;
     }
     out = {};
-    out.id = ++id;
+    id = (++count & 0xffff) | (std::uint32_t)std::clamp(waited, 0, 255) << 16 | (std::uint32_t)std::clamp(decode_ms, 0.f, 255.f) << 24;
+    out.id = id;
+    out.host_ns = sent_ns ? (std::uint64_t)(std::exchange(draws, 0) * 1e9 / (now_ns - sent_ns) + 0.5) : 0;
+    out.host_ns |= (std::uint64_t)gamepad << 32 | (std::uint64_t)std::clamp(work_ms + 0.5f, 0.f, 255.f) << 34;
     out.kind = probe;
     out.total_ms = total_ms;
     out.trip_ms = trip_ms;
@@ -407,6 +412,11 @@ auto delay_meter_t::on_probe(std::uint32_t peer, const std::string& name, const 
     if (now - s.printed_ns > 30'000'000'000ull) {
       s = {}; // they came back: the first result is told at once
     }
+    s.waited = std::max(s.waited, (int)(message.id >> 16 & 0xff));
+    s.draws = (int)std::min<std::uint64_t>(message.host_ns & 0xffffffff, 9999);
+    s.gamepad = (int)(message.host_ns >> 32 & 3);
+    s.work_ms = std::max(s.work_ms, (int)(message.host_ns >> 34 & 0xff));
+    s.decode_ms = std::max(s.decode_ms, (int)(message.id >> 24));
     if (message.total_ms == 0.f) {
       ++s.missed;
     }
@@ -432,7 +442,10 @@ auto delay_meter_t::on_probe(std::uint32_t peer, const std::string& name, const 
       if (s.missed) {
         line += ", " + std::to_string(s.missed) + " times no picture within 2 s";
       }
-      line += ". Their screen: " + fan::number_text(sane(message.shown_fps), 0) + " fps, ping " + ms(sane(message.ping_ms)) +
+      line += ". Their screen: " + fan::number_text(sane(message.shown_fps), 0) + " fps" + (s.draws ? " (drawn " + std::to_string(s.draws) + " times a second" + (s.work_ms ? ", at most " + std::to_string(s.work_ms) + " ms of work each" : std::string()) + ")" : std::string()) +
+        (s.gamepad ? s.gamepad == 1 ? ", no gamepad there" : s.gamepad == 2 ? ", a gamepad there, not used yet" : ", their gamepad plays" : "") +
+        ", ping " + ms(sane(message.ping_ms)) +
+        ", at most " + std::to_string(s.waited) + " frames waited for the decoder, " + std::to_string(s.decode_ms) + " ms each" +
         ". Here: capture " + fan::number_text(capture, 1) + " ms, encode " + fan::number_text(encode, 1) + " ms, ping " +
         ms(ecps_backend.ping_ms);
       fan::print(line);

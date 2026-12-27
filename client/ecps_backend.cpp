@@ -276,7 +276,9 @@ void decode_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
       ecps_backend.view_frames_decoded.fetch_add(1, std::memory_order_relaxed);
       return true;
     }
-    if (++without_picture >= 5) {
+    // with more waiting several are on their way in a browser, and their pictures come together: none for each is no sign
+    // of a broken stream then, only none for half a second of them
+    if (++without_picture >= (rt->screen_decoder.more_waiting.load(std::memory_order_relaxed) ? 30 : 5)) {
       without_picture = 0;
       // Frames reach the decoder after a keyframe request only from the keyframe on (they are held back until
       // one comes): 5 more with no picture after that and the decoder itself is stuck. It only asked for keyframes

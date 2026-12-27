@@ -66,10 +66,17 @@ bool decode_queue_t::push(std::vector<uint8_t> frame, bool own, std::uint64_t du
       if (!own) {
         frames_due.push_back(due);
         frames_came.push_back(came ? came : precise_now_ns());
+        most_waiting.store(std::max(most_waiting.load(std::memory_order_relaxed), (int)frames.size()), std::memory_order_relaxed);
       }
     }
     cv.notify_one();
     return true;
+  }
+
+
+bool decode_queue_t::more_due() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return !frames.empty() && frames_due.front() <= precise_now_ns();
   }
 
 
@@ -150,7 +157,7 @@ void latest_frame_t::publish(frame_t& frame, std::uint64_t came) {
   }
 
 
-bool latest_frame_t::take(frame_t& frame, bool pace, std::uint64_t* came) {
+bool latest_frame_t::take(frame_t& frame, bool pace, std::uint64_t* came, bool newest) {
     std::lock_guard<std::mutex> lock(mutex);
     {
       auto at = std::chrono::steady_clock::now();
@@ -161,6 +168,11 @@ bool latest_frame_t::take(frame_t& frame, bool pace, std::uint64_t* came) {
           std::chrono::duration_cast<std::chrono::nanoseconds>(draw_interval * 0.95 + gap * 0.05) :
           std::chrono::duration_cast<std::chrono::nanoseconds>(gap);
       }
+    }
+    if (newest && count > 1) {
+      head = (head + count - 1) % slot_count;
+      dropped += count - 1;
+      count = 1;
     }
     least_waiting = std::min(least_waiting, count);
     if (++window_draws >= backlog_window) {
@@ -382,6 +394,8 @@ std::atomic<int> worker_threads_active{0};
 stage_times_t stage_times;
 draw_rate_t draw_rate;
 fan::window::input_injector_t host_input;
+fan::window::virtual_gamepad_t host_gamepad;
+std::atomic<bool> host_gamepad_missing {false};
 audio_share_t audio_share;
 voice_chat_t voice_chat;
 midi_host_t midi_host;

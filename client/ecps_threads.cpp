@@ -147,13 +147,22 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
   #endif
     frame_trace.mark(frame_trace_t::drawn, precise_now_ns());
+    static std::uint64_t shown_came = 0;
+    if (render_thread_instance.engine.window.frame_drawn_ns && shown_came) {
+      delay_meter.frame_shown(std::exchange(shown_came, 0), render_thread_instance.engine.window.frame_drawn_ns);
+    }
     std::uint64_t came = 0;
+    bool low_delay = ecps_backend.view_low_delay.load(std::memory_order_relaxed);
     if (render_thread_instance.latest_frame.take(shown_frame,
-      render_thread_instance.engine.window.is_focused() && !ecps_backend.view_low_delay.load(std::memory_order_relaxed), &came)) {
+      render_thread_instance.engine.window.is_focused() && !low_delay, &came, low_delay)) {
       picture_came = picture_came || render_thread_instance.ecps_gui.watch_active;
       render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());
-      delay_meter.frame_shown(came, precise_now_ns());
+      // on the screen once this frame is drawn, where that is known
+      if (!render_thread_instance.engine.window.frame_drawn_ns) {
+        delay_meter.frame_shown(came, precise_now_ns());
+      }
+      shown_came = came;
       static fan::time::timer display_fps_timer(1e+9, true);
       static int display_frame_count = 0;
 
@@ -530,6 +539,8 @@ void run_decode_thread() {
       }
       else {
         stage_scope_t decode_scope {stage_times.decode};
+        rt->screen_decoder.more_waiting.store(ecps_backend.view_low_delay.load(std::memory_order_relaxed) && decode_queue.more_due(),
+          std::memory_order_relaxed);
         decode_frame(rt, frame);
       }
     }

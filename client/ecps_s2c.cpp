@@ -578,7 +578,11 @@ ecps_backend_t::ecps_backend_t() {
   s2c(Channel_ScreenShare_Share_ApplyToHostMouseMotion) {
     s2c_read(Channel_ScreenShare_Share_ApplyToHostMouseMotion);
     if (host_allows_input(backend, msg->ChannelID)) {
-      host_input.move_relative(msg->Motion.x, msg->Motion.y);
+      // in stream pixels while the pointer shows
+      auto* rt = render_thread_ptr.load(std::memory_order_acquire);
+      double stream_width = rt ? rt->screen_encoder.config_.width : 0;
+      host_input.move_relative(msg->Motion.x, msg->Motion.y,
+        stream_width > 0 ? rt->screen_encoder.mdscr.Geometry.Resolution.x / stream_width : 1.0);
     }
     co_return;
   };
@@ -586,6 +590,26 @@ ecps_backend_t::ecps_backend_t() {
   s2c(Channel_ScreenShare_Share_ApplyToHostMouseButton) {
     s2c_read(Channel_ScreenShare_Share_ApplyToHostMouseButton);
     if (host_allows_input(backend, msg->ChannelID)) {
+      if (msg->key == gamepad_packet::buttons_key || msg->key == gamepad_packet::sticks_key) {
+        static fan::gamepad_state_t pad;
+        gamepad_packet::unpack(msg->key, msg->pos, pad);
+        if (!msg->state) {
+          pad = {};
+          if (host_gamepad.is_open()) {
+            host_gamepad.set(pad);
+          }
+        }
+        else {
+          bool was = host_gamepad.is_open();
+          if (!host_gamepad.set(pad)) {
+            host_gamepad_missing.store(true);
+          }
+          else if (!was) {
+            fan::print("gamepad: a viewer's is plugged in here");
+          }
+        }
+        co_return;
+      }
       std::int32_t x, y;
       if (stream_to_desktop(msg->pos, x, y)) {
         host_input.move(x, y);

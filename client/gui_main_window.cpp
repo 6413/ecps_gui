@@ -1048,7 +1048,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         gui_ptr->resolution_controls.render_resolution_controls(false);
 
         gui::settings_row(fan::tr("Framerate"), [&] {
-          gui::slider("##framerate_compact", &gui_ptr->stream_settings.framerate, 3.f, 244.f);
+          static constexpr f32_t common[] = {15, 24, 30, 60, 90, 120, 144, 165, 240};
+          gui::slider("##framerate_compact", &gui_ptr->stream_settings.framerate, 3.f, 244.f, common);
           if (gui::is_item_deactivated_after_edit()) {
             rt->screen_encoder.config_.frame_rate = gui_ptr->stream_settings.framerate;
             std::lock_guard<std::mutex> lock(rt->screen_encoder.mutex);
@@ -1154,7 +1155,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
             });
             if (gui_ptr->stream_settings.bitrate_mode == 0) {
               gui::settings_row(fan::tr("Max Mbit/s"), [&] {
-                gui::slider("##max_bitrate", &gui_ptr->stream_settings.max_bitrate_mbps, 5.f, 100.f, gui::slider_flags_always_clamp);
+                static constexpr f32_t common[] = {10, 20, 30, 40, 50, 60, 80, 100};
+                gui::slider("##max_bitrate", &gui_ptr->stream_settings.max_bitrate_mbps, 5.f, 100.f, common, gui::slider_flags_always_clamp);
                 if (gui::is_item_hovered()) {
                   gui::set_tooltip(fan::tr("The most Automatic sends. Keep it under your upload speed"));
                 }
@@ -1171,7 +1173,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
             }
             if (gui_ptr->stream_settings.bitrate_mode == 1) {
               gui::settings_row(fan::tr("Mbit/s"), [&] {
-                if (gui::slider("##bitrate_compact", &gui_ptr->stream_settings.bitrate_mbps, 0.5f, 50.0f, gui::slider_flags_always_clamp)) {
+                static constexpr f32_t common[] = {2.5f, 5, 10, 15, 20, 25, 30, 40, 50};
+                if (gui::slider("##bitrate_compact", &gui_ptr->stream_settings.bitrate_mbps, 0.5f, 50.0f, common, gui::slider_flags_always_clamp)) {
                   // the encode thread takes it from there, not at every step of the drag
                   rt->screen_encoder.config_.bitrate = gui_ptr->stream_settings.bitrate_mbps * 1000000;
                 }
@@ -1957,6 +1960,10 @@ void render_thread_t::ecps_gui_t::update_panel_keys() {
     if (auto* settings = fan_settings_menu(); settings && settings->keybind_menu.is_capturing()) {
       return;
     }
+    // start opens the settings otherwise
+    if (gamepad_forward.on && owner->engine.window.is_key_clicked(fan::gamepad_start)) {
+      owner->engine.use_settings_key();
+    }
     // every key is the game's, Esc too
     if (input_forward.game) {
       if (owner->engine.window.is_key_clicked(fan::key_escape)) {
@@ -2162,20 +2169,19 @@ const char* render_thread_t::ecps_gui_t::stream_button_renderer_t::share_button_
       return sharing ? (compact ? fan::tr("Stop") : fan::tr("Stop sharing")) : (compact ? fan::tr("Share") : fan::tr("Share screen"));
     }
 
-std::uint32_t render_thread_t::ecps_gui_t::stream_button_renderer_t::share_color(bool sharing, bool hovered, bool plain) {
-      return sharing ? (hovered ? 0xff1212c9u : 0xff0d0d99u) : plain ? (hovered ? 0xff222222u : 0xff121212u) :
-        hovered ? 0xff269c12u : 0xff1a720du;
+std::uint32_t render_thread_t::ecps_gui_t::stream_button_renderer_t::share_color(bool sharing, bool hovered) {
+      return sharing ? (hovered ? 0xff1212c9u : 0xff0d0d99u) : hovered ? 0xff269c12u : 0xff1a720du;
     }
 
 bool render_thread_t::ecps_gui_t::stream_button_renderer_t::render_stream_toggle_button(ecps_backend_t::Protocol_ChannelID_t,
-      fan::vec2 button_size, bool compact, bool plain) {
+      fan::vec2 button_size, bool compact) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
       const char* text = share_button_text(compact);
 
       bool clicked = gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, text,
-        share_color(sharing, false, plain), share_color(sharing, true, plain), can_share, button_size.x, button_size.y);
+        share_color(sharing, false), share_color(sharing, true), can_share, button_size.x, button_size.y);
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
         if (!can_share) {
           gui::set_tooltip(fan::tr("Join a channel first"));

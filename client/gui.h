@@ -33,6 +33,8 @@ struct ecps_gui_t {
     gui::get_style().CurveTessellationTol = 0.5f;
 
     // dropping files on the window sends them, the next frame asks to whom if it isn't obvious
+    engine.window.while_waiting = [this] { forward_while_waiting(); };
+    engine.window.key_while_waiting = [this](int key, bool mouse_button, bool down) { forward_early(key, mouse_button, down); };
     file_drop_handle = engine.window.on_drop([this](const fan::window_t::drop_data_t& d) {
       // a font dropped on its row in the settings panel becomes that font, not a chat file
       auto* settings = fan_settings_menu();
@@ -378,7 +380,19 @@ struct ecps_gui_t {
     fan::vec2si last_position {-1, -1};
     std::vector<int> held_keys;
     std::vector<std::uint8_t> held_buttons;
+    f64_t wheel = 0; // what is less than a notch yet
+    bool wheel_up = false;
+    // went over between two frames already (forward_early), the frame after only looks if they are still held
+    std::vector<int> early_keys;
+    std::vector<std::uint8_t> early_buttons;
   } input_forward;
+
+  // the gamepad here that plays on the sharer's computer
+  struct gamepad_forward_t {
+    bool on = false, allowed = false;
+    fan::gamepad_state_t sent;
+    std::uint64_t sent_at = 0, used_at = 0;
+  } gamepad_forward;
 
   fan::config_store_t config;
 

@@ -59,7 +59,18 @@ echo "ECPS_WEB_ADDRESS=https://$DOMAIN" >> /etc/ecps/web.env
 
 cat > /etc/ecps/Caddyfile <<EOF
 $DOMAIN {
-  encode gzip
+  # the program itself and its fonts too, Caddy leaves those out by itself
+  encode {
+    zstd
+    gzip
+    match {
+      header Content-Type text/*
+      header Content-Type application/javascript*
+      header Content-Type application/json*
+      header Content-Type application/wasm*
+      header Content-Type application/octet-stream*
+    }
+  }
   reverse_proxy 127.0.0.1:8080
 }
 EOF

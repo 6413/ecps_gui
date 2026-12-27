@@ -52,6 +52,10 @@ struct decode_queue_t {
   // came: when it came or would have come the fastest way, 0 now (for the pointer, stream_cursor_t)
   bool push(std::vector<uint8_t> frame, bool own = false, std::uint64_t due = 0, std::uint64_t came = 0);
   bool pop(std::vector<uint8_t>& frame, bool& own);
+  // a watched frame waits that could be taken out now
+  bool more_due();
+  // the most watched frames that waited here since it was last set to 0 (delay_meter_t)
+  std::atomic<int> most_waiting {0};
   // the due time of the watched frame pop gave last, 0 none (decode thread only)
   std::uint64_t popped_due = 0;
   std::uint64_t popped_came = 0;
@@ -101,7 +105,8 @@ struct latest_frame_t {
   // came: see decode_queue_t::push, take gives back that of the frame it took
   void publish(frame_t& frame, std::uint64_t came = 0);
   // pace: hold a frame that came too soon after the previous one (in front; behind a game every frame shows at once)
-  bool take(frame_t& frame, bool pace, std::uint64_t* came = nullptr);
+  // newest: the last one that came, those before it are never shown (someone controls the computer, only delay counts)
+  bool take(frame_t& frame, bool pace, std::uint64_t* came = nullptr, bool newest = false);
   // until a frame is waiting or the time comes, whichever is first: the window draws when a frame arrives
   // true: there is one
   bool wait(std::chrono::steady_clock::time_point until);
@@ -191,6 +196,9 @@ void cancel_capture_open();
 #include "backend.h"
 
 extern fan::window::input_injector_t host_input;
+// the gamepad of who controls this computer, plugged in here for its games. The driver for it is missing: told once
+extern fan::window::virtual_gamepad_t host_gamepad;
+extern std::atomic<bool> host_gamepad_missing;
 
 struct audio_share_t {
   using header_t = ecps_backend_t::ScreenShare_AudioHeader_t;
@@ -498,6 +506,7 @@ extern midi_host_t midi_host;
 extern remote_logs_t remote_logs;
 
 #include "delay_meter.h"
+#include "gamepad_packet.h"
 extern delay_meter_t delay_meter;
 
 #include "updater.h"

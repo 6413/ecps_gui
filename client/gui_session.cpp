@@ -2233,7 +2233,7 @@ void render_thread_t::ecps_gui_t::release_host_input() {
     }
   }
 
-void render_thread_t::ecps_gui_t::start_game_mode() {
+void render_thread_t::ecps_gui_t::start_game_mode(bool full_screen) {
     if (input_forward.game || !can_control_host()) {
       return;
     }
@@ -2241,15 +2241,18 @@ void render_thread_t::ecps_gui_t::start_game_mode() {
     pen_on = false;
     auto& window = owner->engine.window;
     // the mouse first: a browser wants a click for each, and full screen uses it up
-    window.set_raw_mouse(true);
+    window.set_raw_mouse(full_screen); // a pointer is steered as fast as one's own
     window.set_cursor(0);
     gui::get_io().ConfigFlags |= gui_input_off;
     input_forward.captured = true;
     input_forward.game = true;
-    input_forward.leave_fullscreen = !is_fullscreen_stream;
+    input_forward.leave_fullscreen = full_screen && !is_fullscreen_stream;
     input_forward.game_mouse = window.get_mouse_position();
-    set_fullscreen_stream(true);
-    gui::notify(fan::tr("Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back"));
+    if (full_screen) {
+      set_fullscreen_stream(true);
+    }
+    gui::notify(full_screen ? fan::tr("Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back") :
+      fan::tr("Your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back"));
   }
 
 bool render_thread_t::ecps_gui_t::render_game_button(f32_t size, f32_t space_before) {
@@ -2284,14 +2287,159 @@ void render_thread_t::ecps_gui_t::double_click_fullscreen() {
     }
   }
 
+void render_thread_t::ecps_gui_t::forward_gamepad(bool allowed) {
+    auto& window = owner->engine.window;
+    auto& pad = gamepad_forward;
+    fan::gamepad_state_t state;
+    pad.allowed = allowed;
+    bool here = allowed && window.get_gamepad(state);
+    delay_meter.gamepad = !here ? 1 : pad.on ? 3 : 2;
+    if (!window.is_focused()) {
+      state = {}; // it plays something else meanwhile
+    }
+    std::uint64_t now = precise_now_ns();
+    if (state.is_used()) {
+      pad.used_at = now;
+    }
+    if (!pad.on) {
+      if (!here || !state.is_used()) {
+        return;
+      }
+      pad.on = true;
+      pad.sent_at = 0;
+      gui::notify(fan::tr("Your gamepad plays on their computer now"));
+    }
+    auto send = [&](std::uint8_t key, const fan::vec2si& data) { send_host_button(key, here, data); };
+    if (!here) {
+      pad.on = false;
+      send(gamepad_packet::buttons_key, gamepad_packet::pack_buttons({}));
+      return;
+    }
+    // Sticks tremble a little at rest. All of it again twice a second: the sharer lets go of all when it hears nothing
+    bool again = now - pad.sent_at > 500'000'000ull;
+    auto moved = [](int a, int b) { return std::abs(a - b) > 200; };
+    if (again || moved(state.left_x, pad.sent.left_x) || moved(state.left_y, pad.sent.left_y) || moved(state.right_x, pad.sent.right_x) ||
+      moved(state.right_y, pad.sent.right_y)) {
+      send(gamepad_packet::sticks_key, gamepad_packet::pack_sticks(state));
+      pad.sent.left_x = state.left_x;
+      pad.sent.left_y = state.left_y;
+      pad.sent.right_x = state.right_x;
+      pad.sent.right_y = state.right_y;
+    }
+    if (again || state.buttons != pad.sent.buttons || state.left_trigger != pad.sent.left_trigger || state.right_trigger != pad.sent.right_trigger) {
+      send(gamepad_packet::buttons_key, gamepad_packet::pack_buttons(state));
+      pad.sent.buttons = state.buttons;
+      pad.sent.left_trigger = state.left_trigger;
+      pad.sent.right_trigger = state.right_trigger;
+    }
+    if (again) {
+      pad.sent_at = now;
+    }
+  }
+
+void render_thread_t::ecps_gui_t::update_host_gamepad() {
+    // It stays plugged in until ECPS closes, with nothing held: another game means another share, and many games only
+    // look for one when they start
+    static bool resting = false;
+    bool allowed = stream_settings.input_control != 0 && ecps_backend.is_streaming_to_any_channel();
+    if (host_gamepad.is_open() && ((!allowed && !resting) || host_gamepad.quiet_ms() > 3000)) {
+      host_gamepad.set({});
+    }
+    resting = !allowed;
+    static bool told = false;
+    if (host_gamepad_missing.exchange(false) && !std::exchange(told, true)) {
+      fan::print("gamepad: a viewer has one, but the driver ViGEmBus is not installed here (github.com/nefarius/ViGEmBus/releases)");
+      gui::notify(fan::tr("To let viewers play with a gamepad, install the driver ViGEmBus on this computer"));
+    }
+  }
+
+void render_thread_t::ecps_gui_t::forward_motion() {
+    auto rt = get_render_thread();
+    auto& window = owner->engine.window;
+    fan::vec2d at = window.get_mouse_position();
+    // while their pointer shows it goes as far over the picture as the mouse does here, whatever the sizes of the two
+    // screens. A game that hides it gets the movement as it is
+    f64_t scale = 1;
+    stream_cursor_t::point_t pointer;
+    f64_t shown_width = rt->network_frame.get_size().x * 2, stream_width = rt->screen_decoder.decoded_size.x;
+    if (shown_width > 0 && stream_width > 1 && rt->host_cursor.at(precise_now_ns(), true, pointer) && pointer.visible) {
+      scale = stream_width / shown_width;
+    }
+    fan::vec2si motion((int)((at.x - input_forward.game_mouse.x) * scale), (int)((at.y - input_forward.game_mouse.y) * scale));
+    if (motion.x || motion.y) {
+      // what is less than a whole step stays for the next one
+      input_forward.game_mouse += fan::vec2d(motion.x / scale, motion.y / scale);
+      ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion_t rest;
+      rest.Motion = motion;
+      queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion, rest);
+    }
+  }
+
+void render_thread_t::ecps_gui_t::forward_while_waiting() {
+    if (gamepad_forward.on && gamepad_forward.allowed) {
+      forward_gamepad(true);
+    }
+    if (input_forward.game && get_render_thread() && !owner->engine.window.is_cursor_enabled()) {
+      forward_motion();
+    }
+  }
+
+void render_thread_t::ecps_gui_t::forward_early(int key, bool mouse_button, bool down) {
+    auto& f = input_forward;
+    if (!f.game || !f.captured || !get_render_thread() || owner->engine.window.is_cursor_enabled()) {
+      return;
+    }
+    // Ctrl+Alt+Z lets the mouse go here
+    if (mouse_button ? key < 0 || key > 2 : key == fan::key_z || key < fan::key_first || key > fan::key_last ||
+      fan::window::input::convert_fan_to_scancode(key) == fan::input::key_invalid) {
+      return;
+    }
+    forward_motion(); // what was moved before it goes first
+    auto pass = [down](auto& held, auto& early, auto key, auto send) {
+      auto it = std::find(held.begin(), held.end(), key);
+      if (std::find(early.begin(), early.end(), key) == early.end()) {
+        early.push_back(key);
+      }
+      if (down != (it != held.end())) {
+        if (down) {
+          held.push_back(key);
+        }
+        else {
+          held.erase(it);
+        }
+        send(key);
+      }
+    };
+    if (mouse_button) {
+      pass(f.held_buttons, f.early_buttons, (std::uint8_t)key, [&](std::uint8_t b) { send_host_button(b, down, fan::vec2si(-1)); });
+    }
+    else {
+      pass(f.held_keys, f.early_keys, key, [&](int k) { send_host_key(k, down); });
+    }
+  }
+
+void render_thread_t::ecps_gui_t::settle_early() {
+    auto& window = owner->engine.window;
+    static constexpr int buttons[] = {fan::mouse_left, fan::mouse_right, fan::mouse_middle};
+    for (int key : std::vector<int>(input_forward.early_keys)) {
+      forward_early(key, false, window.key_pressed(key));
+    }
+    for (std::uint8_t button : std::vector<std::uint8_t>(input_forward.early_buttons)) {
+      forward_early(button, true, owner->engine.is_mouse_down(buttons[button]));
+    }
+  }
+
 void render_thread_t::ecps_gui_t::forward_input() {
     auto rt = get_render_thread();
+    f64_t wheel = owner->engine.window.take_wheel(); // each frame: what was turned elsewhere is not theirs
     bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
     // while the pen is on the mouse draws, the host gets nothing
     if (!rt || !stream_shown || pen_on || !can_control_host() || rt->network_frame.get_image() == owner->engine.default_texture) {
       release_host_input();
+      forward_gamepad(false);
       return;
     }
+    forward_gamepad(true);
 
     bool game = input_forward.game;
     if (game) {
@@ -2303,16 +2451,12 @@ void render_thread_t::ecps_gui_t::forward_input() {
         release_host_input();
         return;
       }
-      fan::vec2d at = window.get_mouse_position();
-      fan::vec2si motion((int)(at.x - input_forward.game_mouse.x), (int)(at.y - input_forward.game_mouse.y));
-      if (motion.x || motion.y) {
-        // what is less than a whole step stays for the next one
-        input_forward.game_mouse += fan::vec2d(motion.x, motion.y);
-        ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion_t rest;
-        rest.Motion = motion;
-        queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion, rest);
-      }
+      forward_motion();
+      settle_early();
     }
+    auto early_keys = std::exchange(input_forward.early_keys, {});
+    auto early_buttons = std::exchange(input_forward.early_buttons, {});
+    auto was_early = [](const auto& early, auto key) { return std::find(early.begin(), early.end(), key) != early.end(); };
 
     fan::vec2 mouse_position = owner->engine.get_mouse_position();
     fan::vec2 frame_size = rt->network_frame.get_size() * 2;
@@ -2332,10 +2476,13 @@ void render_thread_t::ecps_gui_t::forward_input() {
     }
 
     // the order the host's mouse api numbers them
-    static constexpr int buttons[] = {fan::mouse_left, fan::mouse_right, fan::mouse_middle, fan::mouse_scroll_up, fan::mouse_scroll_down};
-    static constexpr std::uint8_t first_scroll_button = 3;
+    static constexpr int buttons[] = {fan::mouse_left, fan::mouse_right, fan::mouse_middle};
+    static constexpr std::uint8_t scroll_up = 3, scroll_down = 4;
 
-    for (std::uint8_t button = 0; button < first_scroll_button; ++button) {
+    for (std::uint8_t button = 0; button < std::size(buttons); ++button) {
+      if (was_early(early_buttons, button)) {
+        continue;
+      }
       auto& held = input_forward.held_buttons;
       auto it = std::find(held.begin(), held.end(), button);
       if (it != held.end() && owner->engine.is_mouse_released(buttons[button])) {
@@ -2346,6 +2493,10 @@ void render_thread_t::ecps_gui_t::forward_input() {
         if (!over_frame && !game) {
           release_host_input();
           return;
+        }
+        if (!game && owner->engine.window.pointer_needs_lock()) {
+          start_game_mode(false);
+          game = true;
         }
         input_forward.captured = true;
         held.push_back(button);
@@ -2362,16 +2513,22 @@ void render_thread_t::ecps_gui_t::forward_input() {
         input_forward.last_position = position;
         send_host_position(position);
       }
-      for (std::uint8_t button = first_scroll_button; button < std::size(buttons); ++button) {
-        if (owner->engine.is_mouse_clicked(buttons[button])) {
-          send_host_button(button, true, position);
-        }
+      // a touchpad's little steps add up to notches, the other way they start anew
+      f64_t& turned = input_forward.wheel;
+      if (wheel != 0 && std::exchange(input_forward.wheel_up, wheel > 0) != (wheel > 0)) {
+        turned = 0;
+      }
+      turned += wheel;
+      int notches = (int)std::lround(std::clamp(turned, -10.0, 10.0));
+      turned = std::clamp(turned - notches, -1.0, 1.0);
+      for (int i = 0; i < std::abs(notches); ++i) {
+        send_host_button(notches > 0 ? scroll_up : scroll_down, true, position);
       }
     }
 
     auto& held_keys = input_forward.held_keys;
     for (auto it = held_keys.begin(); it != held_keys.end();) {
-      if (owner->engine.is_key_released(*it)) {
+      if (!was_early(early_keys, *it) && owner->engine.is_key_released(*it)) {
         send_host_key(*it, false);
         it = held_keys.erase(it);
       }
@@ -2383,7 +2540,7 @@ void render_thread_t::ecps_gui_t::forward_input() {
     // typing into our own text fields stays here
     if (game || !gui::get_io().WantTextInput) {
       for (int key = fan::key_first; key <= fan::key_last; ++key) {
-        if (owner->engine.is_key_clicked(key) && fan::window::input::convert_fan_to_scancode(key) != fan::input::key_invalid) {
+        if (!was_early(early_keys, key) && owner->engine.is_key_clicked(key) && fan::window::input::convert_fan_to_scancode(key) != fan::input::key_invalid) {
           held_keys.push_back(key);
           send_host_key(key, true);
         }
@@ -2428,9 +2585,12 @@ void render_thread_t::ecps_gui_t::update_stop_key() {
 void render_thread_t::ecps_gui_t::update_delay_probe() {
     auto* rt = get_render_thread();
     delay_meter_t::message_t message;
-    if (!rt || !delay_meter.next_probe(input_forward.captured && watch_active, rt->displayed_fps, ecps_backend.ping_ms, precise_now_ns(), message)) {
+    delay_meter.work_ms = owner->engine.window.frame_work_ms;
+    if (!rt || !delay_meter.next_probe(ecps_backend.view_low_delay.load(std::memory_order_relaxed) && watch_active, rt->displayed_fps, ecps_backend.ping_ms, precise_now_ns(), message,
+      decode_queue.most_waiting.load(std::memory_order_relaxed), stage_times.decode.ms.load(std::memory_order_relaxed))) {
       return;
     }
+    decode_queue.most_waiting.store(0, std::memory_order_relaxed);
     ecps_backend_t::Protocol_ChannelID_t channel;
     ecps_backend_t::Protocol_SessionID_t peer;
     channel.i = watch_channel;
@@ -2442,6 +2602,33 @@ void render_thread_t::ecps_gui_t::update_delay_probe() {
     });
   }
 
+void render_thread_t::ecps_gui_t::update_slow_browser() {
+    static std::uint64_t since = 0, came_before = 0, told_at = 0;
+    static int draws = 0, slow_seconds = 0;
+    auto& window = owner->engine.window;
+    std::uint64_t now = precise_now_ns();
+    ++draws;
+    if (now - since < 1'000'000'000ull) {
+      return;
+    }
+    double seconds = (now - since) / 1e9;
+    std::uint64_t came = ecps_backend.view_timed_frames.load(std::memory_order_relaxed);
+    double drawn = std::exchange(draws, 0) / seconds, sent = (came - std::exchange(came_before, came)) / seconds;
+    since = now;
+    // Only a browser says when a frame was drawn. About 30 with little work of its own is a limit of the browser or the
+    // screen, a tab in the back or a slow computer gets other numbers
+    bool slow = window.frame_drawn_ns && watch_active && window.is_focused() && seconds < 1.5 && drawn > 24 && drawn < 36 &&
+      sent > 45 && window.frame_work_ms < 12;
+    slow_seconds = slow ? slow_seconds + 1 : 0;
+    if (slow_seconds >= 5 && (!told_at || now - told_at > 600'000'000'000ull)) {
+      told_at = now;
+      std::string shown = fan::number_text(drawn, 0), all = fan::number_text(sent, 0);
+      fan::print("the browser draws only", shown, "times a second, the stream has", all);
+      gui::notify(fan::trf("Your browser shows only {} of {} pictures a second", shown, all), gui::notice_e::problem,
+        fan::tr("Plug in the charger, turn off the browser's Energy Saver and check that your screen is set to 60 Hz"));
+    }
+  }
+
 void render_thread_t::ecps_gui_t::update_input_control() {
     // every stream starts with control off, the host opts in each time
     if (!ecps_backend.is_streaming_to_any_channel() && stream_settings.input_control != 0) {
@@ -2450,8 +2637,12 @@ void render_thread_t::ecps_gui_t::update_input_control() {
     }
     double_click_fullscreen();
     forward_input();
-    ecps_backend.view_low_delay.store(input_forward.captured, std::memory_order_relaxed);
+    bool playing = gamepad_forward.on && precise_now_ns() - gamepad_forward.used_at < 10'000'000'000ull;
+    ecps_backend.view_low_delay.store(input_forward.captured || playing, std::memory_order_relaxed);
+    owner->engine.window.late_frames = input_forward.captured || playing;
+    update_host_gamepad();
     update_delay_probe();
+    update_slow_browser();
     update_pen_overlay();
     update_channel_flags();
     update_host_cursor();

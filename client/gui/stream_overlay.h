@@ -18,8 +18,6 @@
 
   // what the stream view says while there is no picture
   void render_stream_empty_hint(fan::vec2 area);
-  // the gui frame that view had the share button in: the bar's own is plain then, one green button is enough
-  int share_in_view_frame = -10;
 
 
   // Numbers about the stream and the program. Drawn only while this tab is open, read from counters the stream

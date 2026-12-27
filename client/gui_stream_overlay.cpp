@@ -346,13 +346,12 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       render_game_button(frame_height, 8.f);
     }
     dock_split();
-    bool plain_share = share_in_view_frame >= gui::get_frame_count() - 1 && !ecps_backend.is_streaming_to_any_channel();
     if (icon_only) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = stream_button_renderer_t::share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
       if (gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, "",
-        stream_button_renderer_t::share_color(sharing, false, plain_share), stream_button_renderer_t::share_color(sharing, true, plain_share), can_share, button_width, button) && can_share) {
+        stream_button_renderer_t::share_color(sharing, false), stream_button_renderer_t::share_color(sharing, true), can_share, button_width, button) && can_share) {
         stream_button_renderer_t::set_sharing(!sharing);
       }
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
@@ -360,7 +359,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       }
     }
     else {
-      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(button_width, 0), compact, plain_share);
+      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(button_width, 0), compact);
     }
 
     dock_split();
@@ -664,7 +663,6 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
         return; // the bar has it
       }
       gui::set_cursor_pos_x((area.x - share_width) / 2);
-      share_in_view_frame = gui::get_frame_count();
       gui::push_id("empty_view"); // the bar at the bottom has the same button in this window
       stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(share_width, 0), compact);
       gui::pop_id();

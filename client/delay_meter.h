@@ -18,6 +18,9 @@
 #include <unordered_map>
 
 struct delay_meter_t {
+  std::uint32_t gamepad = 0; // of the viewer, for the next probe
+  float work_ms = 0.f; // the same: what a frame takes its drawing thread, 0 when not known
+
   using C2S = ecps_backend_t::Protocol_C2S_t;
   using S2C = ecps_backend_t::Protocol_S2C_t;
   using sid_t = ecps_backend_t::Protocol_SessionID_t;
@@ -27,7 +30,10 @@ struct delay_meter_t {
   enum kind_e : std::uint32_t { probe = 1, answer = 2 };
 
   struct message_t {
-    std::uint64_t host_ns = 0;  // answer: a picture made from here on can show what the probe did
+    std::uint64_t host_ns = 0;  // answer: a picture made from here on can show what the probe did. Probe: draws a second | gamepad<<32,
+                                // 1: none there, 2: there but not used yet, 3: it plays; its work for a frame in ms<<34
+    // the lower 16 bits count. Above them, in a probe: the most frames that waited for the viewer's decoder since the
+    // probe before (8 bits) and the ms it took for each (8 bits). Sharers of before give all of it back as it came
     std::uint32_t id = 0;
     std::uint32_t kind = 0;
     // probe: how the one before it went. -1: there was none, 0: no picture came in time
@@ -45,7 +51,8 @@ struct delay_meter_t {
   void frame_shown(std::uint64_t came, std::uint64_t now_ns);
   void on_answer(const message_t& message);
   // gui thread, each frame. True: out is to be sent
-  bool next_probe(bool controlling, float shown_fps, float ping_ms, std::uint64_t now_ns, message_t& out);
+  bool next_probe(bool controlling, float shown_fps, float ping_ms, std::uint64_t now_ns, message_t& out, int waited = 0,
+    float decode_ms = 0.f);
 
   // ---- the sharer, network thread
 
@@ -60,14 +67,14 @@ private:
   struct frame_t { std::uint64_t came = 0, made_ns = 0, shown_ns = 0; };
   std::array<frame_t, 256> frames {};
   std::size_t frame_at = 0;
-  std::uint32_t id = 0;
+  std::uint32_t id = 0, count = 0, draws = 0;
   std::uint64_t sent_ns = 0, host_ns = 0;
   bool open = false;
   float total_ms = -1.f, trip_ms = 0.f;
 
   struct seen_t {
     std::uint64_t printed_ns = 0;
-    int count = 0, missed = 0;
+    int count = 0, missed = 0, waited = 0, decode_ms = 0, draws = 0, gamepad = 0, work_ms = 0;
     float total = 0.f, best = 0.f, worst = 0.f, trip = 0.f;
   };
   std::unordered_map<std::uint32_t, seen_t> seen;
