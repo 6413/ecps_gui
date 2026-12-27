@@ -886,4 +886,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Latvian", "拉脱维亚语"},
   {"Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back", "游戏模式：你的鼠标和键盘现在控制对方的电脑。按 Ctrl+Alt+Z 收回"},
   {"Game mode: play on their computer, your mouse turns the camera. Ctrl+Alt+Z ends it", "游戏模式：在对方的电脑上玩，用鼠标转动视角。按 Ctrl+Alt+Z 结束"},
+  {"Remote control is off", "远程控制已关闭"},
+  {"{} stops remote control at any time, in a game too", "按 {} 可随时停止远程控制，在游戏中也有效"},
+  {"Viewers can use your mouse and keyboard. {} stops it at any time", "观众可以使用你的鼠标和键盘。按 {} 可随时停止"},
 };

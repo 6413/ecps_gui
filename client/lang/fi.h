@@ -886,4 +886,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Latvian", "latvia"},
   {"Game mode: your mouse and keyboard are theirs now. Ctrl+Alt+Z gives them back", "Pelitila: hiiresi ja näppäimistösi ohjaavat nyt heidän konettaan. Ctrl+Alt+Z palauttaa ne"},
   {"Game mode: play on their computer, your mouse turns the camera. Ctrl+Alt+Z ends it", "Pelitila: pelaa heidän koneellaan, hiiresi kääntää kameraa. Ctrl+Alt+Z lopettaa"},
+  {"Remote control is off", "Etäohjaus on pois päältä"},
+  {"{} stops remote control at any time, in a game too", "{} lopettaa etäohjauksen milloin vain, myös pelissä"},
+  {"Viewers can use your mouse and keyboard. {} stops it at any time", "Katsojat voivat käyttää hiirtäsi ja näppäimistöäsi. {} lopettaa sen milloin vain"},
 };

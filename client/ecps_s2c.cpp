@@ -637,7 +637,35 @@ ecps_backend_t::ecps_backend_t() {
     co_await remote_logs.on_request(msg.data);
   };
   s2c_forward(Channel_Log_Status, remote_logs.on_status(msg.data));
-  s2c_forward(Channel_Log_Data, remote_logs.on_data(msg.data));
+  s2c(Channel_Log_Data) {
+    s2c_read(Channel_Log_Data);
+    if (msg->Stream != delay_meter_t::stream) {
+      remote_logs.on_data(msg.data);
+      co_return;
+    }
+    delay_meter_t::message_t message;
+    if (msg->Size != sizeof(message)) {
+      co_return;
+    }
+    std::memcpy(&message, msg->Data, sizeof(message));
+    if (message.kind == delay_meter_t::answer) {
+      delay_meter.on_answer(message);
+    }
+    // only to those who may control this computer
+    else if (message.kind == delay_meter_t::probe && host_allows_input(backend, msg->ChannelID)) {
+      std::string name = "user " + std::to_string((std::uint32_t)msg->Peer.i);
+      if (auto it = backend.channel_sessions.find(msg->ChannelID.i); it != backend.channel_sessions.end()) {
+        for (const auto& session : it->second) {
+          if (session.session_id.i == msg->Peer.i) {
+            name = session.username;
+          }
+        }
+      }
+      auto packet = delay_meter_t::pack(msg->ChannelID, msg->Peer, delay_meter.on_probe((std::uint32_t)msg->Peer.i, name, message));
+      (void)co_await ecps_expected(backend.tcp_write(Protocol_C2S_t::Channel_Log_Data, &packet, sizeof(packet)));
+    }
+    co_return;
+  };
 
   // file transfer
   s2c(Channel_File_Offer) {

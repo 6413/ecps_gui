@@ -26,3 +26,13 @@
   void forward_input();
 
   void update_input_control();
+
+  void update_delay_probe(); // delay_meter.h, while controlling
+
+  // While others may control this computer one key ends it, whatever is in front and whatever they press: moving the
+  // mouse away from the switch in the settings would keep it on otherwise
+  void update_stop_key();
+  void stop_remote_control();
+  fan::global_key_t stop_key;
+  std::string stop_key_name; // empty: no key could be had
+  bool stop_key_wanted = false;

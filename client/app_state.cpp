@@ -386,6 +386,7 @@ audio_share_t audio_share;
 voice_chat_t voice_chat;
 midi_host_t midi_host;
 remote_logs_t remote_logs;
+delay_meter_t delay_meter;
 updater_t updater;
 send_debug_t send_debug;
 frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;

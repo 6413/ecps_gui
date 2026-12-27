@@ -311,3 +311,138 @@ void remote_logs_t::remove_watcher(sid_t peer) {
       it = it->peer.i == peer.i ? watchers.erase(it) : it + 1;
     }
   }
+
+// ---- delay_meter.h
+
+auto delay_meter_t::pack(cid_t channel, sid_t peer, const message_t& message) -> C2S::Channel_Log_Data_t {
+    static_assert(sizeof(message_t) == 32); // the browser's and the desktop's must be the same
+    C2S::Channel_Log_Data_t packet;
+    std::memset(&packet, 0, sizeof(packet));
+    packet.ChannelID = channel;
+    packet.Peer = peer;
+    packet.Stream = stream;
+    packet.Size = sizeof(message);
+    std::memcpy(packet.Data, &message, sizeof(message));
+    return packet;
+  }
+
+void delay_meter_t::frame_came(std::uint64_t came, std::uint64_t made_ns) {
+    std::lock_guard<std::mutex> lock(mutex);
+    frames[frame_at++ % frames.size()] = {came, made_ns, 0};
+  }
+
+void delay_meter_t::frame_shown(std::uint64_t came, std::uint64_t now_ns) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& frame : frames) {
+      if (frame.made_ns && frame.came == came && !frame.shown_ns) {
+        frame.shown_ns = now_ns;
+      }
+    }
+    finish();
+  }
+
+void delay_meter_t::on_answer(const message_t& message) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!open || message.id != id || host_ns) {
+      return;
+    }
+    host_ns = message.host_ns;
+    trip_ms = (precise_now_ns() - sent_ns) / 1e6f;
+    finish(); // the picture can be here before the answer
+  }
+
+void delay_meter_t::finish() {
+    if (!open || !host_ns) {
+      return;
+    }
+    std::uint64_t first = 0;
+    for (const auto& frame : frames) {
+      if (frame.shown_ns > sent_ns && frame.made_ns >= host_ns && (!first || frame.shown_ns < first)) {
+        first = frame.shown_ns;
+      }
+    }
+    if (first) {
+      total_ms = (first - sent_ns) / 1e6f;
+      open = false;
+    }
+  }
+
+bool delay_meter_t::next_probe(bool controlling, float shown_fps, float ping_ms, std::uint64_t now_ns, message_t& out) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!controlling) {
+      open = false;
+      total_ms = -1.f;
+      return false;
+    }
+    if (now_ns - sent_ns < (open ? give_up_ns : interval_ns)) {
+      return false;
+    }
+    if (open) {
+      total_ms = 0.f;
+    }
+    out = {};
+    out.id = ++id;
+    out.kind = probe;
+    out.total_ms = total_ms;
+    out.trip_ms = trip_ms;
+    out.shown_fps = shown_fps;
+    out.ping_ms = ping_ms;
+    total_ms = -1.f;
+    trip_ms = 0.f;
+    host_ns = 0;
+    sent_ns = now_ns;
+    open = true;
+    return true;
+  }
+
+auto delay_meter_t::on_probe(std::uint32_t peer, const std::string& name, const message_t& message) -> message_t {
+    std::uint64_t now = precise_now_ns();
+    float capture = stage_times.capture.ms.load(), encode = stage_times.encode.ms.load();
+    // the values come from someone else
+    auto sane = [](float value) { return value >= 0.f && value < 100'000.f ? value : 0.f; };
+    if (seen.size() > 64 && !seen.contains(peer)) {
+      seen.clear();
+    }
+    auto& s = seen[peer];
+    if (now - s.printed_ns > 30'000'000'000ull) {
+      s = {}; // they came back: the first result is told at once
+    }
+    if (message.total_ms == 0.f) {
+      ++s.missed;
+    }
+    else if (float total = sane(message.total_ms); total > 0.f) {
+      s.best = s.count ? std::min(s.best, total) : total;
+      s.worst = std::max(s.worst, total);
+      s.total += total;
+      s.trip += sane(message.trip_ms);
+      ++s.count;
+    }
+    if (s.count + s.missed && now - s.printed_ns >= 5'000'000'000ull) {
+      auto ms = [](float value) { return fan::number_text(value, 0) + " ms"; };
+      std::string line = "delay: " + name + " controls: ";
+      if (s.count) {
+        float average = s.total / s.count, trip = s.trip / s.count;
+        line += "from input to picture " + ms(average) + " (best " + ms(s.best) + ", worst " + ms(s.worst) + ", " +
+          std::to_string(s.count) + " measured), the line alone there and back " + ms(trip) +
+          (average > 150.f ? ", SLOW" : "");
+      }
+      else {
+        line += "no picture came back";
+      }
+      if (s.missed) {
+        line += ", " + std::to_string(s.missed) + " times no picture within 2 s";
+      }
+      line += ". Their screen: " + fan::number_text(sane(message.shown_fps), 0) + " fps, ping " + ms(sane(message.ping_ms)) +
+        ". Here: capture " + fan::number_text(capture, 1) + " ms, encode " + fan::number_text(encode, 1) + " ms, ping " +
+        ms(ecps_backend.ping_ms);
+      fan::print(line);
+      s = {};
+      s.printed_ns = now;
+    }
+    message_t reply;
+    reply.kind = answer;
+    reply.id = message.id;
+    // a picture's time is when the encoder gave it: one that came out just now was taken before the input
+    reply.host_ns = now + (std::uint64_t)((capture + encode) * 1e6f);
+    return reply;
+  }

@@ -497,6 +497,9 @@ extern midi_host_t midi_host;
 #include "remote_logs.h"
 extern remote_logs_t remote_logs;
 
+#include "delay_meter.h"
+extern delay_meter_t delay_meter;
+
 #include "updater.h"
 extern updater_t updater;
 

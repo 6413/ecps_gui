@@ -1119,7 +1119,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         gui::end_dialog();
       }
       if (remote_control) {
-        settings_warning(fan::tr("Viewers can use your mouse and keyboard"));
+        settings_warning(gui_ptr->stop_key_name.empty() ? fan::tr("Viewers can use your mouse and keyboard") :
+          fan::trf("Viewers can use your mouse and keyboard. {} stops it at any time", gui_ptr->stop_key_name));
       }
       settings_group_end();
 
@@ -2011,6 +2012,7 @@ void render_thread_t::ecps_gui_t::render() {
     handle_font_keys();
     update_voice_keys();
     update_panel_keys();
+    update_stop_key();
     // the update check, the build and the restart into it: every frame, not only while the top bar is drawn. The
     // full-screen stream view and the auto-hidden bar skipped them, so an update never came while watching
     updater.tick();

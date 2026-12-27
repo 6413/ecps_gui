@@ -606,6 +606,9 @@ void ecps_backend_t::view_t::WriteFramePacket(const frame_assembler_t::frame_t& 
     frame_trace.mark(frame_trace_t::made, frame.sender_ns);
     frame_trace.mark(frame_trace_t::arrived, precise_now_ns());
   }
+  if (low_delay && frame.timed) {
+    delay_meter.frame_came(playout.fastest(frame.sender_ns), frame.sender_ns);
+  }
   if (!decode_queue.push(std::vector<uint8_t>(frame.data, frame.data + frame.size), false, due, frame.timed ? playout.fastest(frame.sender_ns) : 0)) {
     this->m_stats.Frame_Drop++;
     ecps_backend.view_queue_full.fetch_add(1, std::memory_order_relaxed);

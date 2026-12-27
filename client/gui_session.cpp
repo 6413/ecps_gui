@@ -2391,6 +2391,57 @@ void render_thread_t::ecps_gui_t::forward_input() {
     }
   }
 
+void render_thread_t::ecps_gui_t::stop_remote_control() {
+    if (stream_settings.input_control == 0) {
+      return;
+    }
+    stream_settings.input_control = 0; // the network thread asks it for every move and key
+    send_input_control_flag();
+    fan::print("remote control: stopped with", stop_key_name);
+    gui::notify(fan::tr("Remote control is off"), gui::notice_e::done);
+  }
+
+void render_thread_t::ecps_gui_t::update_stop_key() {
+    bool wanted = stream_settings.input_control != 0;
+    if (wanted == stop_key_wanted) {
+      return;
+    }
+    stop_key_wanted = wanted;
+    stop_key.close();
+    stop_key_name.clear();
+    if (!wanted) {
+      return;
+    }
+    // F12 is left out, Windows keeps it for debuggers
+    for (auto [key, name] : {std::pair{(int)fan::key_f8, "F8"}, {(int)fan::key_f9, "F9"}, {(int)fan::key_f10, "F10"}, {(int)fan::key_f7, "F7"}}) {
+      if (stop_key.open(key, [this] { stop_remote_control(); })) {
+        stop_key_name = name;
+        break;
+      }
+    }
+    if (!stop_key_name.empty()) {
+      gui::notify(fan::trf("{} stops remote control at any time, in a game too", stop_key_name));
+    }
+    fan::print("remote control: on,", stop_key_name.empty() ? std::string("no key to stop it") : stop_key_name + " stops it");
+  }
+
+void render_thread_t::ecps_gui_t::update_delay_probe() {
+    auto* rt = get_render_thread();
+    delay_meter_t::message_t message;
+    if (!rt || !delay_meter.next_probe(input_forward.captured && watch_active, rt->displayed_fps, ecps_backend.ping_ms, precise_now_ns(), message)) {
+      return;
+    }
+    ecps_backend_t::Protocol_ChannelID_t channel;
+    ecps_backend_t::Protocol_SessionID_t peer;
+    channel.i = watch_channel;
+    peer.i = watch_source;
+    // the same way as the mouse and the keys (queue_host_input)
+    backend_queue([packet = delay_meter_t::pack(channel, peer, message)]() -> fan::event::task_t {
+      auto rest = packet;
+      (void)co_await ecps_expected(ecps_backend.tcp_write(ecps_backend_t::Protocol_C2S_t::Channel_Log_Data, &rest, sizeof(rest)));
+    });
+  }
+
 void render_thread_t::ecps_gui_t::update_input_control() {
     // every stream starts with control off, the host opts in each time
     if (!ecps_backend.is_streaming_to_any_channel() && stream_settings.input_control != 0) {
@@ -2400,6 +2451,7 @@ void render_thread_t::ecps_gui_t::update_input_control() {
     double_click_fullscreen();
     forward_input();
     ecps_backend.view_low_delay.store(input_forward.captured, std::memory_order_relaxed);
+    update_delay_probe();
     update_pen_overlay();
     update_channel_flags();
     update_host_cursor();

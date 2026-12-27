@@ -153,6 +153,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       picture_came = picture_came || render_thread_instance.ecps_gui.watch_active;
       render_thread_instance.host_cursor.picture_shown(came, precise_now_ns());
       frame_trace.mark(frame_trace_t::taken, precise_now_ns());
+      delay_meter.frame_shown(came, precise_now_ns());
       static fan::time::timer display_fps_timer(1e+9, true);
       static int display_frame_count = 0;
 
