@@ -303,6 +303,9 @@ inline struct ecps_backend_t {
     std::atomic<bool> sending_little{false};
     std::atomic<uint32_t> bursts{0};        // single seconds of loss that did not lower the bitrate
     std::atomic<uint32_t> cuts{0};
+    // when the watched stream last lost packets on the way here (fan::event::now time, 0 never): the same line and the
+    // same server as the own share, and known seconds before a viewer's report of it gets through
+    std::atomic<uint64_t> watched_loss{0};
     std::atomic<int> last_percent{0};
     // This side's own line is full: what is sent waits here instead of getting lost, no viewer can report that.
     // waiting is what is not out yet, limit how much may be. True: hold the rest of the video back for now

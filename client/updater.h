@@ -572,8 +572,12 @@ struct updater_t {
     }).detach();
   }
 
+  // when the window's contents began to be made for this frame, for the log's slow frames after an update
+  std::chrono::steady_clock::time_point contents_from{};
+
   // GUI thread, every frame: cheap, looks at the two files once a second while a build runs
   void tick() {
+    contents_from = std::chrono::steady_clock::now();
     auto_check();
     if (windows || state.load() != state_e::building) {
       return;

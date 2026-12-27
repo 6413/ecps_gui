@@ -50,14 +50,17 @@ void run_encode_thread() {
   // encoder from here, the thread that encodes. Back up 10% of the way per second once 3 s passed without a report
   // Automatic bitrate: the encoder tells how hard it squeezed each frame. A picture that loses detail (grass, leaves)
   // gets more, 15% at a time up to the chosen most; an easy one goes back down slowly to the usual rate. Not while
-  // viewers lose packets: a lasting loss after going up means the line is full, it stays under that for 2 minutes
+  // viewers lose packets. What was added is an extra: the first loss takes it back, here or at the viewers, and it stays
+  // under what was lost at for 2 minutes. Whatever the reason was (a server on Wi-Fi that looks for other access points),
+  // less waits to be sent meanwhile
   struct {
     int bitrate = 0; // 0: the usual one
     double sum = 0;
     int count = 0;
     uint64_t second_at = 0, changed_at = 0, easy_since = 0, hard_since = 0, bad_since = 0, line_full_at = 0;
     int line_full = 0;
-    uint32_t cuts = 0;
+    uint32_t cuts = 0, bursts = 0;
+    uint64_t watched_loss = 0, wait_until = 0;
     bool told_up = false;
   } quality;
   // what was sent in the last seconds, for the log when viewers lose packets: a big keyframe or scene change going out
@@ -111,20 +114,25 @@ void run_encode_thread() {
     auto mbps = [](int bits) { return fan::number_text(bits / 1e6, 1); };
     int current = automatic ? std::clamp(quality.bitrate, usual, most) : usual;
 
-    // more than the line takes: from where the cut left it, not the raised rate and the cut on top of each other
+    // more than the line takes, or the line is in trouble: the raise goes, not the raise and a cut on top of each other
     uint32_t cuts = congestion.cuts.load(std::memory_order_relaxed);
-    if (cuts != quality.cuts) {
+    uint32_t bursts = congestion.bursts.load(std::memory_order_relaxed);
+    uint64_t watched_loss = congestion.watched_loss.load(std::memory_order_relaxed);
+    if (cuts != quality.cuts || bursts != quality.bursts || watched_loss != quality.watched_loss) {
+      const char* who = watched_loss != quality.watched_loss ? "the watched stream lost packets" : "viewers lost packets";
       quality.cuts = cuts;
+      quality.bursts = bursts;
+      quality.watched_loss = watched_loss;
+      quality.wait_until = now + 30 * second;
       if (current > usual) {
         quality.line_full = std::max(usual, (int)(current * 0.85));
         quality.line_full_at = now;
-        double left = current * (double)congestion.scale.load(std::memory_order_relaxed);
         // first only the raise is taken back, below the usual rate it goes when the loss goes on there
-        current = std::max(usual, (int)left);
+        current = usual;
         congestion.scale.store(1.f, std::memory_order_relaxed);
         quality.changed_at = now;
-        fan::print("share: the raised bitrate was too much for the line, down to " + mbps(current) + " Mb/s (" +
-          recent.text() + ")");
+        fan::print("share: " + std::string(who) + ", the raised bitrate goes down to " + mbps(current) + " Mb/s, at most " +
+          mbps(quality.line_full) + " for 2 minutes (" + recent.text() + ")");
       }
     }
     if (quality.line_full && now - quality.line_full_at > 120 * second) {
@@ -149,7 +157,7 @@ void run_encode_thread() {
       quality.hard_since = hard ? quality.hard_since ? quality.hard_since : now : 0;
       quality.bad_since = bad ? quality.bad_since ? quality.bad_since : now : 0;
       quality.easy_since = easy ? quality.easy_since ? quality.easy_since : now : 0;
-      bool line_ok = congestion.scale.load(std::memory_order_relaxed) >= 1.f &&
+      bool line_ok = now >= quality.wait_until && congestion.scale.load(std::memory_order_relaxed) >= 1.f &&
         now - congestion.last_report.load(std::memory_order_relaxed) > 5 * second;
       if (automatic && hard && line_ok && current < most && now - quality.hard_since >= second && now - quality.changed_at >= 2 * second) {
         int next = std::min(most, (int)(current * 1.15));
@@ -237,7 +245,7 @@ void run_encode_thread() {
     if (bursts != told_bursts) {
       told_bursts = bursts;
       fan::print("share: viewers lost " + std::to_string(congestion.last_percent.load(std::memory_order_relaxed)) +
-        "% of packets for a moment, the bitrate stays (" +
+        "% of packets for a moment, the usual bitrate stays (" +
         (congestion.sending_little.load(std::memory_order_relaxed) ? "a still screen, little is sent, " : "a short burst, ") + std::to_string(bursts) + " so far; " + recent.text() + ")");
     }
     if (told_lowered && scale >= 1.f) {
@@ -555,6 +563,8 @@ void run_encode_thread() {
         limit.reset();
         quality = {};
         quality.cuts = ecps_backend.share_congestion.cuts.load(std::memory_order_relaxed);
+        quality.bursts = ecps_backend.share_congestion.bursts.load(std::memory_order_relaxed);
+        quality.watched_loss = ecps_backend.share_congestion.watched_loss.load(std::memory_order_relaxed);
         ecps_backend.share_bitrate_now.store(0, std::memory_order_relaxed);
         ecps_backend.share_compression.store(-1.f, std::memory_order_relaxed);
         ecps_backend.share_needs_bitrate.store(false, std::memory_order_relaxed);

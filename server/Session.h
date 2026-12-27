@@ -37,6 +37,7 @@ Protocol_SessionID_t OpenFromTCPPeer(NET_TCP_peer_t *peer){
 
   Session->AccountID = Protocol_AccountID_t::GetInvalid();
   Session->HasAuthorKey = false;
+  Session->HeardAt = EV_nowi(&g_pile->listener);
   Session->HasLink = false;
   Session->CameByLink = false;
   Session->ChatWindowAt = 0;

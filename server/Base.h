@@ -136,6 +136,10 @@ void TCP_WriteCommand(NET_TCP_peer_t *peer, uint32_t ID, Protocol_CI_t Command, 
   uint8_t Watching; \
   Protocol_ChannelID_t::Type WatchChannel; \
   Protocol_SessionID_t::Type WatchSource; \
+  /* when anything last came from it (EV_nowi) */ \
+  uint64_t HeardAt; \
+  /* when its author key came first */ \
+  uint64_t AuthorAt; \
   bool HasAuthorKey; \
   std::array<uint8_t, 32> AuthorHash; \
   uint64_t ChatWindowAt; \

@@ -26,6 +26,9 @@ static void toggle_volume(f32_t* value, f32_t& previous) {
   }
 }
 
+// how long the last listing of the sound devices held the window's thread (ecps_threads.cpp tells it for a slow frame)
+double sound_devices_ms = 0;
+
 void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
     if (!fan::audio::loopback_capture_t::is_supported()) {
       return;
@@ -37,7 +40,9 @@ void render_thread_t::ecps_gui_t::render_share_audio_checkbox() {
       return;
     }
 
+    auto listing_from = std::chrono::steady_clock::now();
     auto& devices = refresh_loopback_devices(false);
+    sound_devices_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - listing_from).count();
     static bool combo_was_open = false;
     std::string preview = stream_settings.audio_device.empty() ? devices.front().name : std::string(fan::tr("(unplugged device)"));
     for (const auto& device : devices) {

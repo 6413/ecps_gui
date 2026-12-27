@@ -426,6 +426,30 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
   auto decoded = ecps_expected_sync([&]() -> bool {
     auto frame = rt->own_decoder.decode(frame_data.data(), frame_data.size(), rt->own_frame);
     bool switched = std::exchange(rt->own_decoder.decoder_.codec_switched_, false);
+    // The first change to AV1 gave a black preview for about a second though pictures came. While the new codec's
+    // pictures are black the last good one stays, 2 s at most (the screen may really be black), and a keyframe is asked for
+    static std::chrono::steady_clock::time_point switched_at {};
+    static bool wait_picture = false;
+    static int black_frames = 0;
+    if (switched) {
+      switched_at = now;
+      wait_picture = true;
+      black_frames = 0;
+    }
+    if (wait_picture && frame.type == 1 && is_displayable(frame)) {
+      if (frame.brightest >= 0 && frame.brightest <= 18 && now - switched_at < std::chrono::seconds(2)) {
+        without_picture = 0;
+        if (black_frames++ == 0) {
+          last_asked = now;
+          rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+        }
+        rt->own_decoder.recycle(frame);
+        return false;
+      }
+      wait_picture = false;
+      fan::print("own preview in the corner: first picture in the new codec, brightest " + std::to_string(frame.brightest) +
+        ", " + std::to_string(black_frames) + " black ones before it");
+    }
     if (frame.type == 1 && is_displayable(frame)) {
       static bool told = false;
       if (!std::exchange(told, true)) {

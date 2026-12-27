@@ -916,6 +916,7 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
         }
         else {
           why = "data is lost between the sharer, the server and here";
+          ecps_backend.share_congestion.watched_loss.store(fan::event::now(), std::memory_order_relaxed);
         }
         perf_warn("frame_loss", "lost " + fan::number_text(frame_loss, 0) + "% of frames in the last second (" + std::to_string(frames_lost) +
           " of " + std::to_string(frames) + "), " + fan::number_text(packet_loss, 1) + "% of packets, ping " +

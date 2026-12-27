@@ -6,6 +6,8 @@
 #include "ecps_threads.h"
 
 
+extern double sound_devices_ms; // gui_audio.cpp
+
 void run_render_thread(std::promise<void>& render_thread_promise) {
   render_thread_t render_thread_instance;
 
@@ -20,6 +22,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   fan::print("startup: decoder ready, drawing starts at " + std::to_string(startup_ms()) + " ms");
   bool picture_came = false;
   while (!render_thread_instance.engine.should_close() && !render_thread_instance.should_stop.load()) {
+    auto loop_from = std::chrono::steady_clock::now();
     {
       std::lock_guard<std::mutex> lock(render_thread_instance.screen_decoder.mutex);
       for (auto& i : render_thread_instance.screen_decoder.graphics_queue) {
@@ -237,8 +240,24 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     static int cloaked_frames = 0;
     cloaked_frames = takes_place ? 1 : cloaked_frames ? cloaked_frames + 1 : 0;
   #endif
-    render_thread_instance.render([] {});
+    auto draw_from = std::chrono::steady_clock::now();
+    auto contents_done = draw_from;
+    sound_devices_ms = 0;
+    render_thread_instance.render([&] { contents_done = std::chrono::steady_clock::now(); });
   #if defined(_WIN32)
+    // a slow frame in the first seconds after an update: which part of it took the time
+    static std::chrono::steady_clock::time_point tell_slow_until{}, drawn_before{};
+    {
+      auto drawn = std::chrono::steady_clock::now();
+      if (drawn < tell_slow_until && drawn - drawn_before > std::chrono::milliseconds(200)) {
+        auto ms = [](auto from, auto to) { return std::to_string((int)std::chrono::duration<double, std::milli>(to - from).count()); };
+        fan::print("update: a frame took " + ms(drawn_before, drawn) + " ms: waiting for its time " + ms(drawn_before, loop_from) +
+          ", the pictures " + ms(loop_from, draw_from) + ", the graphics card before it " + ms(draw_from, updater.contents_from) +
+          ", the window's contents " + ms(updater.contents_from, contents_done) + " (listing sound devices " +
+          std::to_string((int)sound_devices_ms) + "), drawing " + ms(contents_done, drawn));
+      }
+      drawn_before = drawn;
+    }
     // the longest time between two frames just after the window took over: a pause there is what one sees of an update
     static std::chrono::steady_clock::time_point shown_at{}, frame_at{};
     static double longest_pause = 0;
@@ -301,6 +320,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       }
       updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
+      tell_slow_until = shown_at + std::chrono::seconds(5);
       letters_first = letters_least = gui::drawn_letters();
       windows_first = windows_least = gui::drawn_letters_by_window();
       fonts_first = gui::fonts_generation();

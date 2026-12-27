@@ -248,6 +248,7 @@ uint32_t TCPMain_read_cb(
     ReadSize = Plain.size();
   }
   NET_TCP_UpdatePeerTimer(peer->parent->listener, peer->parent, peer);
+  g_pile->SessionList[PeerData->SessionID].HeardAt = EV_nowi(&g_pile->listener);
   auto IsBodyless = [PeerData] {
     return PeerData->state == PeerState_Waitting_Data_e &&
       Protocol_C2S.NA(((ProtocolBasePacket_t*)PeerData->Buffer)->Command)->m_DSS == 0;
@@ -499,6 +500,28 @@ void track_server_packet(Protocol_SessionID_t host_session_id,
   }
 }
 
+// One who came back after the network was gone: the connection from before still counts as there until its silence is
+// noticed (TCPPeer.h), and they stood in the channel twice for 20 s. The same install's that sent nothing for a while is
+// closed at once. The version before an update still sends each second and stays until it goes by itself
+static void close_silent_before(Protocol_SessionID_t SessionID) {
+  constexpr uint64_t Silent = 3'000'000'000ULL;
+  uint64_t Now = EV_nowi(&g_pile->listener);
+  std::vector<NET_TCP_peer_t*> gone;
+  ForEachConnectedSession([&](NET_TCP_peer_t* peer, Protocol_SessionID_t Other) {
+    auto& other = g_pile->SessionList[Other];
+    if (Other != SessionID && other.HasAuthorKey && other.AuthorHash == g_pile->SessionList[SessionID].AuthorHash &&
+      Now - other.HeardAt > Silent) {
+      gone.push_back(peer);
+    }
+  });
+  for (auto* peer : gone) {
+    NET_TCP_CloseHard(peer);
+  }
+  if (!gone.empty()) {
+    fan::print("someone came back, closed their silent connections from before:", gone.size());
+  }
+}
+
 static constexpr IO_ssize_t UdpPacketMax = 0x800;
 
 // handles one datagram, false when it may have been an empty read of a socket with nothing more
@@ -531,6 +554,7 @@ static bool udp_handle(uint8_t* buffer, IO_ssize_t size, const NET_addr_t& dstad
     ++g_udp_stats.bad_crypto;
     return true;
   }
+  Session->HeardAt = EV_nowi(&g_pile->listener);
 
   switch (BasePacket->Command) {
   case ProtocolUDP::C2S_t::KeepAlive: {
@@ -732,6 +756,14 @@ static bool udp_handle(uint8_t* buffer, IO_ssize_t size, const NET_addr_t& dstad
       bool New = !Session->HasAuthorKey || Session->AuthorHash != Hash;
       Session->AuthorHash = Hash;
       Session->HasAuthorKey = true;
+      // it comes again each second: the one before may have become silent only now
+      uint64_t Now = EV_nowi(&g_pile->listener);
+      if (New) {
+        Session->AuthorAt = Now;
+      }
+      if (Now - Session->AuthorAt < 10'000'000'000ULL) {
+        close_silent_before(SessionID);
+      }
       if (New && Channel_AuthorKnown(SessionID)) {
         Channel_BroadcastChannelList();
       }
