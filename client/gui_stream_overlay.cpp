@@ -775,7 +775,8 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
     perf_log.frame_drop = stats.Frame_Drop;
     perf_log.packet_total = stats.Packet_Total;
     perf_log.packet_drop = packet_drops_now;
-    f32_t frame_loss = frames ? frames_lost * 100.f / frames : 0.f;
+    // frames dropped here can have come in before this second: more of them than came in it is all, not 444%
+    f32_t frame_loss = frames ? frames_lost * 100.f / std::max(frames, frames_lost) : 0.f;
     f32_t packet_loss = packets + packets_lost ? packets_lost * 100.f / (packets + packets_lost) : 0.f;
     // lost on the way (not dropped here): the sharer is told, it lowers its bitrate until the losses stop. A
     // congested upload loses packets, the keyframes that would repair it most of all, and the picture froze
@@ -919,7 +920,7 @@ void render_thread_t::ecps_gui_t::perf_log_tick() {
           ecps_backend.share_congestion.watched_loss.store(fan::event::now(), std::memory_order_relaxed);
         }
         perf_warn("frame_loss", "lost " + fan::number_text(frame_loss, 0) + "% of frames in the last second (" + std::to_string(frames_lost) +
-          " of " + std::to_string(frames) + "), " + fan::number_text(packet_loss, 1) + "% of packets, ping " +
+          " lost, " + std::to_string(frames) + " came in), " + fan::number_text(packet_loss, 1) + "% of packets, ping " +
           fan::number_text(ecps_backend.ping_ms, 0) + " ms: " + why);
       }
       // held back while waiting for a keyframe: normal for a moment after watching starts or a frame is lost

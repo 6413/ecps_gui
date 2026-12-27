@@ -1112,6 +1112,10 @@ void render_thread_t::ecps_gui_t::update_resume_capture() {
     }
     fan::print("share source after the update: " + std::string(capture.target_window.load() ? "window " + capture_window_title
       : capture.target_monitor.load() ? "a monitor" : "the main display"));
+    // the camera can't be opened twice, the old version has it
+    if (joins_beside && resume_share.active && !stream_settings.share_camera) {
+      ecps_backend.share_warms_until.store(fan::event::now() + 10'000'000'000ull);
+    }
 #endif
   }
 

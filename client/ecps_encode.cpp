@@ -60,7 +60,7 @@ void run_encode_thread() {
     uint64_t second_at = 0, changed_at = 0, easy_since = 0, hard_since = 0, bad_since = 0, line_full_at = 0;
     int line_full = 0;
     uint32_t cuts = 0, bursts = 0;
-    uint64_t watched_loss = 0, wait_until = 0;
+    uint64_t watched_loss = 0, trip_full = 0, wait_until = 0;
     bool told_up = false;
   } quality;
   // what was sent in the last seconds, for the log when viewers lose packets: a big keyframe or scene change going out
@@ -118,8 +118,13 @@ void run_encode_thread() {
     uint32_t cuts = congestion.cuts.load(std::memory_order_relaxed);
     uint32_t bursts = congestion.bursts.load(std::memory_order_relaxed);
     uint64_t watched_loss = congestion.watched_loss.load(std::memory_order_relaxed);
-    if (cuts != quality.cuts || bursts != quality.bursts || watched_loss != quality.watched_loss) {
-      const char* who = watched_loss != quality.watched_loss ? "the watched stream lost packets" : "viewers lost packets";
+    // the line filling up shows in the ping seconds before anything is lost
+    uint64_t trip_full = congestion.trip_full.load(std::memory_order_relaxed);
+    bool slower = trip_full != quality.trip_full && current > usual;
+    quality.trip_full = trip_full;
+    if (cuts != quality.cuts || bursts != quality.bursts || watched_loss != quality.watched_loss || slower) {
+      const char* who = watched_loss != quality.watched_loss ? "the watched stream lost packets" :
+        cuts != quality.cuts || bursts != quality.bursts ? "viewers lost packets" : "the ping went up";
       quality.cuts = cuts;
       quality.bursts = bursts;
       quality.watched_loss = watched_loss;
@@ -158,7 +163,8 @@ void run_encode_thread() {
       quality.bad_since = bad ? quality.bad_since ? quality.bad_since : now : 0;
       quality.easy_since = easy ? quality.easy_since ? quality.easy_since : now : 0;
       bool line_ok = now >= quality.wait_until && congestion.scale.load(std::memory_order_relaxed) >= 1.f &&
-        now - congestion.last_report.load(std::memory_order_relaxed) > 5 * second;
+        now - congestion.last_report.load(std::memory_order_relaxed) > 5 * second &&
+        now - congestion.trip_long.load(std::memory_order_relaxed) > 5 * second;
       if (automatic && hard && line_ok && current < most && now - quality.hard_since >= second && now - quality.changed_at >= 2 * second) {
         int next = std::min(most, (int)(current * 1.15));
         fan::print("share: hard picture (compression " + fan::number_text(average, 0) + "), bitrate " + mbps(current) +
@@ -347,13 +353,17 @@ void run_encode_thread() {
     return ok;
   };
 
-  bool was_streaming = false;
+  bool was_streaming = false, warmed = false;
   while (!app_stopping.load()) {
     rt = render_thread_ptr.load(std::memory_order_acquire);
     if (!rt || rt->should_stop.load()) break;
 
     if (ecps_backend.is_streaming_to_any_channel()) {
       was_streaming = true;
+      if (warmed) {
+        warmed = false;
+        ecps_backend.share_warms_until.store(0);
+      }
       follow_congestion();
       follow_gpu_memory();
     #if ecps_debug_prints >= 1
@@ -565,6 +575,7 @@ void run_encode_thread() {
         quality.cuts = ecps_backend.share_congestion.cuts.load(std::memory_order_relaxed);
         quality.bursts = ecps_backend.share_congestion.bursts.load(std::memory_order_relaxed);
         quality.watched_loss = ecps_backend.share_congestion.watched_loss.load(std::memory_order_relaxed);
+        quality.trip_full = ecps_backend.share_congestion.trip_full.load(std::memory_order_relaxed);
         ecps_backend.share_bitrate_now.store(0, std::memory_order_relaxed);
         ecps_backend.share_compression.store(-1.f, std::memory_order_relaxed);
         ecps_backend.share_needs_bitrate.store(false, std::memory_order_relaxed);
@@ -581,6 +592,24 @@ void run_encode_thread() {
       }
       first_frame = true;
     #if defined(_WIN32)
+      if (fan::event::now() < ecps_backend.share_warms_until.load()) {
+        auto& encoder = rt->screen_encoder;
+        rt->ecps_gui.apply_hdr_light(encoder.mdscr);
+        if (encoder.screen_read() && encoder.encode_write()) {
+          std::uint8_t* unsent = nullptr;
+          encoder.encode_read(&unsent);
+          if (!warmed) {
+            fan::print("update: capture and encoder run, the share can start");
+          }
+          warmed = true;
+        }
+        encoder.sleep_thread();
+        continue;
+      }
+      if (warmed && !ecps_backend.share_comes_back.load()) {
+        warmed = false; // it did not come to a share
+        close_capture(rt->screen_encoder);
+      }
       if (rt->ecps_gui.capture_preview_wanted.load()) {
         // not sharing, but the preview shows: frames are captured (with the HDR tone mapping) only for it, not
         // encoded, so it shows what would go out

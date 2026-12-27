@@ -20,5 +20,5 @@ for f in "$here"/*.cpp; do
   $cxx $flags $extra -c "$f" -o "$out/$name.o" & jobs="$jobs $!"
 done
 bad=0; for j in $jobs; do wait $j || bad=1; done; [ $bad = 0 ]
-$cxx -fsanitize=address,undefined "$out"/*.o -o "$out/tests"
+$cxx -fsanitize=address,undefined "$out"/*.o -o "$out/tests" -lcrypto
 "$out/tests" "$here" "$@"

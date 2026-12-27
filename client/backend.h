@@ -337,6 +337,10 @@ inline struct ecps_backend_t {
     // the usual one lower the bitrate, at most three times. The ping can have other reasons (a download, someone else on the line): when it
     // did not come down from that, the bitrate goes back up and the ping is not looked at for two minutes
     std::atomic<uint64_t> hold_until{0}; // not raised before this
+    // A raised bitrate is an extra, it goes at the first sign: a trip far over the usual one, or two in a row over it.
+    // Both are fan::event::now times, 0 never
+    std::atomic<uint64_t> trip_long{0}, trip_full{0};
+    int trips_long = 0; // in a row, the network loop's alone
     struct {
       double low = 0, low_before = 0; // the shortest of this minute and of the one before
       uint64_t minute_at = 0, checked_at = 0, ignored_until = 0;
@@ -356,6 +360,15 @@ inline struct ecps_backend_t {
       }
       t.low = t.low > 0 ? std::min(t.low, ms) : ms;
       double usual = t.low_before > 0 ? std::min(t.low, t.low_before) : t.low;
+      if (ms - usual > 35) {
+        trip_long.store(now, std::memory_order_relaxed);
+        if (++trips_long >= 2 || ms - usual > 100) {
+          trip_full.store(now, std::memory_order_relaxed);
+        }
+      }
+      else {
+        trips_long = 0;
+      }
       if (!sharing || sending_little.load(std::memory_order_relaxed)) {
         t.high = t.cuts = 0;
         t.high_sum = t.at_cut = 0;
@@ -1253,6 +1266,9 @@ inline struct ecps_backend_t {
   // sharing until the connection was lost and not stopped since: the screen stays open for it. A browser opens it
   // only after a click, and Linux may ask which one, so a share let go of did not come back
   std::atomic<bool> share_comes_back {false};
+  // After an update, while the old version still shares: the capture and the encoder run until then (fan::event::now
+  // time) without sending, opening them took over two seconds
+  std::atomic<std::uint64_t> share_warms_until {0};
   bool reshare_own = false;
 
   // the name this client wants (from the config) and what the server last answered

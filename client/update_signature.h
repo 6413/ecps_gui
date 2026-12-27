@@ -19,7 +19,7 @@
 namespace update_signature {
 
   // 64 hex digits, "tools/sign_release.sh keygen" prints it
-  inline constexpr char public_key[] = "";
+  inline constexpr char public_key[] = "d23ff61a9de65b03d5262f651cb05ab9444c5ef3dc3de28beec720e6720559b5";
 
   inline constexpr bool enabled = sizeof(public_key) == 65;
   static_assert(enabled || sizeof(public_key) == 1, "the public key is 64 hex digits");

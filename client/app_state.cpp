@@ -2,6 +2,10 @@
 #include "gui_std.h" // precompiled, first
 #define ECPS_CORE_ONLY
 #include "app_state.h"
+#if defined(__linux__)
+  #include <csignal>
+  #include <unistd.h>
+#endif
 
 
  fan::graphics::gui::settings_menu_t* fan_settings_menu() {
@@ -262,6 +266,11 @@ stage_scope_t::~stage_scope_t() {
 // them, so it stayed on the screen until it was forced to quit. Nothing is saved by those destructors (the settings are
 // written when they change, the log at each line), and the system takes back the rest
 void end_program() {
+#if defined(__linux__)
+  // should one of these wait for good (a share dialog, a driver), the system ends the program
+  std::signal(SIGALRM, SIG_DFL);
+  alarm(4);
+#endif
   stop_worker_threads();
 #if defined(__linux__)
   std::_Exit(0);

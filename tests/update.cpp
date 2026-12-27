@@ -1,4 +1,5 @@
 #include "test.h"
+#include <openssl/evp.h>
 
 // what fan gives to these headers, as little as they need: a "patch" is the size and sum of the old file and the new one
 namespace fan {
@@ -15,9 +16,27 @@ namespace fan {
     static std::vector<io::file_buffer_t> decompress(const bytes_t& data) { return {{"", data}}; }
   }
   namespace network::crypto {
-    static bool sha256(const std::uint8_t*, std::size_t, std::array<std::uint8_t, 32>& out) { out = {}; return true; }
-    static std::string to_hex(const std::uint8_t*, std::size_t) { return "00"; }
-    static bool ed25519_verify(const std::array<std::uint8_t, 32>&, const std::uint8_t*, std::size_t, const std::uint8_t*, std::size_t) { return true; }
+    // the real thing, as fan does it
+    static bool sha256(const std::uint8_t* data, std::size_t size, std::array<std::uint8_t, 32>& out) {
+      return EVP_Digest(data, size, out.data(), nullptr, EVP_sha256(), nullptr) == 1;
+    }
+    static std::string to_hex(const std::uint8_t* data, std::size_t size) {
+      std::string text;
+      for (std::size_t i = 0; i < size; ++i) {
+        text += "0123456789abcdef"[data[i] >> 4];
+        text += "0123456789abcdef"[data[i] & 15];
+      }
+      return text;
+    }
+    static bool ed25519_verify(const std::array<std::uint8_t, 32>& key, const std::uint8_t* data, std::size_t size, const std::uint8_t* signature, std::size_t signature_size) {
+      EVP_PKEY* k = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, key.data(), key.size());
+      EVP_MD_CTX* c = EVP_MD_CTX_new();
+      bool ok = signature_size == 64 && EVP_DigestVerifyInit(c, nullptr, nullptr, nullptr, k) == 1 &&
+        EVP_DigestVerify(c, signature, signature_size, data, size) == 1;
+      EVP_MD_CTX_free(c);
+      EVP_PKEY_free(k);
+      return ok;
+    }
   }
 }
 #include "../client/update_package.h"
@@ -86,4 +105,20 @@ TEST("signed updates") {
   check(is_of_version("ecps_update_1.2.79_to_1.2.80.bin", "1.2.80") && !is_of_version("ecps_update_1.2.79_to_1.2.80.bin", "1.2.79"),
     "nor a small update to another one");
   check(!verify({1}, {}, "ecps_v1.2.80.7z", "1.2.80", ""), "without a key nothing counts as signed");
+  // made with tools/sign_release.sh and the key of the releases, for a file that says hello
+  fan::bytes_t file {'h', 'e', 'l', 'l', 'o', '\n'};
+  fan::bytes_t signature {
+    0x4d, 0x50, 0x32, 0xea, 0xd1, 0xc5, 0x62, 0xa5, 0xa5, 0xed, 0x5e, 0x3f, 0x8a, 0x72, 0xef, 0xbb,
+    0x90, 0xc5, 0x25, 0x8a, 0xb6, 0x7b, 0x95, 0x5c, 0x5a, 0x3e, 0xe0, 0x1b, 0x12, 0x51, 0x42, 0xb1,
+    0x42, 0x1d, 0x2f, 0x4c, 0x21, 0x50, 0x99, 0xa2, 0x19, 0x34, 0xb3, 0x6d, 0x83, 0x1a, 0x37, 0x87,
+    0x61, 0xfb, 0xf4, 0x0d, 0xf8, 0x8e, 0xb2, 0xbb, 0x82, 0x85, 0xf0, 0x3f, 0xeb, 0x92, 0xb6, 0x05
+  };
+  const std::string name = "ecps_client_v1.3.15.7z";
+  check(verify(file, signature, name, "1.3.15"), "a file signed with the key of the releases is taken");
+  check(!verify(file, signature, "ecps_client_v1.3.16.7z", "1.3.16"), "not as another version");
+  file[0] = 'j';
+  check(!verify(file, signature, name, "1.3.15"), "not once it was changed");
+  file[0] = 'h';
+  signature[5] ^= 1;
+  check(!verify(file, signature, name, "1.3.15"), "nor with another signature");
 }
