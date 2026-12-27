@@ -367,18 +367,18 @@ struct ecps_gui_t {
     // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
     bool waits = seconds == 0 && updater.waits_for_focus();
     // above the panels and the stream, it ended up behind them and the restart came unannounced
-    if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {} is ready", updater.latest()),
-      waits ? std::string(fan::tr("Restarts when you come back to this window")) : fan::trf("Restarting in {} s", seconds),
-      waits ? -1.f : updater.restart_time_left(), {fan::tr("Restart now##update_toast"), fan::tr("Later##update_toast")})) {
+    if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {}", updater.latest()),
+      waits ? std::string(fan::tr("when you come back to this window")) : fan::trf("in {} s", seconds),
+      waits ? -1.f : updater.restart_time_left(), {fan::tr("Now##update_toast"), fan::tr("Later##update_toast")})) {
       return;
     }
-    if (gui::primary_button(fan::tr("Restart now##update_toast"))) {
+    if (gui::primary_button(fan::tr("Now##update_toast"))) {
       updater.restart();
     }
     gui::same_line();
     if (gui::button(fan::tr("Later##update_toast"))) {
       updater.held.store(true);
-      fan::print("update: ready, restart later from About");
+      fan::print("update: ready, later from About");
     }
     gui::end_corner_card();
   }

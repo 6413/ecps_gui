@@ -231,7 +231,7 @@ struct top_bar_t {
     fan::color hint_color(1.f, 1.f, 1.f, 1.f);
     switch (updater.state.load()) {
       case state_e::building: hint = fan::tr("updating..."); hint_color = gui::palette_color(gui::widget_palette.accent_text); break;
-      case state_e::ready: hint = updater.held.load() ? fan::tr("restart to update") : fan::tr("restarting..."); hint_color = fan::color(0.15f, 1.f, 0.3f, 1.f); break;
+      case state_e::ready: hint = updater.held.load() ? fan::tr("update is ready") : fan::tr("updating..."); hint_color = fan::color(0.15f, 1.f, 0.3f, 1.f); break;
       case state_e::failed:
       case state_e::build_failed: hint = fan::tr("update failed"); hint_color = fan::color(1.f, 0.25f, 0.2f, 1.f); break;
       default: break;
@@ -469,7 +469,7 @@ struct top_bar_t {
             updater.start_update();
           }
           if (updater_t::windows) {
-            gui::text_wrapped_disabled(fan::tr("Downloads it from GitHub, replaces the files next to this exe and restarts. Your settings are kept"));
+            gui::text_wrapped_disabled(fan::tr("Downloads it from GitHub and replaces the files next to this exe. Your settings are kept"));
           }
         }
         else if (updater_t::from_server) {
@@ -496,8 +496,8 @@ struct top_bar_t {
         }
         break;
       case state_e::ready:
-        gui::text(updater.held.load() ? fan::trf("Update {} is ready", updater.latest()) : fan::trf("Update {} is ready, restarting...", updater.latest()));
-        if (gui::primary_button(fan::tr("Restart now"))) {
+        gui::text(updater.held.load() ? fan::trf("Update {} is ready", updater.latest()) : fan::trf("Updating to {}...", updater.latest()));
+        if (gui::primary_button(fan::tr("Update now"))) {
           updater.restart();
         }
         break;
@@ -517,7 +517,7 @@ struct top_bar_t {
         gui::get_content_region_avail().x);
       if (gui::begin_child("##auto_update_row", fan::vec2(switch_width, gui::get_frame_height()), false)) {
         if (gui::settings_switch(fan::tr("Update automatically"), &gui.auto_update,
-          fan::tr("Installs updates automatically and restarts, even while sharing"))) {
+          fan::tr("Installs updates by itself, even while sharing"))) {
           gui.save_ui_config();
         }
       }
