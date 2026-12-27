@@ -584,6 +584,7 @@ fan::event::runv_t<bool> network_tick() {
   ecps_backend.view.assembler.set_rtt_ms(ecps_backend.ping_ms);
   ecps_backend.view.assembler.poll(fan::event::now());
   ecps_backend.view.SyncStats();
+  ecps_backend.arrivals.next_version_here = updater.staying.load(std::memory_order_relaxed);
   ecps_backend.arrivals_tick(fan::event::now());
   co_await audio_share.send_pending();
   // voice's joins and probes wait on the server's answers over the connection. Awaited here they held up everything

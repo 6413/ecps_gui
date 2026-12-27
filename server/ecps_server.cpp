@@ -767,6 +767,14 @@ static bool udp_handle(uint8_t* buffer, IO_ssize_t size, const NET_addr_t& dstad
       if (New && Channel_AuthorKnown(SessionID)) {
         Channel_BroadcastChannelList();
       }
+      // it was in a channel before it was known who it is
+      for (auto nr = Session->ChannelList.GetNodeFirst(); New && nr != Session->ChannelList.dst;) {
+        auto n = Session->ChannelList.GetNodeByReference(nr);
+        if (Channel_IsSecondOfOne(n->data.ChannelID, SessionID)) {
+          Channel_BroadcastSessionList(n->data.ChannelID);
+        }
+        nr = n->NextNodeReference;
+      }
     }
     break;
   }

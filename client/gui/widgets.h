@@ -67,16 +67,22 @@
       return sharing ? (compact ? fan::tr("Stop") : fan::tr("Stop sharing")) : (compact ? fan::tr("Share") : fan::tr("Share screen"));
     }
 
+    // red stops, green starts, plain where another green one is in sight
+    static std::uint32_t share_color(bool sharing, bool hovered, bool plain) {
+      return sharing ? (hovered ? 0xff1212c9u : 0xff0d0d99u) : plain ? (hovered ? 0xff222222u : 0xff121212u) :
+        hovered ? 0xff269c12u : 0xff1a720du;
+    }
+
     // the channel argument is only kept for the callers, the button acts on your own channel
     static bool render_stream_toggle_button(ecps_backend_t::Protocol_ChannelID_t,
-      fan::vec2 button_size = fan::vec2(200.0f, 0), bool compact = false) {
+      fan::vec2 button_size = fan::vec2(200.0f, 0), bool compact = false, bool plain = false) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
       const char* text = share_button_text(compact);
 
       bool clicked = gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, text,
-        sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_size.x, button_size.y);
+        share_color(sharing, false, plain), share_color(sharing, true, plain), can_share, button_size.x, button_size.y);
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
         if (!can_share) {
           gui::set_tooltip(fan::tr("Join a channel first"));

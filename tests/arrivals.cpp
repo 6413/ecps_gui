@@ -63,19 +63,19 @@ TEST("someone updates: no other name, no sound") {
     check(c.sounds() == 0, "with two streams for a moment", c.sounds());
   }
   {
-    channel_t c; // the old way, gone for 3 s. The stream's end is told first
+    channel_t c; // a lost connection, back after 1 s and named after 3 s. The stream's end is told first
     c.a.stream_stopped(2, "jonz", c.at);
     c.until(50 * msec);
     c.list({me});
-    c.until(3000 * msec);
+    c.until(1000 * msec);
     c.list({me, fresh});
     check(c.shown.size() == 1, "not shown without its name");
-    c.until(3100 * msec);
+    c.until(3000 * msec);
     c.list({me, named});
     c.until(4000 * msec);
     c.starts += c.a.stream_started(3, "jonz");
     c.until(20000 * msec);
-    check(c.sounds() == 0, "the old way", c.sounds());
+    check(c.sounds() == 0, "a lost connection", c.sounds());
   }
 }
 
@@ -84,10 +84,12 @@ TEST("who does not come back is heard, and everyone else") {
     channel_t c;
     c.list({me});
     c.a.stream_stopped(2, "jonz", c.at);
-    c.until(4500 * msec);
-    check(c.sounds() == 0, "nothing for 4.5 s");
+    c.until(1400 * msec);
+    check(c.sounds() == 0, "nothing for 1.4 s");
+    c.until(1600 * msec);
+    check(c.leaves == 1, "then that they left");
     c.until(20000 * msec);
-    check(c.leaves == 1 && c.sounds() == 1, "then that they left, once", c.sounds());
+    check(c.sounds() == 1, "once", c.sounds());
     c.list({me, {{4}, "jonz"}});
     check(c.joins == 1, "coming back later is heard");
   }
@@ -112,7 +114,7 @@ TEST("who does not come back is heard, and everyone else") {
     channel_t c;
     c.a.stream_stopped(2, "jonz", c.at);
     c.list({me});
-    c.until(2000 * msec);
+    c.until(1200 * msec);
     c.list({me, named});
     c.until(20000 * msec);
     check(c.stops == 1 && c.sounds() == 1, "came back without the stream: its end is heard", c.sounds());
@@ -123,9 +125,18 @@ TEST("who does not come back is heard, and everyone else") {
     c.list({me, fresh});
     c.until(1000 * msec);
     check(c.shown.size() == 1, "a given name is held back");
-    c.until(2100 * msec);
+    c.until(4100 * msec);
     c.list({me, fresh});
-    check(c.shown.size() == 2 && c.joins == 1, "for 2 s, then shown and heard once", c.joins);
+    check(c.shown.size() == 2 && c.joins == 1, "for 4 s, then shown and heard once", c.joins);
+  }
+  {
+    channel_t c;
+    c.shown = {me};
+    c.a.next_version_here = true;
+    c.list({me, fresh});
+    c.until(9000 * msec);
+    c.list({me, fresh});
+    check(c.shown.size() == 1, "our own next version stays out of the list however long it takes");
   }
   {
     channel_t c;

@@ -728,21 +728,64 @@ bool Channel_IsInChannel(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t Se
   return false;
 }
 
+/* "User_" and six hex digits: the name of one that did not pick any */
+bool Username_IsGiven(const char* Name) {
+  return strncmp(Name, "User_", 5) == 0 && strspn(Name + 5, "0123456789abcdef") >= 6;
+}
+
+/* An update of the app, or a reconnect, has two connections of one person in a channel for some seconds, and the new one
+   gets its name only when the old one is gone. The one without the name is nobody the others have to see: true for it.
+   Neither has a name: for the later one */
+bool Channel_IsSecondOfOne(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t SessionID) {
+  auto& Session = g_pile->SessionList[SessionID];
+  if (!Session.HasAuthorKey || !Username_IsGiven(Session.Username)) {
+    return false;
+  }
+  auto& Channel = g_pile->ChannelList[ChannelID];
+  bool Before = true;
+  for (auto nr = Channel.SessionList.GetNodeFirst(); nr != Channel.SessionList.dst;) {
+    auto n = Channel.SessionList.GetNodeByReference(nr);
+    if (n->data.SessionID == SessionID) {
+      Before = false;
+    }
+    else {
+      auto& Other = g_pile->SessionList[n->data.SessionID];
+      if (Other.HasAuthorKey && Other.AuthorHash == Session.AuthorHash && (Before || !Username_IsGiven(Other.Username))) {
+        return true;
+      }
+    }
+    nr = n->NextNodeReference;
+  }
+  return false;
+}
+
 void Channel_SendSessionList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_ChannelID_t ChannelID, Protocol_SessionID_t Viewer) {
   auto& Channel = g_pile->ChannelList[ChannelID];
   Protocol_SessionID_t host_session = GetChannelHost(ChannelID);
   bool hidden = Channel_HasPassword(ChannelID) && !Channel_IsInChannel(ChannelID, Viewer);
+  auto same_person = [](Protocol_SessionID_t a, Protocol_SessionID_t b) {
+    auto& A = g_pile->SessionList[a];
+    auto& B = g_pile->SessionList[b];
+    return A.HasAuthorKey && B.HasAuthorKey && A.AuthorHash == B.AuthorHash;
+  };
+  // the person's own two know of each other
+  auto left_out = [&](Protocol_SessionID_t Of) { return !same_person(Of, Viewer) && Channel_IsSecondOfOne(ChannelID, Of); };
+  bool host_left_out = Channel_IsInChannel(ChannelID, host_session) && left_out(host_session);
 
   std::vector<Protocol_S2C_t::SessionInfo_t> infos;
   auto nr = hidden ? Channel.SessionList.dst : Channel.SessionList.GetNodeFirst();
   while (nr != Channel.SessionList.dst) {
     auto n = Channel.SessionList.GetNodeByReference(nr);
+    if (left_out(n->data.SessionID)) {
+      nr = n->NextNodeReference;
+      continue;
+    }
 
     Protocol_S2C_t::SessionInfo_t info{};
     info.SessionID = n->data.SessionID;
     info.ChannelSessionID = Protocol_ChannelSessionID_t(nr);
     info.AccountID = g_pile->SessionList[n->data.SessionID].AccountID;
-    info.IsHost = (n->data.SessionID == host_session) ? 1 : 0;
+    info.IsHost = (n->data.SessionID == host_session || (host_left_out && same_person(n->data.SessionID, host_session))) ? 1 : 0;
     info.JoinedAt = 0;
     strncpy((char*)info.Username, GetSessionUsername(n->data.SessionID), sizeof(info.Username) - 1);
     info.Username[sizeof(info.Username) - 1] = '\0';
@@ -758,6 +801,17 @@ void Channel_SendSessionList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_Channel
   if (!infos.empty()) {
     TCP_write_DynamicPointer(peer, infos.data(), infos.size() * sizeof(Protocol_S2C_t::SessionInfo_t));
   }
+}
+
+uint32_t GetChannelPersonCount(Protocol_ChannelID_t ChannelID) {
+  auto& Channel = g_pile->ChannelList[ChannelID];
+  uint32_t count = 0;
+  for (auto nr = Channel.SessionList.GetNodeFirst(); nr != Channel.SessionList.dst;) {
+    auto n = Channel.SessionList.GetNodeByReference(nr);
+    count += !Channel_IsSecondOfOne(ChannelID, n->data.SessionID);
+    nr = n->NextNodeReference;
+  }
+  return count;
 }
 
 // one who came by a stream link is told only of the channel the link leads to
@@ -776,7 +830,7 @@ void Channel_SendChannelList(NET_TCP_peer_t *peer, uint32_t ID, Protocol_Session
     Protocol_S2C_t::ChannelInfo_t info{};
     info.ChannelID = channel_id;
     info.Type = n->data.Type;
-    info.UserCount = GetChannelUserCount(channel_id);
+    info.UserCount = GetChannelPersonCount(channel_id);
     info.HostSessionID = GetChannelHost(channel_id);
     info.IsPasswordProtected = Channel_HasPassword(channel_id) ? 1 : 0;
     strncpy(info.Name, Channel_ShownName(channel_id), sizeof(info.Name) - 1);

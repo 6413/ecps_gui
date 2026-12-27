@@ -88,7 +88,7 @@ struct updater_t {
   std::function<bool()> can_stay;
   std::function<void()> stop_sound;
   // "go" was said and this one works on until the new one shows. It joins and opens no channels anymore
-  bool staying = false;
+  std::atomic<bool> staying {false};
   // the new version has the window and the voice, this one only shares on until that one does
   bool only_shares = false;
 

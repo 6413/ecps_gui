@@ -76,7 +76,8 @@
   // the author key from the config, made the first time; and the messages written before
   void load_author_identity();
   void load_stream_link();
-  void render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id);
+  // the link icon in the channel's header
+  void render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id, f32_t size);
   // Copy was pressed: the link goes to the clipboard once the server has answered
   bool link_copy_wanted = false;
   std::chrono::steady_clock::time_point link_copy_since {};

@@ -345,12 +345,13 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       render_pen_button(frame_height);
     }
     dock_split();
+    bool plain_share = share_in_view_frame >= gui::get_frame_count() - 1 && !ecps_backend.is_streaming_to_any_channel();
     if (icon_only) {
       bool sharing = ecps_backend.is_streaming_to_any_channel();
       auto target = stream_button_renderer_t::share_target();
       bool can_share = sharing || target.i != (uint16_t)-1;
       if (gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, "",
-        sharing ? 0xff0d0d99u : 0xff1a720du, sharing ? 0xff1212c9u : 0xff269c12u, can_share, button_width, button) && can_share) {
+        stream_button_renderer_t::share_color(sharing, false, plain_share), stream_button_renderer_t::share_color(sharing, true, plain_share), can_share, button_width, button) && can_share) {
         stream_button_renderer_t::set_sharing(!sharing);
       }
       if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
@@ -358,7 +359,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       }
     }
     else {
-      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(button_width, 0), compact);
+      stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(button_width, 0), compact, plain_share);
     }
 
     dock_split();
@@ -627,6 +628,19 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
     {
       gui::text_scale_t big(1.3f, gui::font::bold);
       top = std::max(4.f, middle - gui::wrap_to_window(title).size() * gui::get_text_line_height_with_spacing());
+      // straight on the background's picture the words were lost in its bright parts
+      if (!background_image.empty()) {
+        f32_t widest = 0.f;
+        for (const auto& words : gui::wrap_to_window(title)) {
+          widest = std::max(widest, gui::calc_text_size(words).x);
+        }
+        for (const auto& words : gui::wrap_to_window(detail)) {
+          widest = std::max(widest, gui::calc_text_size(words).x / 1.3f);
+        }
+        f32_t from = std::max(top - sign, 0.f), to = middle + under;
+        gui::draw_soft_shade(gui::get_window_draw_list(), gui::get_window_pos() + fan::vec2(area.x * 0.5f, (from + to) * 0.5f),
+          fan::vec2(widest * 0.5f + sign * 1.6f, (to - from) * 0.5f + sign * 0.9f), 0.8f);
+      }
       gui::set_cursor_pos_y(top);
       gui::text_centered_wrapped(title);
     }
@@ -635,7 +649,9 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       gui::draw_icon_patch(gui::get_window_draw_list(), action == 3 ? icon_e::server : icon_e::monitor,
         gui::get_window_pos() + fan::vec2(area.x * 0.5f, sign_y), sign, gui::widget_palette.accent_text);
     }
-    gui::text_centered_disabled(detail);
+    gui::push_style_color(gui::col_text, fan::color(0.68f, 0.68f, 0.68f, 1.f));
+    gui::text_centered_wrapped(detail);
+    gui::pop_style_color();
     if (action == 0) {
       return;
     }
@@ -647,6 +663,7 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
         return; // the bar has it
       }
       gui::set_cursor_pos_x((area.x - share_width) / 2);
+      share_in_view_frame = gui::get_frame_count();
       gui::push_id("empty_view"); // the bar at the bottom has the same button in this window
       stream_button_renderer_t::render_stream_toggle_button(selected_channel_id, fan::vec2(share_width, 0), compact);
       gui::pop_id();

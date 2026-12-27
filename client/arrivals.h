@@ -3,8 +3,9 @@
 // Who comes into a channel and who leaves it, from one list of the server to the next. A new connection is called
 // "User_a1b2c3" until its client asks for its own name a moment later, and an update has two connections of the same
 // person for a moment (update_swap.h). Neither is anyone's business: a new one with such a name is held back until it has
-// its name, at most hold_ns. Someone who leaves is heard only when they are not back within back_ns (an update, a lost
-// connection), then their coming back is silent too, and so are their stream's end and start in between.
+// its name, at most hold_ns. Someone who leaves is heard when they are not back within left_ns (a lost connection), or
+// within back_ns when a new one without a name is there, which may be them (an update). Their coming back in that time is
+// silent too, and so are their stream's end and start in between.
 // Used by ecps_s2c.cpp (the lists) and ecps_threads.cpp (the time), tests/arrivals.cpp
 
 #include <algorithm>
@@ -17,11 +18,15 @@
 // session_t has session_id.i and username
 template <typename session_t>
 struct arrivals_t {
-  static constexpr std::uint64_t hold_ns = 2'000'000'000ull;
+  static constexpr std::uint64_t hold_ns = 4'000'000'000ull;
+  static constexpr std::uint64_t left_ns = 1'500'000'000ull;
   static constexpr std::uint64_t back_ns = 5'000'000'000ull;
   static constexpr std::uint64_t stream_back_ns = 10'000'000'000ull;
   // a stream that ends because its sharer left is told a little before or after the leaving
   static constexpr std::uint64_t stream_settle_ns = 400'000'000ull;
+
+  // this program is being updated and its next version is already here: that one is held back until it takes over
+  bool next_version_here = false;
 
   struct changes_t {
     std::vector<session_t> left, joined;
@@ -45,7 +50,7 @@ struct arrivals_t {
         return false;
       }
       auto it = held.try_emplace(id, held_t{channel, s, now}).first;
-      return now - it->second.since < hold_ns;
+      return next_version_here || now - it->second.since < hold_ns;
     });
     for (const auto& s : before) {
       std::uint32_t id = (std::uint32_t)s.session_id.i;
@@ -53,7 +58,7 @@ struct arrivals_t {
         continue;
       }
       changes.left.push_back(s);
-      gone[s.username] = now;
+      gone[s.username] = {channel, now};
     }
     for (const auto& s : now_in) {
       std::uint32_t id = (std::uint32_t)s.session_id.i;
@@ -67,7 +72,7 @@ struct arrivals_t {
       }
       changes.joined.push_back(s);
       auto it = gone.find(s.username);
-      changes.joined_sound |= it == gone.end() || now - it->second >= back_ns;
+      changes.joined_sound |= it == gone.end() || now - it->second.at >= back_ns;
       if (it != gone.end()) {
         gone.erase(it);
       }
@@ -99,7 +104,7 @@ struct arrivals_t {
       return due;
     }
     std::erase_if(held, [&](const auto& h) {
-      if (now - h.second.since < hold_ns) {
+      if (next_version_here || now - h.second.since < hold_ns) {
         return false;
       }
       show(h.second.channel, h.second.session);
@@ -107,7 +112,8 @@ struct arrivals_t {
       return true;
     });
     std::erase_if(gone, [&](const auto& g) {
-      bool over = now - g.second >= back_ns;
+      bool may_be_back = std::any_of(held.begin(), held.end(), [&](const auto& h) { return h.second.channel == g.second.channel; });
+      bool over = now - g.second.at >= (may_be_back ? back_ns : left_ns);
       due.leave |= over && !there(g.first);
       return over;
     });
@@ -143,6 +149,10 @@ private:
   static bool has(const std::vector<session_t>& list, std::uint32_t id) {
     return std::any_of(list.begin(), list.end(), [id](const session_t& s) { return (std::uint32_t)s.session_id.i == id; });
   }
+  struct gone_t {
+    std::uint32_t channel;
+    std::uint64_t at;
+  };
   struct stream_t {
     std::uint32_t session;
     std::uint64_t at;
@@ -150,6 +160,6 @@ private:
 
   std::unordered_map<std::uint32_t, held_t> held;
   // by name, the connection is another one after an update
-  std::unordered_map<std::string, std::uint64_t> gone;
+  std::unordered_map<std::string, gone_t> gone;
   std::unordered_map<std::string, stream_t> streams;
 };

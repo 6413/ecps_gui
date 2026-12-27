@@ -375,10 +375,7 @@ void render_thread_t::ecps_gui_t::load_stream_link() {
     ecps_backend.link_changed = [this] { stream_link_dirty = true; };
   }
 
-void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id) {
-    if (gui::settings_filtering()) {
-      return;
-    }
+void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_ChannelID_t channel_id, f32_t size) {
     auto now = std::chrono::steady_clock::now();
     if (link_copy_wanted) {
       if (auto text = ecps_backend.stream_link_text()) {
@@ -398,10 +395,7 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
     }
     bool no_page = ecps_backend.link_has_no_page;
     bool on = !no_page && ecps_backend.has_stream_link(channel_id);
-    f32_t width = gui::get_content_region_avail().x;
-    f32_t gap = gui::get_style().ItemSpacing.x;
-    gui::begin_disabled(link_copy_wanted || no_page);
-    if (gui::button(fan::tr("Copy stream link"), fan::vec2(on ? (width - gap) * 0.6f : width, 0))) {
+    auto copy = [&] {
       link_copy_wanted = true;
       link_copy_since = now;
       if (!on) {
@@ -410,14 +404,25 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
           co_await ecps_backend.send_stream_link();
         });
       }
+    };
+    // coloured while there is one: whoever has it can watch
+    bool clicked = gui::icon_button("##stream_link", gui::icon_e::link,
+      no_page ? "This server has no web page, links don't work on it" :
+      on ? "Anyone with your link can watch in a browser" : "Copy a link to watch in a browser. It needs no password",
+      size, on ? gui::icon_button_style_t::accent : gui::icon_button_style_t::plain);
+    if (clicked && !no_page && !link_copy_wanted) {
+      if (on) {
+        gui::open_popup("##stream_link_menu");
+      }
+      else {
+        copy();
+      }
     }
-    gui::end_disabled();
-    if (gui::is_item_hovered()) {
-      gui::set_tooltip(fan::tr("Whoever opens it in a browser watches your stream right away, without an account or the channel's password. They can't control your computer"));
-    }
-    if (on) {
-      gui::same_line();
-      if (gui::button(fan::tr("Stop link"), fan::vec2((width - gap) * 0.4f, 0))) {
+    if (gui::begin_popup("##stream_link_menu")) {
+      if (gui::menu_item(fan::tr("Copy link"))) {
+        copy();
+      }
+      if (gui::menu_item(fan::tr("Stop link"))) {
         link_copy_wanted = false;
         backend_queue([channel_id]() -> fan::event::task_t {
           co_await ecps_backend.end_stream_link(channel_id);
@@ -426,9 +431,7 @@ void render_thread_t::ecps_gui_t::render_stream_link(ecps_backend_t::Protocol_Ch
       if (gui::is_item_hovered()) {
         gui::set_tooltip(fan::tr("The link stops working and those who came by it are sent out"));
       }
-    }
-    if (no_page) {
-      gui::text_wrapped_disabled(fan::tr("This server has no web page, links don't work on it"));
+      gui::end_popup();
     }
   }
 
@@ -954,6 +957,9 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       resume_select = state.value("selected", std::string());
       resume_watching = state.value("watching", false);
       watch_return = state.value("watched", std::string());
+      if (watch_return.empty()) {
+        resume_picture = false; // in the channel, but nobody shared: no picture will come
+      }
       watch_return_at = std::chrono::steady_clock::now();
       old_version_session = joins_beside ? state.value("session", (std::uint32_t)0) : 0;
       if (state.contains("midi") && state["midi"].is_object()) {
@@ -1583,7 +1589,7 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
     if (watch_nobody) {
       return fan::tr("Watching nobody");
     }
-    std::string preview = options.empty() && !sharing ? fan::tr("Nobody is sharing") : fan::tr("Pick who to watch");
+    std::string preview = fan::tr("Pick who to watch");
     for (const auto& option : options) {
       if (watch_active && (std::uint32_t)option.channel.i == watch_channel && option.session == watch_source) {
         preview = fan::trf("Watching {}", option.name);
@@ -1598,8 +1604,8 @@ std::string render_thread_t::ecps_gui_t::watch_preview(const std::vector<streame
 
 void render_thread_t::ecps_gui_t::render_stream_top_overlay() {
     auto options = streamer_options();
-    bool in_channel = std::any_of(ecps_backend.channel_info.begin(), ecps_backend.channel_info.end(), [](const auto& c) { return c.join_confirmed; });
-    if (options.empty() && !in_channel && !ecps_backend.is_streaming_to_any_channel()) {
+    // nobody to pick: the middle of the view says so already
+    if (options.empty() && !ecps_backend.is_streaming_to_any_channel()) {
       top_overlay_alpha = 0.f;
       return;
     }

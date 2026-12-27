@@ -571,7 +571,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
             gui::set_cursor_pos_y(header_y + (header_button - gui::get_font_size() * 1.15f) * 0.5f);
           }
           bool collapse_here = joined_header && title_is_header && gui_ptr->side_can_collapse(side_channels);
-          f32_t right_width = collapse_here ? header_button + 4.f : 0.f;
+          f32_t link_width = already_in_selected ? header_button + 2.f : 0.f;
+          f32_t right_width = (collapse_here ? header_button + 4.f : 0.f) + link_width;
+          fan::vec2 link_at(gui::get_cursor_screen_pos().x + gui::get_content_region_avail().x - right_width, 0.f);
           f32_t name_room = gui::get_content_region_avail().x - right_width - 8.f;
           bool yours = ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id);
           // the badge only where the whole name fits beside it: the name matters more, its tooltip says yours then
@@ -613,10 +615,19 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                 }
               }
               if (collapse_here) {
-                gui::set_cursor_screen_pos(fan::vec2(line_end + 4.f, line_y));
+                gui::set_cursor_screen_pos(fan::vec2(line_end + link_width + 4.f, line_y));
                 gui_ptr->render_side_collapse_button(gui_ptr->side_of[side_channels], header_button);
               }
             }
+          }
+          if (link_width > 0.f) {
+            gui::same_line(0, 0);
+            gui::set_cursor_pos_y(header_y);
+            link_at.y = gui::get_cursor_screen_pos().y;
+            gui::set_cursor_screen_pos(link_at);
+            gui_ptr->render_stream_link(gui_ptr->selected_channel_id, header_button);
+          }
+          if (joined_header) {
             // the title line's own height, then a little room before what follows
             gui::set_cursor_pos_y(header_y + header_button + gui::get_font_size() * 0.1f);
           }
@@ -630,7 +641,6 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
 
           if (already_in_selected) {
             gui_ptr->render_voice_switch(gui_ptr->selected_channel_id);
-            gui_ptr->render_stream_link(gui_ptr->selected_channel_id);
           }
           gui::spacing();
 
