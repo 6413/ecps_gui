@@ -3,7 +3,16 @@
 #if !defined(_WIN32)
 // clang doesn't see these two through the ecps.core import here (MSVC does): the header itself, the same entities.
 // Before that import, clang takes a header the module has too only in this order
+#if defined(FAN_WEB)
 import fan;
+#else
+import std;
+import fan.print.error;
+import fan.event.types;
+import fan.event;
+import fan.types.json;
+import fan.graphics.image_load;
+#endif
 #include "expected_task.h"
 #endif
 #define ECPS_CORE_ONLY

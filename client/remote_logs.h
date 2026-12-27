@@ -87,25 +87,9 @@ struct remote_logs_t {
   clock::time_point last_request;
   std::uint64_t revision = 0; // changes whenever lines does, the view scrolls on it
 
-  void on_status(const S2C::Channel_Log_Status_t& m) {
-    if (!watching.load() || m.Peer.i != watch_peer.i) {
-      return;
-    }
-    if (m.State == 1) {
-      state = state_e::live;
-    }
-    else {
-      state = m.State == 0 ? state_e::denied : state_e::stopped;
-      watching = false;
-    }
-  }
+  void on_status(const S2C::Channel_Log_Status_t& m);
 
-  void on_data(const S2C::Channel_Log_Data_t& m) {
-    if (!watching.load() || m.Peer.i != watch_peer.i || m.Stream < 1 || m.Stream > 2) {
-      return;
-    }
-    append_text(m.Stream, (const char*)m.Data, std::min<std::size_t>(m.Size, sizeof(m.Data)));
-  }
+  void on_data(const S2C::Channel_Log_Data_t& m);
 
   // this program's own output instead of another client's, a windowed Windows build has no console to look at
   std::atomic<bool> local{false};
@@ -127,35 +111,9 @@ struct remote_logs_t {
     state = state_e::live;
   }
 
-  void stop_local() {
-    if (local.exchange(false)) {
-      state = state_e::idle;
-    }
-  }
+  void stop_local();
 
-  void append_text(std::uint8_t stream, const char* data, std::size_t size) {
-    std::lock_guard<std::mutex> lock(view_mutex);
-    std::string& pending = partial[stream];
-    pending.append(data, size);
-    for (;;) {
-      std::size_t end = pending.find('\n');
-      if (end == std::string::npos) {
-        break;
-      }
-      std::string text = pending.substr(0, end);
-      if (!text.empty() && text.back() == '\r') {
-        text.pop_back();
-      }
-      pending.erase(0, end + 1);
-      lines.push_back({stream, std::move(text)});
-    }
-    // a line that never ends must not grow forever
-    if (pending.size() > 64 * 1024) {
-      lines.push_back({stream, std::move(pending)});
-      pending.clear();
-    }
-    ++revision;
-  }
+  void append_text(std::uint8_t stream, const char* data, std::size_t size);
 
   void start_watch(auto&& queue, cid_t channel, sid_t peer) {
     stop_watch(queue);
@@ -185,13 +143,7 @@ struct remote_logs_t {
     state = state_e::idle;
   }
 
-  void clear_lines() {
-    std::lock_guard<std::mutex> lock(view_mutex);
-    lines.clear();
-    idx.clear();
-    indexed = 0;
-    ++revision;
-  }
+  void clear_lines();
 
   // calls f(count, at) with at(i) giving the i-th visible line. Only what changed since the last call is
   // indexed, so a million lines cost nothing per frame. The lock is held while f runs
@@ -212,39 +164,13 @@ struct remote_logs_t {
     f(idx.size(), [this](std::size_t i) -> const line_t& { return lines[idx[i]]; });
   }
 
-  std::uint64_t current_revision() {
-    std::lock_guard<std::mutex> lock(view_mutex);
-    return revision;
-  }
+  std::uint64_t current_revision();
 
   // kept for callers that want a copy of the tail
   // the last `count` lines of the chosen streams, oldest first
-  std::vector<line_t> snapshot(std::size_t count, bool out, bool err, std::uint64_t* seen_revision = nullptr) {
-    std::vector<line_t> result;
-    std::lock_guard<std::mutex> lock(view_mutex);
-    for (auto it = lines.rbegin(); it != lines.rend() && result.size() < count; ++it) {
-      if ((it->stream == 1 && out) || (it->stream == 2 && err)) {
-        result.push_back(*it);
-      }
-    }
-    std::reverse(result.begin(), result.end());
-    if (seen_revision) {
-      *seen_revision = revision;
-    }
-    return result;
-  }
+  std::vector<line_t> snapshot(std::size_t count, bool out, bool err, std::uint64_t* seen_revision = nullptr);
 
-  std::string all_text(bool out, bool err) {
-    std::string text;
-    std::lock_guard<std::mutex> lock(view_mutex);
-    for (const auto& line : lines) {
-      if ((line.stream == 1 && out) || (line.stream == 2 && err)) {
-        text += line.text;
-        text += '\n';
-      }
-    }
-    return text;
-  }
+  std::string all_text(bool out, bool err);
 
   // ---- both ----------------------------------------------------------------------------------
 
@@ -326,11 +252,7 @@ private:
     clock::time_point seen;
   };
 
-  void remove_watcher(sid_t peer) {
-    for (auto it = watchers.begin(); it != watchers.end();) {
-      it = it->peer.i == peer.i ? watchers.erase(it) : it + 1;
-    }
-  }
+  void remove_watcher(sid_t peer);
 
   static fan::event::task_t send_request(cid_t channel, sid_t peer, bool enable) {
     C2S::Channel_Log_Request_t rest;

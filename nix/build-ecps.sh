@@ -58,11 +58,21 @@ for flag in $cflags $ldflags; do
   fi
 done
 
+# everything of the client beside main. gui_pch.cpp is for MSVC
+extra_main="$ecps_src/client/ecps_core.ixx,$ecps_src/client/ecps_app.ixx"
+for f in "$ecps_src"/client/*.cpp; do
+  case "$f" in */ecps.cpp|*/gui_pch.cpp) ;; *) extra_main="$extra_main,$f" ;; esac
+done
+
+# only the fan modules the client imports and what they import in turn, not all of fan
+only=$(bash "$ecps_src/nix/fan-modules.sh" . "$ecps_src"/client/*.ixx "$ecps_src"/client/*.cpp)
+
 xmake f -y -c -m release --compiler="$compiler" --toolchain="$compiler" \
   --FAN_WINDOW=y --FAN_2D=y --FAN_GUI=y --FAN_PHYSICS_2D=y --FAN_JSON=y \
   --FAN_NETWORK=y --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC=y \
   --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=y --FAN_WAYLAND_SCREEN=$wayland_screen --FAN_REFLECTION=n \
+  --FAN_ONLY="$only" \
   --main="$ecps_src/client/ecps.cpp" \
-  --extra_main="$ecps_src/client/ecps_version.cpp,$ecps_src/client/ecps_core.ixx,$ecps_src/client/ecps_app.ixx,$ecps_src/client/ecps_s2c.cpp,$ecps_src/client/ecps_backend.cpp,$ecps_src/client/ecps_encode.cpp,$ecps_src/client/ecps_threads.cpp,$ecps_src/client/app_state.cpp,$ecps_src/client/audio_share.cpp,$ecps_src/client/clipboard.cpp,$ecps_src/client/gui_audio.cpp,$ecps_src/client/gui_chat.cpp,$ecps_src/client/gui_main_window.cpp,$ecps_src/client/gui_session.cpp,$ecps_src/client/gui_stream_overlay.cpp,$ecps_src/client/gui_theme.cpp,$ecps_src/client/voice_chat.cpp" \
+  --extra_main="$extra_main" \
   --cxflags="$cflags" --ldflags="$ldflags"
 nice -n 10 xmake -y -j"$jobs" a.exe

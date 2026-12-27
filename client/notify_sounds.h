@@ -9,13 +9,7 @@ struct notify_sounds_t {
   enum kind_e : std::uint32_t { message, join, leave, stream_start, stream_stop, disconnect, notification, kind_count };
 
   // any thread
-  void request(kind_e kind) {
-    if ((kind == join || kind == leave || kind == stream_start || kind == stream_stop) &&
-      std::chrono::steady_clock::now().time_since_epoch().count() < people_quiet_until.load(std::memory_order_relaxed)) {
-      return;
-    }
-    pending.fetch_or(1u << kind, std::memory_order_relaxed);
-  }
+  void request(kind_e kind);
 
   // no sounds about people and their streams for this long, any thread
   void quiet_people(std::chrono::steady_clock::duration time) {
@@ -23,52 +17,10 @@ struct notify_sounds_t {
   }
 
   // gui thread, every frame. volume 0 is off, 1 the normal level
-  void tick(f32_t volume) {
-    std::uint32_t wanted = pending.exchange(0, std::memory_order_relaxed);
-    if (!wanted || volume <= 0.f) {
-      return;
-    }
-    if (volume != built_volume) {
-      build(volume);
-    }
-    auto now = std::chrono::steady_clock::now();
-    // the sounds wanted now are mixed into one clip: one audio output for all of them, not one each
-    mixed.clear();
-    for (std::uint32_t k = 0; k < kind_count; ++k) {
-      if (!(wanted & (1u << k)) || now - last_played[k] < std::chrono::milliseconds(400)) {
-        continue;
-      }
-      last_played[k] = now;
-      if (mixed.size() < pcm[k].size()) {
-        mixed.resize(pcm[k].size(), 0.f);
-      }
-      for (std::size_t i = 0; i < pcm[k].size(); ++i) {
-        mixed[i] += pcm[k][i];
-      }
-    }
-    if (mixed.empty() || !started) {
-      return;
-    }
-    for (f32_t& sample : mixed) {
-      sample = std::clamp(sample, -1.f, 1.f);
-    }
-    (void)ecps_expected_sync([&] {
-      // one push plays the clip once, then the player falls silent
-      player.push(mixed.data(), (std::uint32_t)(mixed.size() / 2));
-    });
-  }
+  void tick(f32_t volume);
 
 private:
-  void build(f32_t volume) {
-    for (std::uint32_t k = 0; k < kind_count; ++k) {
-      pcm[k] = ecps_notify_sound::pcm((ecps_notify_sound::kind_e)k, volume);
-    }
-    if (!started) {
-      started = player.start();
-    }
-    player.set_volume(1.f); // the requested volume is baked into the samples already
-    built_volume = volume;
-  }
+  void build(f32_t volume);
 
   std::atomic<std::uint32_t> pending{0};
   std::atomic<std::chrono::steady_clock::rep> people_quiet_until{0};

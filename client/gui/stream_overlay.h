@@ -27,10 +27,7 @@
   struct debug_sample_t {
     // one value a second, the newest is the one before head
     struct history_t {
-      void push(f32_t value) {
-        values[head] = value;
-        head = (head + 1) % values.size();
-      }
+      void push(f32_t value);
       std::array<f32_t, 90> values{};
       std::size_t head = 0;
     };

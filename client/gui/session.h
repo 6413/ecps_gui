@@ -3,18 +3,7 @@
   // ---- name -------------------------------------------------------------------------------------------------
 
   // the same rule the server applies: 1 to 24 of letters, digits, space, _ . -, no space at either end
-  static bool username_is_valid(const std::string& name) {
-    if (name.empty() || name.size() > 24 || name.front() == ' ' || name.back() == ' ') {
-      return false;
-    }
-    for (char c : name) {
-      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '.' || c == '-';
-      if (!ok) {
-        return false;
-      }
-    }
-    return true;
-  }
+  static bool username_is_valid(const std::string& name);
 
   std::string username_notice_text() const;
 
@@ -164,10 +153,7 @@
   // the channels' ids from before an update: two can have one name, and by the name alone the wrong one was joined.
   // Only a preference, a server that started again may have given them other ids
   std::unordered_map<std::string, std::uint32_t> resume_ids;
-  bool was_in(const ecps_backend_t::channel_list_info_t& channel) const {
-    auto it = resume_ids.find(channel.name);
-    return it != resume_ids.end() && it->second == (std::uint32_t)channel.channel_id.i;
-  }
+  bool was_in(const ecps_backend_t::channel_list_info_t& channel) const;
   std::string resume_select;
   // the version before this one is still open and gives its session over (update_swap.h)
   static bool takes_over();
@@ -218,31 +204,10 @@
     bool lossless = false;
     bool valid = false;
 
-    bool same(const stream_snapshot_t& other) const {
-      return width == other.width && height == other.height && fps == other.fps &&
-        bitrate_mode == other.bitrate_mode && bitrate_mbps == other.bitrate_mbps && scaling_quality == other.scaling_quality &&
-        preset == other.preset && codec == other.codec && sharp_text == other.sharp_text && lossless == other.lossless;
-    }
+    bool same(const stream_snapshot_t& other) const;
   };
 
-  stream_snapshot_t current_stream_settings() {
-    stream_snapshot_t now;
-    if (auto* rt = get_render_thread(); rt && rt->screen_encoder.user_set_resolution) {
-      // landscape either way: a portrait screen swaps them by itself and that is not a choice of yours
-      now.width = (int)std::max(rt->screen_encoder.user_width, rt->screen_encoder.user_height);
-      now.height = (int)std::min(rt->screen_encoder.user_width, rt->screen_encoder.user_height);
-    }
-    now.fps = stream_settings.framerate;
-    now.bitrate_mode = stream_settings.bitrate_mode;
-    now.bitrate_mbps = stream_settings.bitrate_mbps;
-    now.scaling_quality = stream_settings.selected_scaling_quality;
-    now.preset = stream_settings.preset;
-    now.codec = video_codec;
-    now.sharp_text = sharp_text;
-    now.lossless = lossless;
-    now.valid = true;
-    return now;
-  }
+  stream_snapshot_t current_stream_settings();
 
   // Resolution, frame rate, bitrate and scaling belong to this program, not to a channel. What was used last is
   // applied at the start, and a change is written to the config a second after the last touch
@@ -274,21 +239,7 @@
   };
 
   // the other members that share right now, in every channel this client is in
-  std::vector<streamer_option_t> streamer_options(bool unnamed = false) const {
-    std::vector<streamer_option_t> options;
-    std::uint32_t me = (std::uint32_t)ecps_backend.session_id.i;
-    for (const auto& channel : ecps_backend.channel_info) {
-      for (std::uint32_t session : ecps_backend.streamers_of(channel.channel_id)) {
-        if (session != me && (!old_version_session || session != old_version_session)) {
-          bool named = !ecps_backend.username_of(session).empty();
-          if (named || unnamed) {
-            options.push_back({channel.channel_id, session, session_label(channel.channel_id, session), named});
-          }
-        }
-      }
-    }
-    return options;
-  }
+  std::vector<streamer_option_t> streamer_options(bool unnamed = false) const;
 
   // by_itself: not picked by the user, so who they picked before is not forgotten
   void set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source, bool by_itself = false);
@@ -332,26 +283,7 @@
   }
 
   // your own shared screen in the stream view (Preview own stream, and Yourself in the watch picker)
-  void set_own_stream_shown(bool shown) {
-    if (show_own_stream != shown) {
-      show_own_stream = shown;
-      save_ui_config();
-    }
-    auto rt = get_render_thread();
-    if (!rt) {
-      return;
-    }
-    if (shown) {
-      rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
-    }
-    else {
-      ecps_flick("picture cleared: own preview turned off");
-      rt->network_frame.set_image(engine.default_texture);
-      // the one watched starts again from its next keyframe
-      ecps_backend.view_need_keyframe = true;
-      request_idr_reset();
-    }
-  }
+  void set_own_stream_shown(bool shown);
 
 
   bool watch_active = false;

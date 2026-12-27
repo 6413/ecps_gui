@@ -13,10 +13,7 @@ struct ecps_gui_t {
   std::vector<std::function<fan::event::task_t()>> task_queue;
 
   std::mutex task_queue_mutex;
-  void backend_queue(const std::function<fan::event::task_t()>& func) {
-    std::lock_guard<std::mutex> lock(task_queue_mutex);
-    task_queue.emplace_back(func);
-  }
+  void backend_queue(const std::function<fan::event::task_t()>& func);
 
   #include "gui/widgets.h"
   #include "gui/top_bar_component.h"
@@ -297,15 +294,7 @@ struct ecps_gui_t {
       }
     }
   }
-  static uint32_t string_to_number(const std::string& str) {
-    uint32_t v = 0;
-    auto [end, error] = std::from_chars(str.data(), str.data() + str.size(), v);
-    if (error == std::errc::invalid_argument || error == std::errc::result_out_of_range || end != str.data() + str.size()) {
-      fan::print(error == std::errc::result_out_of_range ? "The input was too large for unsigned long" : "The input couldn't be converted to a number");
-      return (uint32_t)-1;
-    }
-    return v;
-  }
+  static uint32_t string_to_number(const std::string& str);
 
   #include "gui/server_dialog.h"
 
@@ -359,282 +348,19 @@ struct ecps_gui_t {
   bool title_live = false;
 
   // a finished update says so before it restarts, with Later to keep going (a stream, a call) and restart later
-  void render_update_toast() {
-    if (updater.state.load() != updater_t::state_e::ready || updater.held.load()) {
-      return;
-    }
-    int seconds = updater.seconds_to_restart();
-    // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
-    bool waits = seconds == 0 && updater.waits_for_focus();
-    // above the panels and the stream, it ended up behind them and the restart came unannounced
-    if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {}", updater.latest()),
-      waits ? std::string(fan::tr("when you come back to this window")) : fan::trf("in {} s", seconds),
-      waits ? -1.f : updater.restart_time_left(), {fan::tr("Now##update_toast"), fan::tr("Later##update_toast")})) {
-      return;
-    }
-    if (gui::primary_button(fan::tr("Now##update_toast"))) {
-      updater.restart();
-    }
-    gui::same_line();
-    if (gui::button(fan::tr("Later##update_toast"))) {
-      updater.held.store(true);
-      fan::print("update: ready, later from About");
-    }
-    gui::end_corner_card();
-  }
+  void render_update_toast();
 
   // every key set in Keybinds, in one window: F1
-  void render_shortcuts() {
-    bool open = gui::is_popup_open("##ecps_shortcuts");
-    if (!show_shortcuts && !open) {
-      return;
-    }
-    if (!open) {
-      gui::open_dialog("##ecps_shortcuts");
-    }
-    if (!gui::begin_dialog("##ecps_shortcuts", icon_e::gear, fan::tr("Shortcuts"), fan::tr("Change them in Settings > Keybinds"))) {
-      show_shortcuts = false;
-      return;
-    }
-    auto& actions = engine.get_input_action();
-    std::vector<std::pair<std::string, std::string>> rows;
-    for (const auto& [name, data] : actions.input_actions) {
-      for (const auto& chord : data.keybinds) {
-        if (!chord.empty() && !chord[0].empty()) {
-          rows.emplace_back(fan::tr(std::string(std::string_view(name))), actions.combo_to_string(chord[0]));
-          break;
-        }
-      }
-    }
-    std::sort(rows.begin(), rows.end());
-    // a line for each, what it does at the left and its keys at the right. Longer than the window: it scrolls
-    f32_t row_height = std::round(gui::get_font_size() * 2.2f);
-    f32_t height = std::min((f32_t)rows.size() * row_height, gui::get_io().DisplaySize.y * 0.55f);
-    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(0.f, 0.f));
-    if (gui::begin_child("##shortcut_rows", fan::vec2(0.f, height), false)) {
-      f32_t width = gui::get_content_region_avail().x;
-      for (const auto& [name, keys] : rows) {
-        fan::vec2 at = gui::get_cursor_screen_pos();
-        auto* list = gui::get_window_draw_list();
-        list->AddText(at + fan::vec2(0.f, std::round((row_height - gui::get_text_line_height()) * 0.5f)), gui::get_color_u32(gui::col_text), name.c_str());
-        gui::set_cursor_screen_pos(at + fan::vec2(width - gui::key_caps_width(keys), std::round((row_height - gui::get_font_size() * 1.5f) * 0.5f)));
-        gui::key_caps(keys);
-        list->AddLine(at + fan::vec2(0.f, row_height - 1.f), at + fan::vec2(width, row_height - 1.f), gui::tone::line, 1.f);
-        gui::set_cursor_screen_pos(at + fan::vec2(0.f, row_height));
-      }
-      gui::dummy(fan::vec2(0.f, 0.f));
-    }
-    gui::end_child();
-    gui::pop_style_var();
-    if (gui::dialog_buttons(fan::tr("Close"), nullptr) != gui::dialog_answer_e::none) {
-      show_shortcuts = false;
-    }
-    if (!show_shortcuts) {
-      gui::close_current_popup();
-    }
-    gui::end_dialog();
-  }
+  void render_shortcuts();
 
-  void set_fullscreen_stream(bool on) {
-    if (on == is_fullscreen_stream) {
-      return;
-    }
-    is_fullscreen_stream = on;
-    // full screen is all stream: black behind the picture and its bars. The normal view keeps the backdrop and
-    // draws black only inside the stream area
-    backdrop_black = on;
-    apply_backdrop_color();
-    if (on) {
-      fullscreen_toolbar_alpha = 1.f;
-      fullscreen_toolbar_visible_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
-      // a panel tucked away at its side stays tucked away in full screen, it only shows its tab
-      int shown = side_shown(-1);
-      fullscreen_panel_hidden = shown >= 0 && side_hidden[side_of[shown]];
-      engine.window.set_borderless();
-    }
-    else {
-      engine.window.set_windowed();
-    }
-  }
+  void set_fullscreen_stream(bool on);
 
   // mini player: the window shrinks to the stream alone, kept above other windows in a corner of the screen
-  void set_mini_player(bool on) {
-    if (on && !fan::window_t::moves_itself) {
-      return;
-    }
-    if (on == is_mini_player) {
-      return;
-    }
-    if (on && is_fullscreen_stream) {
-      set_fullscreen_stream(false);
-    }
-    is_mini_player = on;
-    backdrop_black = on;
-    apply_backdrop_color();
-    engine.window.set_compact(on, mini_player_size);
-  }
+  void set_mini_player(bool on);
 
-  void update_panel_keys() {
-    auto& actions = engine.get_input_action();
-    if (!panel_keys_added) {
-      panel_keys_added = true;
-      // the engine's game keys (movement, attacks, debug) mean nothing here: out of the keybinds menu, and Ctrl+4 or
-      // Ctrl+Shift+R no longer fire
-      engine.input.remove_game_actions();
-      // a saved binding, even an emptied one, wins over the default
-      if (!actions.exists(action_toggle_chat)) {
-        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_c}, action_toggle_chat);
-      }
-      if (!actions.exists(action_toggle_settings)) {
-        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_s}, action_toggle_settings);
-        actions.add_keycombo({fan::key_left_control, fan::key_comma}, action_toggle_settings);
-      }
-      if (!actions.exists(action_toggle_channels)) {
-        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_l}, action_toggle_channels);
-      }
-      if (!actions.exists(action_toggle_fullscreen)) {
-        actions.add_keycombo({fan::key_f11}, action_toggle_fullscreen);
-      }
-      if (!actions.exists(action_audio_mixer)) {
-        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_a}, action_audio_mixer);
-      }
-      if (!actions.exists(action_shortcuts)) {
-        actions.add_keycombo({fan::key_f1}, action_shortcuts);
-      }
-      if (!actions.exists(action_mini_player)) {
-        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_p}, action_mini_player);
-      }
-    }
-    if (auto* settings = fan_settings_menu(); settings && settings->keybind_menu.is_capturing()) {
-      return;
-    }
-    // Ctrl+Shift combos type nothing, they work while typing too (Ctrl+Shift+C closes the chat from its box)
-    if (engine.is_active(action_toggle_chat)) {
-      toggle_side_panel(side_chat);
-    }
-    if (engine.is_active(action_toggle_settings)) {
-      toggle_side_panel(side_settings);
-    }
-    if (engine.is_active(action_toggle_channels)) {
-      toggle_side_panel(side_channels);
-    }
-    if (engine.is_active(action_audio_mixer)) {
-      mixer_requested = true;
-    }
-    if (engine.is_active(action_toggle_fullscreen)) {
-      set_mini_player(false);
-      set_fullscreen_stream(!is_fullscreen_stream);
-    }
-    if (engine.is_active(action_mini_player)) {
-      set_mini_player(!is_mini_player);
-    }
-    if (is_mini_player && !gui::get_io().WantTextInput && engine.window.is_key_clicked(fan::key_escape)) {
-      set_mini_player(false);
-      engine.use_settings_key();
-    }
-    if (!gui::get_io().WantTextInput && engine.is_active(action_shortcuts)) {
-      show_shortcuts = !show_shortcuts;
-    }
-    // Esc leaves full screen, unless it is closing something being typed in
-    // the same Esc does not also open the settings menu once the window is back
-    if (is_fullscreen_stream && !gui::get_io().WantTextInput && engine.window.is_key_clicked(fan::key_escape)) {
-      set_fullscreen_stream(false);
-      engine.use_settings_key();
-    }
-  }
+  void update_panel_keys();
 
-  void render() {
-#if defined(_WIN32)
-    updater.refocus_after_update((std::uintptr_t)engine.window.get_win32_handle());
-    // back on the monitor it was on when that monitor turns on again (window_monitor.h)
-    static window_monitor_keeper_t monitor_keeper;
-    monitor_keeper.tick((HWND)engine.window.get_win32_handle());
-#else
-    updater.refocus_after_update(0);
-#endif
-    // global, not tied to the channel panel being open or to the full-screen stream view
-    handle_font_keys();
-    update_voice_keys();
-    update_panel_keys();
-    // the update check, the build and the restart into it: every frame, not only while the top bar is drawn. The
-    // full-screen stream view and the auto-hidden bar skipped them, so an update never came while watching
-    updater.tick();
-    updater.tick_restart();
-    update_automatically();
-    apply_video_choice_once();
-    audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
-    audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
-    if (!updater.only_shares) {
-      audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options(),
-        early_share && takes_over(), early_play && stream_settings.play_audio && takes_over());
-      voice_chat.update(get_voice_settings(), early_voice && takes_over() && voice_was_on());
-    }
-    if (auto* rt = get_render_thread()) {
-      rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);
-    }
-    push_theme();
-    render_shortcuts();
-    render_update_toast();
-    pop_theme();
-    // sharing shows in the window's title too, so it's seen from the taskbar
-    if (bool live = ecps_backend.is_streaming_to_any_channel(); live != title_live) {
-      title_live = live;
-      engine.set_window_name(std::string(live ? "\xE2\x97\x8F" " LIVE - " : "") + "ECPS - Every Communication Program Sucks");
-    }
-    if (is_mini_player) {
-      render_mini_player();
-      return;
-    }
-    if (is_fullscreen_stream) {
-      render_fullscreen_stream();
-      // the top bar comes down when the mouse goes to the top edge
-      push_theme();
-      auto* viewport = gui::get_main_viewport();
-      top_bar.render_autohide_bar(fan::vec2(viewport->Pos.x, viewport->Pos.y), fan::vec2(viewport->Size.x, viewport->Size.y), true);
-      pop_theme();
-      render_chat_viewer();
-      update_input_control();
-      return;
-    }
-
-    // these popups are drawn outside the panels' theme scope: without it they came out in the plain grey default
-    push_theme();
-    drop_down_server.render();
-    render_file_offers();
-    render_file_drop();
-    render_username_popup();
-    render_profile_window();
-    pop_theme();
-
-    gui::set_next_window_pos(0);
-    gui::set_next_window_size(gui::get_io().DisplaySize);
-    gui::begin("A", 0, gui::window_flags_no_docking |
-      gui::window_flags_no_saved_settings |
-      gui::window_flags_no_focus_on_appearing |
-      gui::window_flags_no_move |
-      gui::window_flags_no_collapse |
-      gui::window_flags_no_background |
-      gui::window_flags_no_resize |
-      gui::window_flags_no_title_bar |
-      gui::window_flags_no_bring_to_front_on_focus |
-      gui::window_flags_no_inputs |
-      gui::window_flags_no_scrollbar |
-      gui::window_flags_no_scroll_with_mouse);
-    render_backdrop();
-    picture_shown = false; // the stream view sets it again when it draws the picture
-    stream_area_shown = false;
-    stream_hole2_shown = false;
-
-    if (window_handler.p_open) {
-      window_handler.render();
-    }
-
-
-    gui::end();
-    render_chat_viewer();
-
-    update_input_control();
-  }
+  void render();
 
   inline static const char* config_path = "config.json";
   void write_to_config(const std::string& key, auto value) {
@@ -657,10 +383,7 @@ struct ecps_gui_t {
   bool own_preview_corner = true;
   // how fast the gui moves: 0 off, 1 slow, 2 normal, 3 fast
   int animations = 2;
-  void apply_animation_speed() {
-    constexpr f32_t times[] = {0.f, 0.5f, 1.f, 2.f};
-    gui::set_animation_speed(times[animations]);
-  }
+  void apply_animation_speed();
   // where the own preview was dragged: 0 to 1 from the left/top edge of the stream area to the right/bottom one
   // (below 0: the bottom right corner of the picture)
   fan::vec2 own_preview_at = fan::vec2(-1.f, -1.f);

@@ -1,5 +1,6 @@
 // Audio implementation, out of line.
 #include "gui_std.h" // precompiled, first
+#include "ecps_system.h"
 #include "ecps_app.h"
 
 // a gain slider shown as a percentage (1 = 100%), the way call apps show volume
@@ -741,4 +742,70 @@ void render_thread_t::ecps_gui_t::save_audio_settings() {
     }
     audio["devices"] = devices;
     write_to_config("audio", audio);
+  }
+
+// ---- gui/audio.h
+
+auto render_thread_t::ecps_gui_t::refresh_loopback_devices(bool force) -> const std::vector<fan::audio::loopback_device_t>& {
+    auto now = std::chrono::steady_clock::now();
+    if (force || loopback_devices.empty() || now - loopback_devices_listed > std::chrono::seconds(10)) {
+      loopback_devices = fan::audio::get_loopback_devices();
+      loopback_devices_listed = now;
+    }
+    return loopback_devices;
+  }
+
+std::uint32_t render_thread_t::ecps_gui_t::shared_window_pid() {
+#if defined(_WIN32)
+    auto* rt = get_render_thread();
+    std::uintptr_t handle = rt ? rt->screen_encoder.mdscr.target_window.load() : 0;
+    DWORD pid = 0;
+    if (handle) {
+      GetWindowThreadProcessId((HWND)handle, &pid);
+    }
+    return pid;
+#else
+    return 0;
+#endif
+  }
+
+auto render_thread_t::ecps_gui_t::get_capture_options() -> fan::audio::loopback_capture_t::options_t {
+    auto& settings = stream_settings.audio_devices[stream_settings.audio_device];
+    bool can_process = fan::audio::loopback_capture_t::can_exclude_processes();
+    std::string device_id = stream_settings.audio_device;
+    std::uint32_t only_pid = can_process ? shared_window_pid() : 0;
+    bool exclude = settings.exclude_discord && can_process && device_id.empty() && !only_pid;
+    if (exclude && stream_settings.share_audio) {
+      if (std::string sonar = find_sonar_gaming(); !sonar.empty()) {
+        device_id = std::move(sonar);
+        exclude = false;
+      }
+    }
+    // While this program plays sound itself (the voice chat, a watched stream's sound), that is left out instead
+    // of Discord: one recording can leave out one program only. Recorded, the others heard their own voices back,
+    // and with two people sharing sound each one's playback went round between them as an echo and static
+    bool plays_sound = ecps_backend.voice_joined.load() || audio_share.play_enabled.load(std::memory_order_relaxed);
+    bool exclude_self = can_process && device_id.empty() && !only_pid && plays_sound;
+    return {
+      .device_id = device_id,
+      .exclude_discord = exclude && !exclude_self,
+      .exclude_self = exclude_self,
+      .only_pid = only_pid,
+      .gain = settings.gain,
+    };
+  }
+
+auto render_thread_t::ecps_gui_t::get_voice_settings() -> voice_chat_t::settings_t {
+    return {
+      .device = stream_settings.voice_device,
+      .gain = stream_settings.voice_gain,
+      .threshold = stream_settings.voice_threshold,
+      .volume = stream_settings.voice_volume,
+      .output_device = stream_settings.voice_output,
+      .echo_cancel = stream_settings.voice_echo_cancel,
+      .noise_suppress = stream_settings.voice_noise_suppress,
+      .normalize = stream_settings.voice_normalize,
+      .push_to_talk = stream_settings.voice_push_to_talk,
+      .bitrate = stream_settings.voice_bitrate,
+    };
   }

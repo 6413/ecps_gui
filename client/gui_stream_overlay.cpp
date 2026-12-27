@@ -1413,3 +1413,10 @@ void render_thread_t::ecps_gui_t::draw_host_cursor() {
     list->PathStroke(dark, 1 /* closed */, 1.5f);
     list->PopClipRect();
   }
+
+// ---- gui/stream_overlay.h
+
+void render_thread_t::ecps_gui_t::debug_sample_t::history_t::push(f32_t value) {
+        values[head] = value;
+        head = (head + 1) % values.size();
+      }

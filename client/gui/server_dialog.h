@@ -4,63 +4,7 @@
 #undef This
 #define This OFFSETLESS(this, ecps_gui_t, drop_down_server)
 
-    void render() {
-
-      bool contains_server = This->config.contains("server");
-      static std::string ip = contains_server && This->config["server"].contains("ip") ? This->config["server"]["ip"] : "";
-      static std::string port = contains_server && This->config["server"].contains("port") ? This->config["server"]["port"] : "";
-
-      fan::json server_json = This->config.contains("server") ? This->config["server"] : fan::json();
-
-      if (std::exchange(toggle_render_server_connect, false)) {
-        gui::open_dialog("##server_connect");
-      }
-      if (gui::begin_dialog("##server_connect", icon_e::server, fan::tr("Connect to a server"))) {
-        // each name right over its field
-        gui::push_item_width(-1.f);
-        gui::text_disabled(fan::tr("Address"));
-        gui::input_text("##ip", &ip);
-        gui::text_disabled(fan::tr("Port"));
-        gui::input_text("##port", &port, gui::input_text_flags_chars_decimal);
-        gui::pop_item_width();
-        // a port is a number from 1 to 65535, anything else ended the program
-        unsigned port_number = 0;
-        auto [end, failed] = std::from_chars(port.data(), port.data() + port.size(), port_number);
-        bool valid = !ip.empty() && failed == std::errc() && end == port.data() + port.size() && port_number > 0 && port_number < 65536;
-        auto answer = gui::dialog_buttons(fan::tr("Connect"), fan::tr("Cancel"), valid);
-        if (answer == gui::dialog_answer_e::yes) {
-          {
-            if (ip.size()) {
-              server_json["ip"] = ip;
-            }
-            if (port.size()) {
-              server_json["port"] = port;
-            }
-            if (ip.size() && port.size()) {
-              ecps_backend.ip = ip;
-              ecps_backend.port = std::stoul(port);
-              This->backend_queue([=]() -> fan::event::task_t {
-                auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
-                if (!connected || !*connected) {
-                  gui::notify("Could not connect to the server", gui::notice_e::problem, ip + ":" + port);
-                  co_return;
-                }
-                if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
-                  co_return;
-                }
-                (void)co_await ecps_expected(ecps_backend.request_channel_list());
-                });
-            }
-          }
-
-          This->write_to_config("server", server_json);
-        }
-        if (answer != gui::dialog_answer_e::none) {
-          gui::close_current_popup();
-        }
-        gui::end_dialog();
-      }
-    }
+    void render();
 
     bool toggle_render_server_connect = false;
   }drop_down_server;

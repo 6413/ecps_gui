@@ -104,10 +104,7 @@ struct latest_frame_t {
   bool take(frame_t& frame, bool pace, std::uint64_t* came = nullptr);
   // until a frame is waiting or the time comes, whichever is first: the window draws when a frame arrives
   // true: there is one
-  bool wait(std::chrono::steady_clock::time_point until) {
-    std::unique_lock<std::mutex> lock(mutex);
-    return arrived.wait_until(lock, until, [this] { return count > 0; });
-  }
+  bool wait(std::chrono::steady_clock::time_point until);
   std::condition_variable arrived;
 
   std::mutex mutex;
@@ -226,47 +223,9 @@ struct audio_share_t {
     f32_t level = 0.f;
     f32_t gain = 1.f;
 
-    void reset() {
-      level = 0.f;
-      gain = 1.f;
-    }
+    void reset();
 
-    void apply(f32_t* pcm, std::int32_t frames) {
-      constexpr f32_t silence = 0.003f;  // about -50 dB: below it the level is left as it was
-      constexpr f32_t target = 0.09f;    // about -21 dB, the level voices are normalized to
-      constexpr f32_t min_gain = 0.5f;
-      constexpr f32_t max_gain = 6.f;    // +15 dB
-      std::int32_t samples = frames * (std::int32_t)fan::audio::stream_channels;
-      if (samples <= 0) {
-        return;
-      }
-      f64_t sum = 0.0;
-      for (std::int32_t i = 0; i < samples; ++i) {
-        sum += (f64_t)pcm[i] * pcm[i];
-      }
-      f32_t rms = (f32_t)std::sqrt(sum / samples);
-      f32_t from = gain;
-      if (rms > silence) {
-        // up fast when it gets louder, down slowly when it gets quieter (a quiet scene stays quiet for a while)
-        level = level <= 0.f ? rms : level + (rms - level) * (rms > level ? 0.2f : 0.02f);
-        f32_t wanted = std::clamp(target / level, min_gain, max_gain);
-        gain += (wanted - gain) * (wanted < gain ? 0.25f : 0.025f);
-      }
-      // the gain moves smoothly over the packet, a step would click
-      for (std::int32_t f = 0; f < frames; ++f) {
-        f32_t g = from + (gain - from) * ((f32_t)(f + 1) / frames);
-        for (std::uint32_t c = 0; c < fan::audio::stream_channels; ++c) {
-          f32_t& s = pcm[f * fan::audio::stream_channels + c];
-          s *= g;
-          // a soft knee above 0.8 instead of a hard clip, so boosted peaks don't crackle
-          f32_t a = std::abs(s);
-          if (a > 0.8f) {
-            f32_t over = a - 0.8f;
-            s = std::copysign(0.8f + 0.2f * over / (over + 0.2f), s);
-          }
-        }
-      }
-    }
+    void apply(f32_t* pcm, std::int32_t frames);
   };
 
   static constexpr std::size_t max_outgoing = 25;
@@ -356,43 +315,7 @@ struct voice_chat_t {
     // Quiet below the gate is left alone, so the pauses between words and the noise in them are not boosted. The
     // gain falls quickly when someone gets loud and rises slowly when they are quiet, so it doesn't pump, and never
     // takes the sound past full scale
-    f32_t normalize(f32_t* pcm, std::int32_t samples) {
-      constexpr f32_t gate = 0.004f;       // about -48 dB
-      // Only speech teaches the level: breathing, keys and room noise above the gate taught it "a very quiet
-      // speaker", the gain climbed towards its top while nobody talked, and the first words came out far too loud
-      constexpr f32_t speech = 0.016f;     // about -36 dB
-      constexpr f32_t target = 0.09f;      // about -21 dB, where speech sits comfortably
-      constexpr f32_t min_gain = 0.35f;
-      constexpr f32_t max_gain = 8.f;      // +18 dB
-      if (samples <= 0) {
-        return norm_gain;
-      }
-      f64_t sum = 0.0;
-      f32_t peak = 0.f;
-      for (std::int32_t i = 0; i < samples; ++i) {
-        sum += (f64_t)pcm[i] * pcm[i];
-        peak = std::max(peak, std::abs(pcm[i]));
-      }
-      f32_t rms = (f32_t)std::sqrt(sum / samples);
-      if (rms > speech) {
-        norm_level = norm_level <= 0.f ? rms : norm_level + (rms - norm_level) * (rms > norm_level ? 0.25f : 0.05f);
-        f32_t wanted = std::clamp(target / norm_level, min_gain, max_gain);
-        norm_gain += (wanted - norm_gain) * (wanted < norm_gain ? 0.2f : 0.03f);
-      }
-      f32_t gain = norm_gain;
-      // and no packet comes out louder than twice the target, whatever the gain has grown to: the first word after a
-      // silence can't blast before the gain has come down
-      if (rms > gate) {
-        gain = std::min(gain, target * 2.f / rms);
-      }
-      if (peak * gain > 0.97f) {
-        gain = 0.97f / peak;
-      }
-      for (std::int32_t i = 0; i < samples; ++i) {
-        pcm[i] *= gain;
-      }
-      return gain;
-    }
+    f32_t normalize(f32_t* pcm, std::int32_t samples);
   };
 
   static std::int64_t now_ms() {
@@ -580,10 +503,7 @@ extern updater_t updater;
 struct dynamic_config_t {
   static uint32_t get_target_framerate();
 
-  static uint32_t pick_by_fps(uint32_t at_144, uint32_t at_120, uint32_t at_90, uint32_t at_60, uint32_t below) {
-    uint32_t fps = get_target_framerate();
-    return fps >= 144 ? at_144 : fps >= 120 ? at_120 : fps >= 90 ? at_90 : fps >= 60 ? at_60 : below;
-  }
+  static uint32_t pick_by_fps(uint32_t at_144, uint32_t at_120, uint32_t at_90, uint32_t at_60, uint32_t below);
 
   static uint64_t get_adaptive_bucket_size() {
     return get_adaptive_bitrate() / 4;
@@ -634,26 +554,7 @@ struct frame_pacing_t {
   std::uint64_t last_ns = 0;              // the marking thread's own
   double usual_us = 0;
 
-  void mark(std::uint64_t now_ns) {
-    std::uint64_t previous = last_ns;
-    last_ns = now_ns;
-    if (!previous || now_ns <= previous) {
-      return;
-    }
-    std::uint64_t us = (now_ns - previous) / 1000;
-    // a pause (a still screen, the stream stopped) isn't a stutter
-    if (us > 500'000) {
-      return;
-    }
-    if (usual_us > 0 && us > usual_us * 1.5) {
-      uneven.fetch_add(1, std::memory_order_relaxed);
-    }
-    usual_us = usual_us > 0 ? usual_us * 0.95 + us * 0.05 : (double)us;
-    count.fetch_add(1, std::memory_order_relaxed);
-    sum_us.fetch_add(us, std::memory_order_relaxed);
-    sum_sq.fetch_add(us * us, std::memory_order_relaxed);
-    send_debug_t::raise(max_us, us);
-  }
+  void mark(std::uint64_t now_ns);
   // "16.7 ms apart, +-2.1 (longest 41 ms, 3% late)", and starts over
   std::string take();
 };
@@ -662,10 +563,7 @@ extern frame_pacing_t pacing_encoded, pacing_sent, pacing_arrived, pacing_shown;
 // The clock for frame timing (steady, ns). fan::event::now() is the network loop's time in whole ms, kept from when the
 // loop last woke: the sharer's frame times were rounded to the ms, and the decode thread waiting for a frame's time read
 // a clock that stood still while the loop slept, frames came out a few ms off
-inline std::uint64_t precise_now_ns() {
-  return (std::uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
-    std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+std::uint64_t precise_now_ns();
 
 // Windows: the watched frames come out at their times (playout_t), the window draws them and the screen shows each at
 // its next refresh. Frames timed close to a refresh went to that one or the next by a ms of jitter: 60 fps on a 120 Hz
@@ -703,29 +601,8 @@ extern display_phase_t display_phase;
 struct frame_trace_t {
   enum stage_e { made, arrived, due, decoding, published, taken, drawn, stage_count };
   // starts a trace (decode site, with the watched frame count)
-  void maybe_start(std::uint64_t timed_frames) {
-    if (timed_frames % 7200 == 1800 && !active.load(std::memory_order_relaxed)) {
-      std::lock_guard<std::mutex> lock(mutex);
-      for (auto& s : times) {
-        s.clear();
-      }
-      active.store(true, std::memory_order_relaxed);
-    }
-  }
-  void mark(stage_e stage, std::uint64_t ns) {
-    if (!active.load(std::memory_order_relaxed)) {
-      return;
-    }
-    std::lock_guard<std::mutex> lock(mutex);
-    auto& s = times[stage];
-    if (s.size() < (stage == drawn ? 2 * frames : frames)) {
-      s.push_back(ns);
-    }
-    if (stage == taken && s.size() >= frames) {
-      active.store(false, std::memory_order_relaxed);
-      write();
-    }
-  }
+  void maybe_start(std::uint64_t timed_frames);
+  void mark(stage_e stage, std::uint64_t ns);
 private:
   static constexpr std::size_t frames = 120;
   void write();

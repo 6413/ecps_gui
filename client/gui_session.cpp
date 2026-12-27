@@ -1677,3 +1677,666 @@ void render_thread_t::ecps_gui_t::render_watch_picker(f32_t width) {
     }
     gui::pop_item_width();
   }
+
+// ---- gui/server_dialog.h
+
+void render_thread_t::ecps_gui_t::drop_down_server_t::render() {
+      auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, drop_down_server);
+
+      bool contains_server = gui_ptr->config.contains("server");
+      static std::string ip = contains_server && gui_ptr->config["server"].contains("ip") ? gui_ptr->config["server"]["ip"] : "";
+      static std::string port = contains_server && gui_ptr->config["server"].contains("port") ? gui_ptr->config["server"]["port"] : "";
+
+      fan::json server_json = gui_ptr->config.contains("server") ? gui_ptr->config["server"] : fan::json();
+
+      if (std::exchange(toggle_render_server_connect, false)) {
+        gui::open_dialog("##server_connect");
+      }
+      if (gui::begin_dialog("##server_connect", icon_e::server, fan::tr("Connect to a server"))) {
+        // each name right over its field
+        gui::push_item_width(-1.f);
+        gui::text_disabled(fan::tr("Address"));
+        gui::input_text("##ip", &ip);
+        gui::text_disabled(fan::tr("Port"));
+        gui::input_text("##port", &port, gui::input_text_flags_chars_decimal);
+        gui::pop_item_width();
+        // a port is a number from 1 to 65535, anything else ended the program
+        unsigned port_number = 0;
+        auto [end, failed] = std::from_chars(port.data(), port.data() + port.size(), port_number);
+        bool valid = !ip.empty() && failed == std::errc() && end == port.data() + port.size() && port_number > 0 && port_number < 65536;
+        auto answer = gui::dialog_buttons(fan::tr("Connect"), fan::tr("Cancel"), valid);
+        if (answer == gui::dialog_answer_e::yes) {
+          {
+            if (ip.size()) {
+              server_json["ip"] = ip;
+            }
+            if (port.size()) {
+              server_json["port"] = port;
+            }
+            if (ip.size() && port.size()) {
+              ecps_backend.ip = ip;
+              ecps_backend.port = std::stoul(port);
+              gui_ptr->backend_queue([=]() -> fan::event::task_t {
+                auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
+                if (!connected || !*connected) {
+                  gui::notify("Could not connect to the server", gui::notice_e::problem, ip + ":" + port);
+                  co_return;
+                }
+                if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
+                  co_return;
+                }
+                (void)co_await ecps_expected(ecps_backend.request_channel_list());
+                });
+            }
+          }
+
+          gui_ptr->write_to_config("server", server_json);
+        }
+        if (answer != gui::dialog_answer_e::none) {
+          gui::close_current_popup();
+        }
+        gui::end_dialog();
+      }
+    }
+
+// ---- gui/files.h
+
+std::string render_thread_t::ecps_gui_t::file_peer_name(ecps_backend_t::Protocol_SessionID_t peer) {
+    for (const auto& [channel_id, sessions] : ecps_backend.channel_sessions) {
+      for (const auto& session : sessions) {
+        if (session.session_id.i == peer.i) {
+          return session.username;
+        }
+      }
+    }
+    return fan::trf("User {}", peer.i);
+  }
+
+void render_thread_t::ecps_gui_t::send_file_dialog(ecps_backend_t::Protocol_ChannelID_t channel_id, ecps_backend_t::Protocol_SessionID_t peer) {
+    fan::graphics::open_file("", [this, channel_id, peer](std::string_view path) {
+      // the task is returned, not run inside the lambda, so nothing dangles when the queue drops it
+      backend_queue([channel_id, peer, path = std::string(path)]() -> fan::event::task_t {
+        return ecps_backend.send_file(channel_id, peer, path);
+      });
+    });
+  }
+
+void render_thread_t::ecps_gui_t::queue_file_action(uint32_t id, ecps_backend_t::Protocol_SessionID_t peer, bool outgoing, int action) {
+    backend_queue([id, peer, outgoing, action]() -> fan::event::task_t {
+      switch (action) {
+      case 0: return ecps_backend.accept_file(id, peer);
+      case 1: return ecps_backend.decline_file(id, peer);
+      default: return ecps_backend.cancel_file(id, peer, outgoing);
+      }
+    });
+  }
+
+bool render_thread_t::ecps_gui_t::drop_channel(ecps_backend_t::Protocol_ChannelID_t& out) {
+    for (const auto& c : ecps_backend.channel_info) {
+      if (c.channel_id.i == selected_channel_id.i) {
+        out = c.channel_id;
+        return true;
+      }
+    }
+    if (ecps_backend.channel_info.size() == 1) {
+      out = ecps_backend.channel_info[0].channel_id;
+      return true;
+    }
+    return false;
+  }
+
+auto render_thread_t::ecps_gui_t::drop_peers(ecps_backend_t::Protocol_ChannelID_t channel_id) -> std::vector<ecps_backend_t::session_info_t> {
+    std::vector<ecps_backend_t::session_info_t> peers;
+    auto it = ecps_backend.channel_sessions.find(channel_id.i);
+    if (it != ecps_backend.channel_sessions.end()) {
+      for (const auto& session : it->second) {
+        if (session.session_id.i != ecps_backend.session_id.i) {
+          peers.push_back(session);
+        }
+      }
+    }
+    return peers;
+  }
+
+void render_thread_t::ecps_gui_t::send_dropped_files(ecps_backend_t::Protocol_ChannelID_t channel_id, ecps_backend_t::Protocol_SessionID_t peer) {
+    for (const auto& path : dropped_files) {
+      backend_queue([channel_id, peer, path]() -> fan::event::task_t {
+        return ecps_backend.send_file(channel_id, peer, path);
+      });
+    }
+    dropped_files.clear();
+  }
+
+void render_thread_t::ecps_gui_t::render_file_drop() {
+    static bool popup_shown = false;
+
+    if (drop_popup_requested) {
+      drop_popup_requested = false;
+      ecps_backend_t::Protocol_ChannelID_t channel_id;
+      bool has_channel = drop_channel(channel_id);
+      auto peers = has_channel ? drop_peers(channel_id) : std::vector<ecps_backend_t::session_info_t>{};
+      if (peers.size() == 1) {
+        send_dropped_files(channel_id, peers[0].session_id);
+      }
+      else {
+        if (has_channel) {
+          // the user list may not be loaded yet, the popup picks it up when it arrives
+          backend_queue([channel_id]() -> fan::event::task_t {
+            return ecps_backend.request_channel_session_list(channel_id);
+          });
+        }
+        gui::open_dialog("##send_dropped_files");
+        popup_shown = true;
+      }
+    }
+    if (!popup_shown) {
+      return;
+    }
+    std::string what = ecps_backend_t::file_utf8(ecps_backend_t::file_fs_path(dropped_files.empty() ? std::string() : dropped_files[0]).filename());
+    if (dropped_files.size() > 1) {
+      what = fan::trf("{} and {} more", what, dropped_files.size() - 1);
+    }
+    if (!gui::begin_dialog("##send_dropped_files", icon_e::send_file, fan::tr("Send to"), what)) {
+      popup_shown = false;
+      dropped_files.clear();
+      return;
+    }
+    ecps_backend_t::Protocol_ChannelID_t channel_id;
+    auto peers = drop_channel(channel_id) ? drop_peers(channel_id) : std::vector<ecps_backend_t::session_info_t>{};
+    if (peers.empty()) {
+      gui::text_wrapped(fan::tr("There is nobody to send to. Join a channel with another user first."));
+    }
+    // one under the other, each as wide as the dialog
+    for (const auto& peer : peers) {
+      gui::push_id((int)peer.session_id.i);
+      if (gui::button(peer.username, fan::vec2(-1.f, 0.f))) {
+        send_dropped_files(channel_id, peer.session_id);
+        gui::close_current_popup();
+        popup_shown = false;
+      }
+      gui::pop_id();
+    }
+    if (popup_shown && gui::dialog_buttons(fan::tr("Cancel"), nullptr) != gui::dialog_answer_e::none) {
+      dropped_files.clear();
+      gui::close_current_popup();
+      popup_shown = false;
+    }
+    gui::end_dialog();
+  }
+
+std::string render_thread_t::ecps_gui_t::file_progress_text(const ecps_backend_t::file_transfer_view_t& v) {
+    char percent[16];
+    std::snprintf(percent, sizeof(percent), "%.1f%%", v.size ? (double)v.transferred * 100.0 / (double)v.size : 0.0);
+    return std::string(percent) + "  " + ecps_backend_t::file_format_bytes(v.transferred) + " / " + ecps_backend_t::file_format_bytes(v.size);
+  }
+
+void render_thread_t::ecps_gui_t::render_file_offers() {
+    using state_e = ecps_backend_t::file_transfer_t::state_e;
+    static bool popup_shown = false;
+
+    auto views = ecps_backend.file_transfer_views();
+    const ecps_backend_t::file_transfer_view_t* offer = nullptr;
+    for (const auto& v : views) {
+      // a file sent into the chat asks nothing here: a picture is taken at once into the cache and shows in the
+      // chat, any other file waits for its Download button under the message (render_chat_file_actions)
+      if (!v.outgoing && v.state == state_e::offered && chat_announced(v)) {
+        if (chat_takes_picture(v) && chat_accepted_pictures.insert(((std::uint64_t)v.peer.i << 32) | v.id).second) {
+          backend_queue([id = v.id, peer = v.peer, folder = chat_picture_folder()]() -> fan::event::task_t {
+            return ecps_backend.accept_file(id, peer, folder);
+          });
+        }
+        continue;
+      }
+      if (!v.outgoing && v.state == state_e::offered) {
+        // from someone in a channel we are in: its chat line can come in a moment after the offer, so it waits a
+        // few seconds for it before asking. Otherwise a picture sent into the chat asked to be received
+        std::uint64_t key = ((std::uint64_t)v.peer.i << 32) | v.id;
+        auto now = std::chrono::steady_clock::now();
+        auto seen = offer_first_seen.try_emplace(key, now).first->second;
+        if (ecps_backend.is_channel_joined(v.channel_id) && now - seen < std::chrono::seconds(4)) {
+          continue;
+        }
+        offer = &v;
+        break;
+      }
+    }
+    if (offer && !popup_shown) {
+      gui::open_dialog("##incoming_file");
+      notify_sounds.request(notify_sounds_t::notification);
+      popup_shown = true;
+    }
+    if (!popup_shown) {
+      return;
+    }
+    if (!gui::begin_dialog("##incoming_file", icon_e::download,
+      offer ? fan::trf("{} wants to send you a file", file_peer_name(offer->peer)) : std::string(),
+      fan::tr("End-to-end encrypted. It is saved to the ecps_downloads folder."))) {
+      popup_shown = false;
+      return;
+    }
+    if (!offer) {
+      gui::close_current_popup();
+      popup_shown = false;
+    }
+    else {
+      gui::text_wrapped(offer->name + "  (" + ecps_backend_t::file_format_bytes(offer->size) + ")");
+      auto answer = gui::dialog_buttons(fan::tr("Accept"), fan::tr("Decline"));
+      if (answer != gui::dialog_answer_e::none) {
+        queue_file_action(offer->id, offer->peer, false, answer == gui::dialog_answer_e::yes ? 0 : 1);
+      }
+    }
+    gui::end_dialog();
+  }
+
+void render_thread_t::ecps_gui_t::render_file_transfers() {
+    using state_e = ecps_backend_t::file_transfer_t::state_e;
+    auto views = ecps_backend.file_transfer_views();
+
+    gui::spacing();
+    gui::text_wrapped_disabled(fan::tr("Use 'Send file' next to a user in the Users tab."));
+    gui::spacing();
+
+    if (gui::begin_child("##file_transfers", fan::vec2(0, -80), false)) {
+      if (views.empty()) {
+        gui::text_wrapped_disabled(fan::tr("No file transfers yet."));
+      }
+      for (size_t i = views.size(); i-- > 0;) {
+        const auto& v = views[i];
+        gui::push_id((int)i);
+
+        gui::text_disabled(v.outgoing ? fan::trf("Sending to {}", file_peer_name(v.peer)) : fan::trf("Receiving from {}", file_peer_name(v.peer)));
+        gui::text(v.name + "  (" + ecps_backend_t::file_format_bytes(v.size) + ")");
+        if (v.state == state_e::transferring) {
+          gui::text(file_progress_text(v));
+        }
+        else {
+          gui::text(v.status);
+        }
+        if (v.state == state_e::done && !v.outgoing) {
+          gui::text_wrapped_disabled(fan::trf("Saved to {}", v.path));
+        }
+        if (!v.verification.empty()) {
+          gui::text(fan::trf("Verification code: {}", v.verification));
+        }
+
+        if (!v.outgoing && v.state == state_e::offered) {
+          if (gui::primary_button(fan::tr("Accept"))) {
+            queue_file_action(v.id, v.peer, false, 0);
+          }
+          gui::same_line();
+          if (gui::button(fan::tr("Decline"))) {
+            queue_file_action(v.id, v.peer, false, 1);
+          }
+        }
+        else if (!ecps_backend_t::file_state_finished(v.state)) {
+          if (gui::button(fan::tr("Cancel"))) {
+            queue_file_action(v.id, v.peer, v.outgoing, 2);
+          }
+        }
+        gui::separator();
+        gui::pop_id();
+      }
+    }
+    gui::end_child();
+
+    if (gui::button(fan::tr("Clear finished"))) {
+      ecps_backend.clear_finished_file_transfers();
+    }
+    gui::text_wrapped_disabled(fan::tr("If the verification code is the same for both of you, nobody in between, "
+      "the server included, could have read or changed the file."));
+  }
+
+// ---- gui/remote.h
+
+void render_thread_t::ecps_gui_t::send_host_position(const fan::vec2si& position) {
+    ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseCoordinate_t rest;
+    rest.pos = position;
+    queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseCoordinate, rest);
+  }
+
+void render_thread_t::ecps_gui_t::send_host_button(std::uint8_t button, bool state, const fan::vec2si& position) {
+    ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseButton_t rest;
+    rest.key = button;
+    rest.state = state;
+    rest.pos = position;
+    queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseButton, rest);
+  }
+
+void render_thread_t::ecps_gui_t::send_host_midi(std::uint8_t status, std::uint8_t data1, std::uint8_t data2) {
+    ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMidi_t rest;
+    rest.Status = status;
+    rest.Data1 = data1;
+    rest.Data2 = data2;
+    backend_queue([rest]() -> fan::event::task_t {
+      // our own piano meter in the users list
+      ecps_backend.note_midi((std::uint32_t)ecps_backend.session_id.i, rest.Status, rest.Data2);
+      for (const auto& channel : ecps_backend.channel_info) {
+        // any channel we are in, but don't host, whose host lets MIDI in. No stream needed
+        if (!ecps_backend.is_hosting_channel(channel.channel_id) &&
+          (channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::MidiControl)) {
+          auto packet = rest;
+          packet.ChannelID = channel.channel_id;
+          packet.ChannelSessionID = channel.session_id;
+          (void)co_await ecps_expected(ecps_backend.tcp_write(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMidi, &packet, sizeof(packet)));
+        }
+      }
+    });
+  }
+
+void render_thread_t::ecps_gui_t::track_local_note(std::uint8_t status, std::uint8_t data1, std::uint8_t data2) {
+    std::uint8_t type = status & 0xF0;
+    if (data1 >= local_down.size() || (status & 0x0F) == 9) {
+      return;
+    }
+    if (type == 0x90 && data2 != 0) {
+      local_down[data1] = true;
+    }
+    else if (type == 0x80 || type == 0x90) {
+      local_down[data1] = false;
+    }
+  }
+
+void render_thread_t::ecps_gui_t::render_midi_piano() {
+    static constexpr int first_note = 21;
+    static constexpr int last_note = 108;
+    static constexpr int white_keys = 52;
+    auto is_black = [](int note) {
+      int n = note % 12;
+      return n == 1 || n == 3 || n == 6 || n == 8 || n == 10;
+    };
+    fan::vec2 avail = gui::get_content_region_avail();
+    f32_t width = std::max(avail.x - 4.f, 120.f);
+    f32_t white_width = width / white_keys;
+    f32_t height = std::clamp(white_width * 6.f, 50.f, 130.f);
+    fan::vec2 origin = gui::get_cursor_screen_pos();
+    gui::dummy(fan::vec2(width, height + 4.f));
+
+    auto* list = gui::get_window_draw_list();
+    auto color_of = [&](int note, bool black) -> std::uint32_t {
+      bool mine = local_down[note].load(std::memory_order_relaxed);
+      bool theirs = midi_host.synth.is_down((std::uint8_t)note);
+      if (mine) {
+        return midi_col(70, 140, 255, 255);
+      }
+      if (theirs) {
+        return midi_col(255, 150, 40, 255);
+      }
+      return black ? midi_col(25, 25, 25, 255) : midi_col(235, 235, 235, 255);
+    };
+
+    int white_index = 0;
+    for (int note = first_note; note <= last_note; ++note) {
+      if (is_black(note)) {
+        continue;
+      }
+      fan::vec2 min(origin.x + white_index * white_width, origin.y);
+      fan::vec2 max(min.x + white_width - 1.f, origin.y + height);
+      list->AddRectFilled(min, max, color_of(note, false));
+      ++white_index;
+    }
+    white_index = 0;
+    for (int note = first_note; note <= last_note; ++note) {
+      if (!is_black(note)) {
+        ++white_index;
+        continue;
+      }
+      // a black key sits on the seam after the white key before it
+      f32_t center = origin.x + white_index * white_width;
+      fan::vec2 min(center - white_width * 0.3f, origin.y);
+      fan::vec2 max(center + white_width * 0.3f, origin.y + height * 0.62f);
+      list->AddRectFilled(min, max, color_of(note, true));
+    }
+  }
+
+// ---- gui/session.h
+
+bool render_thread_t::ecps_gui_t::username_is_valid(const std::string& name) {
+    if (name.empty() || name.size() > 24 || name.front() == ' ' || name.back() == ' ') {
+      return false;
+    }
+    for (char c : name) {
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '.' || c == '-';
+      if (!ok) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+bool render_thread_t::ecps_gui_t::was_in(const ecps_backend_t::channel_list_info_t& channel) const {
+    auto it = resume_ids.find(channel.name);
+    return it != resume_ids.end() && it->second == (std::uint32_t)channel.channel_id.i;
+  }
+
+bool render_thread_t::ecps_gui_t::stream_snapshot_t::same(const stream_snapshot_t& other) const {
+      return width == other.width && height == other.height && fps == other.fps &&
+        bitrate_mode == other.bitrate_mode && bitrate_mbps == other.bitrate_mbps && scaling_quality == other.scaling_quality &&
+        preset == other.preset && codec == other.codec && sharp_text == other.sharp_text && lossless == other.lossless;
+    }
+
+auto render_thread_t::ecps_gui_t::current_stream_settings() -> stream_snapshot_t {
+    stream_snapshot_t now;
+    if (auto* rt = get_render_thread(); rt && rt->screen_encoder.user_set_resolution) {
+      // landscape either way: a portrait screen swaps them by itself and that is not a choice of yours
+      now.width = (int)std::max(rt->screen_encoder.user_width, rt->screen_encoder.user_height);
+      now.height = (int)std::min(rt->screen_encoder.user_width, rt->screen_encoder.user_height);
+    }
+    now.fps = stream_settings.framerate;
+    now.bitrate_mode = stream_settings.bitrate_mode;
+    now.bitrate_mbps = stream_settings.bitrate_mbps;
+    now.scaling_quality = stream_settings.selected_scaling_quality;
+    now.preset = stream_settings.preset;
+    now.codec = video_codec;
+    now.sharp_text = sharp_text;
+    now.lossless = lossless;
+    now.valid = true;
+    return now;
+  }
+
+auto render_thread_t::ecps_gui_t::streamer_options(bool unnamed) const -> std::vector<streamer_option_t> {
+    std::vector<streamer_option_t> options;
+    std::uint32_t me = (std::uint32_t)ecps_backend.session_id.i;
+    for (const auto& channel : ecps_backend.channel_info) {
+      for (std::uint32_t session : ecps_backend.streamers_of(channel.channel_id)) {
+        if (session != me && (!old_version_session || session != old_version_session)) {
+          bool named = !ecps_backend.username_of(session).empty();
+          if (named || unnamed) {
+            options.push_back({channel.channel_id, session, session_label(channel.channel_id, session), named});
+          }
+        }
+      }
+    }
+    return options;
+  }
+
+void render_thread_t::ecps_gui_t::set_own_stream_shown(bool shown) {
+    if (show_own_stream != shown) {
+      show_own_stream = shown;
+      save_ui_config();
+    }
+    auto rt = get_render_thread();
+    if (!rt) {
+      return;
+    }
+    if (shown) {
+      rt->screen_encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+    }
+    else {
+      ecps_flick("picture cleared: own preview turned off");
+      rt->network_frame.set_image(owner->engine.default_texture);
+      // the one watched starts again from its next keyframe
+      ecps_backend.view_need_keyframe = true;
+      request_idr_reset();
+    }
+  }
+
+// ---- gui/input.h
+
+void render_thread_t::ecps_gui_t::send_host_key(int key, bool state) {
+    ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostKeyboard_t rest;
+    rest.Scancode = fan::window::input::convert_fan_to_scancode(key);
+    rest.State = state;
+    queue_host_input(ecps_backend_t::Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostKeyboard, rest);
+  }
+
+bool render_thread_t::ecps_gui_t::watching_host_of(ecps_backend_t::Protocol_ChannelID_t channel_id) const {
+    if (!watch_active || watch_channel != (std::uint32_t)channel_id.i) {
+      return true;
+    }
+    for (const auto& channel : ecps_backend.available_channels) {
+      if (channel.channel_id.i == channel_id.i) {
+        return (std::uint32_t)channel.host_session_id.i == watch_source;
+      }
+    }
+    return false;
+  }
+
+bool render_thread_t::ecps_gui_t::can_control_host() {
+    return std::any_of(ecps_backend.channel_info.begin(), ecps_backend.channel_info.end(), [this](const auto& channel) {
+      return channel.is_viewing && watching_host_of(channel.channel_id) &&
+        (channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::InputControl);
+    });
+  }
+
+void render_thread_t::ecps_gui_t::release_host_input() {
+    for (int key : input_forward.held_keys) {
+      send_host_key(key, false);
+    }
+    for (std::uint8_t button : input_forward.held_buttons) {
+      send_host_button(button, false, fan::vec2si(-1));
+    }
+    input_forward = {};
+  }
+
+void render_thread_t::ecps_gui_t::double_click_fullscreen() {
+    auto rt = get_render_thread();
+    bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
+    if (!rt || !stream_shown || input_forward.captured || pen_on || !gui::is_mouse_double_clicked(0) || network_frame_helper.own_hovered ||
+      gui::is_any_item_hovered() || gui::is_any_popup_open() || rt->network_frame.get_image() == owner->engine.default_texture) {
+      return;
+    }
+    fan::vec2 mouse_position = owner->engine.get_mouse_position();
+    fan::vec2 frame_size = rt->network_frame.get_size() * 2;
+    fan::vec2 frame_min = fan::vec2(rt->network_frame.get_position()) - frame_size / 2;
+    fan::vec2 frame_max = frame_min + frame_size;
+    if (mouse_position.x >= frame_min.x && mouse_position.x <= frame_max.x &&
+      mouse_position.y >= frame_min.y && mouse_position.y <= frame_max.y) {
+      set_fullscreen_stream(!is_fullscreen_stream);
+    }
+  }
+
+void render_thread_t::ecps_gui_t::forward_input() {
+    auto rt = get_render_thread();
+    bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
+    // while the pen is on the mouse draws, the host gets nothing
+    if (!rt || !stream_shown || pen_on || !can_control_host() || rt->network_frame.get_image() == owner->engine.default_texture) {
+      release_host_input();
+      return;
+    }
+
+    fan::vec2 mouse_position = owner->engine.get_mouse_position();
+    fan::vec2 frame_size = rt->network_frame.get_size() * 2;
+    fan::vec2 frame_min = fan::vec2(rt->network_frame.get_position()) - frame_size / 2;
+    fan::vec2 frame_max = frame_min + frame_size;
+    fan::vec2ui stream_size = rt->screen_decoder.decoded_size;
+
+    bool over_frame = frame_size.x > 0 && frame_size.y > 0 && stream_size.x > 0 && stream_size.y > 0 &&
+      mouse_position.x >= frame_min.x && mouse_position.x <= frame_max.x &&
+      mouse_position.y >= frame_min.y && mouse_position.y <= frame_max.y &&
+      !gui::is_any_item_hovered() && !network_frame_helper.own_hovered;
+
+    fan::vec2si position(-1);
+    if (over_frame) {
+      position.x = std::min((int)((mouse_position.x - frame_min.x) / frame_size.x * stream_size.x), (int)stream_size.x - 1);
+      position.y = std::min((int)((mouse_position.y - frame_min.y) / frame_size.y * stream_size.y), (int)stream_size.y - 1);
+    }
+
+    // the order the host's mouse api numbers them
+    static constexpr int buttons[] = {fan::mouse_left, fan::mouse_right, fan::mouse_middle, fan::mouse_scroll_up, fan::mouse_scroll_down};
+    static constexpr std::uint8_t first_scroll_button = 3;
+
+    for (std::uint8_t button = 0; button < first_scroll_button; ++button) {
+      auto& held = input_forward.held_buttons;
+      auto it = std::find(held.begin(), held.end(), button);
+      if (it != held.end() && owner->engine.is_mouse_released(buttons[button])) {
+        held.erase(it);
+        send_host_button(button, false, position);
+      }
+      else if (owner->engine.is_mouse_clicked(buttons[button])) {
+        if (!over_frame) {
+          release_host_input();
+          return;
+        }
+        input_forward.captured = true;
+        held.push_back(button);
+        send_host_button(button, true, position);
+      }
+    }
+
+    if (!input_forward.captured) {
+      return;
+    }
+
+    if (over_frame) {
+      if (position != input_forward.last_position) {
+        input_forward.last_position = position;
+        send_host_position(position);
+      }
+      for (std::uint8_t button = first_scroll_button; button < std::size(buttons); ++button) {
+        if (owner->engine.is_mouse_clicked(buttons[button])) {
+          send_host_button(button, true, position);
+        }
+      }
+    }
+
+    auto& held_keys = input_forward.held_keys;
+    for (auto it = held_keys.begin(); it != held_keys.end();) {
+      if (owner->engine.is_key_released(*it)) {
+        send_host_key(*it, false);
+        it = held_keys.erase(it);
+      }
+      else {
+        ++it;
+      }
+    }
+
+    // typing into our own text fields stays here
+    if (!gui::get_io().WantTextInput) {
+      for (int key = fan::key_first; key <= fan::key_last; ++key) {
+        if (owner->engine.is_key_clicked(key) && fan::window::input::convert_fan_to_scancode(key) != fan::input::key_invalid) {
+          held_keys.push_back(key);
+          send_host_key(key, true);
+        }
+      }
+    }
+  }
+
+void render_thread_t::ecps_gui_t::update_input_control() {
+    // every stream starts with control off, the host opts in each time
+    if (!ecps_backend.is_streaming_to_any_channel() && stream_settings.input_control != 0) {
+      stream_settings.input_control = 0;
+      send_input_control_flag();
+    }
+    double_click_fullscreen();
+    forward_input();
+    update_pen_overlay();
+    update_channel_flags();
+    update_host_cursor();
+    update_username();
+    update_stream_settings_persistence();
+    update_selected_channel();
+    update_stream_state();
+    update_watch();
+    update_auto_show();
+    update_stale_picture();
+    update_debug_sample();
+    update_auto_join();
+    chat_send_compressed_done();
+    update_server_voice();
+    update_server_logs();
+    update_resume_share();
+    update_midi_forward();
+    remote_logs.tick([this](const std::function<fan::event::task_t()>& task) {
+      backend_queue(task);
+    });
+  }

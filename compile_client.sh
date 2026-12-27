@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the ecps client through fan's xmake.
 #
-# Usage: ./compile_client.sh [release|debug] [clang|gcc]
+# Usage: ./compile_client.sh [release|dev|debug] [clang|gcc]
+# dev: fan as in release, the client's sources without optimization. For trying things out, an edit builds faster
 # FAN_DIR points at the fan source tree (default: ../fan next to this repo).
 # ECPS_WAYLAND_CAPTURE=0 captures through X11 instead of the xdg-desktop-portal + PipeWire
 # (default: 1 on a Wayland session, 0 otherwise).
@@ -24,32 +25,19 @@ wayland_screen=n
 
 cd "$fan_dir"
 
-# the client modules and sources beside main; fan only adds main on its own
-client_sources=(
-  "$script_dir/client/ecps_version.cpp"
-  "$script_dir/client/ecps_core.ixx"
-  "$script_dir/client/ecps_app.ixx"
-  "$script_dir/client/ecps_s2c.cpp"
-  "$script_dir/client/ecps_backend.cpp"
-  "$script_dir/client/ecps_encode.cpp"
-  "$script_dir/client/ecps_threads.cpp"
-  "$script_dir/client/app_state.cpp"
-  "$script_dir/client/audio_share.cpp"
-  "$script_dir/client/clipboard.cpp"
-  "$script_dir/client/gui_audio.cpp"
-  "$script_dir/client/gui_chat.cpp"
-  "$script_dir/client/gui_main_window.cpp"
-  "$script_dir/client/gui_session.cpp"
-  "$script_dir/client/gui_stream_overlay.cpp"
-  "$script_dir/client/gui_theme.cpp"
-  "$script_dir/client/voice_chat.cpp"
-)
+# the client modules and sources beside main; fan only adds main on its own. gui_pch.cpp is for MSVC
+client_sources=("$script_dir/client/ecps_core.ixx" "$script_dir/client/ecps_app.ixx")
+for f in "$script_dir"/client/*.cpp; do
+  case "$f" in */ecps.cpp|*/gui_pch.cpp) ;; *) client_sources+=("$f") ;; esac
+done
 extra_main=$(IFS=,; echo "${client_sources[*]}")
+# only the fan modules the client imports and what they import in turn (the module files), not all of fan
+only=$(bash "$script_dir/nix/fan-modules.sh" "$fan_dir" "$script_dir"/client/*.ixx "$script_dir"/client/*.cpp)
 
 xmake f -y -c -m "$mode" --compiler="$compiler" \
   --FAN_WINDOW=y --FAN_2D=y --FAN_GUI=y --FAN_PHYSICS_2D=y --FAN_JSON=y --FAN_NETWORK=y \
   --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC=y --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=y \
-  --FAN_WAYLAND_SCREEN="$wayland_screen" --FAN_REFLECTION=n \
+  --FAN_WAYLAND_SCREEN="$wayland_screen" --FAN_REFLECTION=n --FAN_ONLY="$only" \
   --FAN_DEBUG_INFO=y --main="$main" --extra_main="$extra_main" --ldflags="-lev -lssl -lcrypto"
 xmake -y -j"$(nproc)" a.exe
 

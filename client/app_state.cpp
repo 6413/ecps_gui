@@ -433,3 +433,260 @@ std::string frame_pacing_t::take() {
 render_thread_t* get_render_thread() {
   return render_thread_ptr.load(std::memory_order_acquire);
 }
+
+// ---- notify_sounds_shared.h
+
+std::vector<float> ecps_notify_sound::render(std::initializer_list<note_t> notes, float volume) {
+  constexpr float attack = 0.025f;  // a soft swell, not a tap
+  constexpr float fade = 0.2f;      // time constant of the fade out
+  constexpr float length = 0.8f;    // each note, by then it's quiet
+  constexpr float sample_rate = 48000.f;
+  float end = 0.f;
+  for (auto& note : notes) {
+    end = std::max(end, note.start + length);
+  }
+  std::size_t frames = (std::size_t)(end * sample_rate);
+  std::vector<float> pcm(frames * 2, 0.f);
+  for (auto& note : notes) {
+    std::size_t first = (std::size_t)(note.start * sample_rate);
+    for (std::size_t i = first; i < frames; ++i) {
+      float t = (float)(i - first) / sample_rate;
+      if (t > length) {
+        break;
+      }
+      float envelope = std::min(t / attack, 1.f) * std::exp(-t / fade);
+      // the last 20 ms go to zero, no click at the end
+      envelope *= std::min((length - t) / 0.02f, 1.f);
+      float phase = 2.f * 3.14159265f * note.frequency * t;
+      float s = (std::sin(phase) + 0.04f * std::sin(2.f * phase)) * envelope * note.loudness;
+      pcm[i * 2] += s;
+      pcm[i * 2 + 1] += s;
+    }
+  }
+  float peak = 0.f;
+  for (float s : pcm) {
+    peak = std::max(peak, std::abs(s));
+  }
+  float scale = peak > 0.f ? 0.1f * std::min(volume, 2.f) / peak : 0.f;
+  for (float& s : pcm) {
+    s *= scale;
+  }
+  return pcm;
+}
+
+std::vector<float> ecps_notify_sound::pcm(kind_e kind, float volume) {
+  switch (kind) {
+    // low and calm notes. G4 then C5, quieter than the others: it's the one heard most
+    case message: return render({{392.f, 0.f, 0.15f}, {523.25f, 0.11f, 0.13f}}, volume);
+    // D4 up to A4 for a join, down for a leave: like the stream sounds, a little higher
+    case join: return render({{293.66f, 0.f, 0.2f}, {440.f, 0.16f, 0.17f}}, volume);
+    case leave: return render({{440.f, 0.f, 0.17f}, {293.66f, 0.16f, 0.2f}}, volume);
+    // A3 up to E4 when a stream starts, down when it stops
+    case stream_start: return render({{220.f, 0.f, 0.2f}, {329.63f, 0.16f, 0.17f}}, volume);
+    case stream_stop: return render({{329.63f, 0.f, 0.17f}, {220.f, 0.16f, 0.2f}}, volume);
+    // connection lost: E4 C4 A3 slowly down
+    case disconnect: return render({{329.63f, 0.f, 0.17f}, {261.63f, 0.18f, 0.18f}, {220.f, 0.36f, 0.2f}}, volume);
+    // something waits for you: the same note twice, E4
+    case notification: return render({{329.63f, 0.f, 0.18f}, {329.63f, 0.22f, 0.16f}}, volume);
+    default: return {};
+  }
+}
+
+// ---- notify_sounds.h
+
+void notify_sounds_t::request(kind_e kind) {
+    if ((kind == join || kind == leave || kind == stream_start || kind == stream_stop) &&
+      std::chrono::steady_clock::now().time_since_epoch().count() < people_quiet_until.load(std::memory_order_relaxed)) {
+      return;
+    }
+    pending.fetch_or(1u << kind, std::memory_order_relaxed);
+  }
+
+void notify_sounds_t::tick(f32_t volume) {
+    std::uint32_t wanted = pending.exchange(0, std::memory_order_relaxed);
+    if (!wanted || volume <= 0.f) {
+      return;
+    }
+    if (volume != built_volume) {
+      build(volume);
+    }
+    auto now = std::chrono::steady_clock::now();
+    // the sounds wanted now are mixed into one clip: one audio output for all of them, not one each
+    mixed.clear();
+    for (std::uint32_t k = 0; k < kind_count; ++k) {
+      if (!(wanted & (1u << k)) || now - last_played[k] < std::chrono::milliseconds(400)) {
+        continue;
+      }
+      last_played[k] = now;
+      if (mixed.size() < pcm[k].size()) {
+        mixed.resize(pcm[k].size(), 0.f);
+      }
+      for (std::size_t i = 0; i < pcm[k].size(); ++i) {
+        mixed[i] += pcm[k][i];
+      }
+    }
+    if (mixed.empty() || !started) {
+      return;
+    }
+    for (f32_t& sample : mixed) {
+      sample = std::clamp(sample, -1.f, 1.f);
+    }
+    (void)ecps_expected_sync([&] {
+      // one push plays the clip once, then the player falls silent
+      player.push(mixed.data(), (std::uint32_t)(mixed.size() / 2));
+    });
+  }
+
+void notify_sounds_t::build(f32_t volume) {
+    for (std::uint32_t k = 0; k < kind_count; ++k) {
+      pcm[k] = ecps_notify_sound::pcm((ecps_notify_sound::kind_e)k, volume);
+    }
+    if (!started) {
+      started = player.start();
+    }
+    player.set_volume(1.f); // the requested volume is baked into the samples already
+    built_volume = volume;
+  }
+
+// ---- core_state.h
+
+bool latest_frame_t::wait(std::chrono::steady_clock::time_point until) {
+    std::unique_lock<std::mutex> lock(mutex);
+    return arrived.wait_until(lock, until, [this] { return count > 0; });
+  }
+
+void audio_share_t::leveler_t::reset() {
+      level = 0.f;
+      gain = 1.f;
+    }
+
+void audio_share_t::leveler_t::apply(f32_t* pcm, std::int32_t frames) {
+      constexpr f32_t silence = 0.003f;  // about -50 dB: below it the level is left as it was
+      constexpr f32_t target = 0.09f;    // about -21 dB, the level voices are normalized to
+      constexpr f32_t min_gain = 0.5f;
+      constexpr f32_t max_gain = 6.f;    // +15 dB
+      std::int32_t samples = frames * (std::int32_t)fan::audio::stream_channels;
+      if (samples <= 0) {
+        return;
+      }
+      f64_t sum = 0.0;
+      for (std::int32_t i = 0; i < samples; ++i) {
+        sum += (f64_t)pcm[i] * pcm[i];
+      }
+      f32_t rms = (f32_t)std::sqrt(sum / samples);
+      f32_t from = gain;
+      if (rms > silence) {
+        // up fast when it gets louder, down slowly when it gets quieter (a quiet scene stays quiet for a while)
+        level = level <= 0.f ? rms : level + (rms - level) * (rms > level ? 0.2f : 0.02f);
+        f32_t wanted = std::clamp(target / level, min_gain, max_gain);
+        gain += (wanted - gain) * (wanted < gain ? 0.25f : 0.025f);
+      }
+      // the gain moves smoothly over the packet, a step would click
+      for (std::int32_t f = 0; f < frames; ++f) {
+        f32_t g = from + (gain - from) * ((f32_t)(f + 1) / frames);
+        for (std::uint32_t c = 0; c < fan::audio::stream_channels; ++c) {
+          f32_t& s = pcm[f * fan::audio::stream_channels + c];
+          s *= g;
+          // a soft knee above 0.8 instead of a hard clip, so boosted peaks don't crackle
+          f32_t a = std::abs(s);
+          if (a > 0.8f) {
+            f32_t over = a - 0.8f;
+            s = std::copysign(0.8f + 0.2f * over / (over + 0.2f), s);
+          }
+        }
+      }
+    }
+
+f32_t voice_chat_t::speaker_t::normalize(f32_t* pcm, std::int32_t samples) {
+      constexpr f32_t gate = 0.004f;       // about -48 dB
+      // Only speech teaches the level: breathing, keys and room noise above the gate taught it "a very quiet
+      // speaker", the gain climbed towards its top while nobody talked, and the first words came out far too loud
+      constexpr f32_t speech = 0.016f;     // about -36 dB
+      constexpr f32_t target = 0.09f;      // about -21 dB, where speech sits comfortably
+      constexpr f32_t min_gain = 0.35f;
+      constexpr f32_t max_gain = 8.f;      // +18 dB
+      if (samples <= 0) {
+        return norm_gain;
+      }
+      f64_t sum = 0.0;
+      f32_t peak = 0.f;
+      for (std::int32_t i = 0; i < samples; ++i) {
+        sum += (f64_t)pcm[i] * pcm[i];
+        peak = std::max(peak, std::abs(pcm[i]));
+      }
+      f32_t rms = (f32_t)std::sqrt(sum / samples);
+      if (rms > speech) {
+        norm_level = norm_level <= 0.f ? rms : norm_level + (rms - norm_level) * (rms > norm_level ? 0.25f : 0.05f);
+        f32_t wanted = std::clamp(target / norm_level, min_gain, max_gain);
+        norm_gain += (wanted - norm_gain) * (wanted < norm_gain ? 0.2f : 0.03f);
+      }
+      f32_t gain = norm_gain;
+      // and no packet comes out louder than twice the target, whatever the gain has grown to: the first word after a
+      // silence can't blast before the gain has come down
+      if (rms > gate) {
+        gain = std::min(gain, target * 2.f / rms);
+      }
+      if (peak * gain > 0.97f) {
+        gain = 0.97f / peak;
+      }
+      for (std::int32_t i = 0; i < samples; ++i) {
+        pcm[i] *= gain;
+      }
+      return gain;
+    }
+
+uint32_t dynamic_config_t::pick_by_fps(uint32_t at_144, uint32_t at_120, uint32_t at_90, uint32_t at_60, uint32_t below) {
+    uint32_t fps = get_target_framerate();
+    return fps >= 144 ? at_144 : fps >= 120 ? at_120 : fps >= 90 ? at_90 : fps >= 60 ? at_60 : below;
+  }
+
+void frame_pacing_t::mark(std::uint64_t now_ns) {
+    std::uint64_t previous = last_ns;
+    last_ns = now_ns;
+    if (!previous || now_ns <= previous) {
+      return;
+    }
+    std::uint64_t us = (now_ns - previous) / 1000;
+    // a pause (a still screen, the stream stopped) isn't a stutter
+    if (us > 500'000) {
+      return;
+    }
+    if (usual_us > 0 && us > usual_us * 1.5) {
+      uneven.fetch_add(1, std::memory_order_relaxed);
+    }
+    usual_us = usual_us > 0 ? usual_us * 0.95 + us * 0.05 : (double)us;
+    count.fetch_add(1, std::memory_order_relaxed);
+    sum_us.fetch_add(us, std::memory_order_relaxed);
+    sum_sq.fetch_add(us * us, std::memory_order_relaxed);
+    send_debug_t::raise(max_us, us);
+  }
+
+std::uint64_t precise_now_ns() {
+  return (std::uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void frame_trace_t::maybe_start(std::uint64_t timed_frames) {
+    if (timed_frames % 7200 == 1800 && !active.load(std::memory_order_relaxed)) {
+      std::lock_guard<std::mutex> lock(mutex);
+      for (auto& s : times) {
+        s.clear();
+      }
+      active.store(true, std::memory_order_relaxed);
+    }
+  }
+
+void frame_trace_t::mark(stage_e stage, std::uint64_t ns) {
+    if (!active.load(std::memory_order_relaxed)) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    auto& s = times[stage];
+    if (s.size() < (stage == drawn ? 2 * frames : frames)) {
+      s.push_back(ns);
+    }
+    if (stage == taken && s.size() >= frames) {
+      active.store(false, std::memory_order_relaxed);
+      write();
+    }
+  }

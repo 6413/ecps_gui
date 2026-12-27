@@ -1788,3 +1788,575 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_view_cont
       gui::spacing();
     
 }
+
+// ---- gui.h
+
+void render_thread_t::ecps_gui_t::backend_queue(const std::function<fan::event::task_t()>& func) {
+    std::lock_guard<std::mutex> lock(task_queue_mutex);
+    task_queue.emplace_back(func);
+  }
+
+uint32_t render_thread_t::ecps_gui_t::string_to_number(const std::string& str) {
+    uint32_t v = 0;
+    auto [end, error] = std::from_chars(str.data(), str.data() + str.size(), v);
+    if (error == std::errc::invalid_argument || error == std::errc::result_out_of_range || end != str.data() + str.size()) {
+      fan::print(error == std::errc::result_out_of_range ? "The input was too large for unsigned long" : "The input couldn't be converted to a number");
+      return (uint32_t)-1;
+    }
+    return v;
+  }
+
+void render_thread_t::ecps_gui_t::render_update_toast() {
+    if (updater.state.load() != updater_t::state_e::ready || updater.held.load()) {
+      return;
+    }
+    int seconds = updater.seconds_to_restart();
+    // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
+    bool waits = seconds == 0 && updater.waits_for_focus();
+    // above the panels and the stream, it ended up behind them and the restart came unannounced
+    if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {}", updater.latest()),
+      waits ? std::string(fan::tr("when you come back to this window")) : fan::trf("in {} s", seconds),
+      waits ? -1.f : updater.restart_time_left(), {fan::tr("Now##update_toast"), fan::tr("Later##update_toast")})) {
+      return;
+    }
+    if (gui::primary_button(fan::tr("Now##update_toast"))) {
+      updater.restart();
+    }
+    gui::same_line();
+    if (gui::button(fan::tr("Later##update_toast"))) {
+      updater.held.store(true);
+      fan::print("update: ready, later from About");
+    }
+    gui::end_corner_card();
+  }
+
+void render_thread_t::ecps_gui_t::render_shortcuts() {
+    bool open = gui::is_popup_open("##ecps_shortcuts");
+    if (!show_shortcuts && !open) {
+      return;
+    }
+    if (!open) {
+      gui::open_dialog("##ecps_shortcuts");
+    }
+    if (!gui::begin_dialog("##ecps_shortcuts", icon_e::gear, fan::tr("Shortcuts"), fan::tr("Change them in Settings > Keybinds"))) {
+      show_shortcuts = false;
+      return;
+    }
+    auto& actions = owner->engine.get_input_action();
+    std::vector<std::pair<std::string, std::string>> rows;
+    for (const auto& [name, data] : actions.input_actions) {
+      for (const auto& chord : data.keybinds) {
+        if (!chord.empty() && !chord[0].empty()) {
+          rows.emplace_back(fan::tr(std::string(std::string_view(name))), actions.combo_to_string(chord[0]));
+          break;
+        }
+      }
+    }
+    std::sort(rows.begin(), rows.end());
+    // a line for each, what it does at the left and its keys at the right. Longer than the window: it scrolls
+    f32_t row_height = std::round(gui::get_font_size() * 2.2f);
+    f32_t height = std::min((f32_t)rows.size() * row_height, gui::get_io().DisplaySize.y * 0.55f);
+    gui::push_style_var(gui::style_var_item_spacing, fan::vec2(0.f, 0.f));
+    if (gui::begin_child("##shortcut_rows", fan::vec2(0.f, height), false)) {
+      f32_t width = gui::get_content_region_avail().x;
+      for (const auto& [name, keys] : rows) {
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        auto* list = gui::get_window_draw_list();
+        list->AddText(at + fan::vec2(0.f, std::round((row_height - gui::get_text_line_height()) * 0.5f)), gui::get_color_u32(gui::col_text), name.c_str());
+        gui::set_cursor_screen_pos(at + fan::vec2(width - gui::key_caps_width(keys), std::round((row_height - gui::get_font_size() * 1.5f) * 0.5f)));
+        gui::key_caps(keys);
+        list->AddLine(at + fan::vec2(0.f, row_height - 1.f), at + fan::vec2(width, row_height - 1.f), gui::tone::line, 1.f);
+        gui::set_cursor_screen_pos(at + fan::vec2(0.f, row_height));
+      }
+      gui::dummy(fan::vec2(0.f, 0.f));
+    }
+    gui::end_child();
+    gui::pop_style_var();
+    if (gui::dialog_buttons(fan::tr("Close"), nullptr) != gui::dialog_answer_e::none) {
+      show_shortcuts = false;
+    }
+    if (!show_shortcuts) {
+      gui::close_current_popup();
+    }
+    gui::end_dialog();
+  }
+
+void render_thread_t::ecps_gui_t::set_fullscreen_stream(bool on) {
+    if (on == is_fullscreen_stream) {
+      return;
+    }
+    is_fullscreen_stream = on;
+    // full screen is all stream: black behind the picture and its bars. The normal view keeps the backdrop and
+    // draws black only inside the stream area
+    backdrop_black = on;
+    apply_backdrop_color();
+    if (on) {
+      fullscreen_toolbar_alpha = 1.f;
+      fullscreen_toolbar_visible_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+      // a panel tucked away at its side stays tucked away in full screen, it only shows its tab
+      int shown = side_shown(-1);
+      fullscreen_panel_hidden = shown >= 0 && side_hidden[side_of[shown]];
+      owner->engine.window.set_borderless();
+    }
+    else {
+      owner->engine.window.set_windowed();
+    }
+  }
+
+void render_thread_t::ecps_gui_t::set_mini_player(bool on) {
+    if (on && !fan::window_t::moves_itself) {
+      return;
+    }
+    if (on == is_mini_player) {
+      return;
+    }
+    if (on && is_fullscreen_stream) {
+      set_fullscreen_stream(false);
+    }
+    is_mini_player = on;
+    backdrop_black = on;
+    apply_backdrop_color();
+    owner->engine.window.set_compact(on, mini_player_size);
+  }
+
+void render_thread_t::ecps_gui_t::update_panel_keys() {
+    auto& actions = owner->engine.get_input_action();
+    if (!panel_keys_added) {
+      panel_keys_added = true;
+      // the engine's game keys (movement, attacks, debug) mean nothing here: out of the keybinds menu, and Ctrl+4 or
+      // Ctrl+Shift+R no longer fire
+      owner->engine.input.remove_game_actions();
+      // a saved binding, even an emptied one, wins over the default
+      if (!actions.exists(action_toggle_chat)) {
+        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_c}, action_toggle_chat);
+      }
+      if (!actions.exists(action_toggle_settings)) {
+        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_s}, action_toggle_settings);
+        actions.add_keycombo({fan::key_left_control, fan::key_comma}, action_toggle_settings);
+      }
+      if (!actions.exists(action_toggle_channels)) {
+        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_l}, action_toggle_channels);
+      }
+      if (!actions.exists(action_toggle_fullscreen)) {
+        actions.add_keycombo({fan::key_f11}, action_toggle_fullscreen);
+      }
+      if (!actions.exists(action_audio_mixer)) {
+        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_a}, action_audio_mixer);
+      }
+      if (!actions.exists(action_shortcuts)) {
+        actions.add_keycombo({fan::key_f1}, action_shortcuts);
+      }
+      if (!actions.exists(action_mini_player)) {
+        actions.add_keycombo({fan::key_left_control, fan::key_left_shift, fan::key_p}, action_mini_player);
+      }
+    }
+    if (auto* settings = fan_settings_menu(); settings && settings->keybind_menu.is_capturing()) {
+      return;
+    }
+    // Ctrl+Shift combos type nothing, they work while typing too (Ctrl+Shift+C closes the chat from its box)
+    if (owner->engine.is_active(action_toggle_chat)) {
+      toggle_side_panel(side_chat);
+    }
+    if (owner->engine.is_active(action_toggle_settings)) {
+      toggle_side_panel(side_settings);
+    }
+    if (owner->engine.is_active(action_toggle_channels)) {
+      toggle_side_panel(side_channels);
+    }
+    if (owner->engine.is_active(action_audio_mixer)) {
+      mixer_requested = true;
+    }
+    if (owner->engine.is_active(action_toggle_fullscreen)) {
+      set_mini_player(false);
+      set_fullscreen_stream(!is_fullscreen_stream);
+    }
+    if (owner->engine.is_active(action_mini_player)) {
+      set_mini_player(!is_mini_player);
+    }
+    if (is_mini_player && !gui::get_io().WantTextInput && owner->engine.window.is_key_clicked(fan::key_escape)) {
+      set_mini_player(false);
+      owner->engine.use_settings_key();
+    }
+    if (!gui::get_io().WantTextInput && owner->engine.is_active(action_shortcuts)) {
+      show_shortcuts = !show_shortcuts;
+    }
+    // Esc leaves full screen, unless it is closing something being typed in
+    // the same Esc does not also open the settings menu once the window is back
+    if (is_fullscreen_stream && !gui::get_io().WantTextInput && owner->engine.window.is_key_clicked(fan::key_escape)) {
+      set_fullscreen_stream(false);
+      owner->engine.use_settings_key();
+    }
+  }
+
+void render_thread_t::ecps_gui_t::render() {
+#if defined(_WIN32)
+    updater.refocus_after_update((std::uintptr_t)owner->engine.window.get_win32_handle());
+    // back on the monitor it was on when that monitor turns on again (window_monitor.h)
+    static window_monitor_keeper_t monitor_keeper;
+    monitor_keeper.tick((HWND)owner->engine.window.get_win32_handle());
+#else
+    updater.refocus_after_update(0);
+#endif
+    // global, not tied to the channel panel being open or to the full-screen stream view
+    handle_font_keys();
+    update_voice_keys();
+    update_panel_keys();
+    // the update check, the build and the restart into it: every frame, not only while the top bar is drawn. The
+    // full-screen stream view and the auto-hidden bar skipped them, so an update never came while watching
+    updater.tick();
+    updater.tick_restart();
+    update_automatically();
+    apply_video_choice_once();
+    audio_share.leveling.store(stream_settings.audio_level, std::memory_order_relaxed);
+    audio_share.bitrate.store(stream_settings.share_bitrate, std::memory_order_relaxed);
+    if (!updater.only_shares) {
+      audio_share.update(stream_settings.share_audio, stream_settings.play_audio && !joins_beside, stream_settings.audio_volume, get_capture_options(),
+        early_share && takes_over(), early_play && stream_settings.play_audio && takes_over());
+      voice_chat.update(get_voice_settings(), early_voice && takes_over() && voice_was_on());
+    }
+    if (auto* rt = get_render_thread()) {
+      rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);
+    }
+    push_theme();
+    render_shortcuts();
+    render_update_toast();
+    pop_theme();
+    // sharing shows in the window's title too, so it's seen from the taskbar
+    if (bool live = ecps_backend.is_streaming_to_any_channel(); live != title_live) {
+      title_live = live;
+      owner->engine.set_window_name(std::string(live ? "\xE2\x97\x8F" " LIVE - " : "") + "ECPS - Every Communication Program Sucks");
+    }
+    if (is_mini_player) {
+      render_mini_player();
+      return;
+    }
+    if (is_fullscreen_stream) {
+      render_fullscreen_stream();
+      // the top bar comes down when the mouse goes to the top edge
+      push_theme();
+      auto* viewport = gui::get_main_viewport();
+      top_bar.render_autohide_bar(fan::vec2(viewport->Pos.x, viewport->Pos.y), fan::vec2(viewport->Size.x, viewport->Size.y), true);
+      pop_theme();
+      render_chat_viewer();
+      update_input_control();
+      return;
+    }
+
+    // these popups are drawn outside the panels' theme scope: without it they came out in the plain grey default
+    push_theme();
+    drop_down_server.render();
+    render_file_offers();
+    render_file_drop();
+    render_username_popup();
+    render_profile_window();
+    pop_theme();
+
+    gui::set_next_window_pos(0);
+    gui::set_next_window_size(gui::get_io().DisplaySize);
+    gui::begin("A", 0, gui::window_flags_no_docking |
+      gui::window_flags_no_saved_settings |
+      gui::window_flags_no_focus_on_appearing |
+      gui::window_flags_no_move |
+      gui::window_flags_no_collapse |
+      gui::window_flags_no_background |
+      gui::window_flags_no_resize |
+      gui::window_flags_no_title_bar |
+      gui::window_flags_no_bring_to_front_on_focus |
+      gui::window_flags_no_inputs |
+      gui::window_flags_no_scrollbar |
+      gui::window_flags_no_scroll_with_mouse);
+    render_backdrop();
+    picture_shown = false; // the stream view sets it again when it draws the picture
+    stream_area_shown = false;
+    stream_hole2_shown = false;
+
+    if (window_handler.p_open) {
+      window_handler.render();
+    }
+
+
+    gui::end();
+    render_chat_viewer();
+
+    update_input_control();
+  }
+
+void render_thread_t::ecps_gui_t::apply_animation_speed() {
+    constexpr f32_t times[] = {0.f, 0.5f, 1.f, 2.f};
+    gui::set_animation_speed(times[animations]);
+  }
+
+// ---- gui/widgets.h
+
+auto render_thread_t::ecps_gui_t::stream_button_renderer_t::own_channel() -> ecps_backend_t::Protocol_ChannelID_t {
+      for (const auto& channel : ecps_backend.channel_info) {
+        if (ecps_backend.is_hosting_channel(channel.channel_id)) {
+          return channel.channel_id;
+        }
+      }
+      return ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)-1 };
+    }
+
+auto render_thread_t::ecps_gui_t::stream_button_renderer_t::share_target() -> ecps_backend_t::Protocol_ChannelID_t {
+      if (auto* rt = render_thread_ptr.load(std::memory_order_acquire)) {
+        auto selected = rt->ecps_gui.selected_channel_id;
+        if (selected.i != (uint16_t)-1 && ecps_backend.is_channel_joined(selected)) {
+          return selected;
+        }
+      }
+      return own_channel();
+    }
+
+void render_thread_t::ecps_gui_t::stream_button_renderer_t::set_sharing(bool on) {
+      if (!on) {
+        ecps_backend.share_comes_back.store(false);
+        // a stop is final: nothing from before an update starts the share again
+        auto* rt = render_thread_ptr.load(std::memory_order_acquire);
+        if (rt) {
+          rt->ecps_gui.resume_share.active = false;
+        }
+        if (ecps_backend.is_streaming_to_any_channel()) {
+          fan::print("share: stopped");
+          // a share dialog still waiting for a pick (Linux) goes away with the share
+          if (rt) {
+            rt->screen_encoder.cancel_capture_open();
+          }
+        }
+        for (const auto& channel : ecps_backend.channel_info) {
+          if (channel.is_streaming) {
+            ecps_backend.set_channel_streaming(channel.channel_id, false);
+          }
+        }
+        return;
+      }
+      auto own = share_target();
+      if (own.i == (uint16_t)-1) {
+        ecps_backend.share_comes_back.store(false);
+        return;
+      }
+      ecps_backend.share.m_NetworkFlow.Bucket = 0;
+      ecps_backend.share.m_NetworkFlow.TimerLastCallAt = fan::event::now();
+      ecps_backend.share.m_NetworkFlow.TimerCallCount = 0;
+      ecps_backend.share.CalculateNetworkFlowBucket();
+      if (!ecps_backend.is_channel_streaming(own)) {
+        fan::print("share: started into channel " + std::to_string(own.i));
+      }
+      ecps_backend.set_channel_streaming(own, true);
+      ecps_backend.share_comes_back.store(false); // after it is on: in between the screen would be let go of
+    }
+
+const char* render_thread_t::ecps_gui_t::stream_button_renderer_t::share_button_text(bool compact) {
+      bool sharing = ecps_backend.is_streaming_to_any_channel();
+      return sharing ? (compact ? fan::tr("Stop") : fan::tr("Stop sharing")) : (compact ? fan::tr("Share") : fan::tr("Share screen"));
+    }
+
+std::uint32_t render_thread_t::ecps_gui_t::stream_button_renderer_t::share_color(bool sharing, bool hovered, bool plain) {
+      return sharing ? (hovered ? 0xff1212c9u : 0xff0d0d99u) : plain ? (hovered ? 0xff222222u : 0xff121212u) :
+        hovered ? 0xff269c12u : 0xff1a720du;
+    }
+
+bool render_thread_t::ecps_gui_t::stream_button_renderer_t::render_stream_toggle_button(ecps_backend_t::Protocol_ChannelID_t,
+      fan::vec2 button_size, bool compact, bool plain) {
+      bool sharing = ecps_backend.is_streaming_to_any_channel();
+      auto target = share_target();
+      bool can_share = sharing || target.i != (uint16_t)-1;
+      const char* text = share_button_text(compact);
+
+      bool clicked = gui::pill_button("##share_toggle", sharing ? icon_e::stop : icon_e::monitor, text,
+        share_color(sharing, false, plain), share_color(sharing, true, plain), can_share, button_size.x, button_size.y);
+      if (gui::is_item_hovered(gui::hovered_flags_allow_when_disabled)) {
+        if (!can_share) {
+          gui::set_tooltip(fan::tr("Join a channel first"));
+        }
+        else if (!sharing) {
+          std::string where = fan::tr("your channel");
+          for (const auto& channel : ecps_backend.available_channels) {
+            if (channel.channel_id.i == target.i && !ecps_backend.is_hosting_channel(target)) {
+              where = channel.name;
+            }
+          }
+          gui::set_tooltip(fan::trf("Share into {}", where));
+        }
+      }
+
+      if (clicked && can_share) {
+        set_sharing(!sharing);
+      }
+      return clicked;
+    }
+
+bool render_thread_t::ecps_gui_t::stream_button_renderer_t::render_centered_stream_button(ecps_backend_t::Protocol_ChannelID_t channel_id,
+      fan::vec2 available_area,
+      fan::vec2 window_content_size,
+      f32_t bottom_margin) {
+      fan::vec2 button_size(gui::pill_button_width(share_button_text(false)), gui::get_frame_height());
+
+      fan::vec2 button_pos = fan::vec2(
+        (available_area.x - button_size.x) / 2,
+        window_content_size.y - button_size.y - bottom_margin
+      );
+
+      gui::set_cursor_pos(button_pos);
+      return render_stream_toggle_button(channel_id, button_size);
+    }
+
+void render_thread_t::ecps_gui_t::network_frame_helper_t::setup_network_frame(fan::vec2 available_area, bool fullscreen) {
+      auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, network_frame_helper);
+      auto rt = get_render_thread();
+      if (!rt) return;
+
+      fan::vec2 center = available_area / 2;
+      fan::vec2 fitted_size = gui::fit_size(
+        available_area, rt->screen_decoder.decoded_size);
+
+      // called inside the stream's window: its top left is the stream's
+      auto& io = gui::get_io();
+      fan::vec2 origin = gui::get_window_pos();
+      fan::vec2 mouse = fan::vec2(io.MousePos) - origin;
+      bool over = gui::is_window_hovered() && mouse.x >= 0 && mouse.y >= 0 && mouse.x <= available_area.x && mouse.y <= available_area.y;
+      bool ctrl = gui_ptr->owner->engine.window.is_key_down(fan::key_left_control) || gui_ptr->owner->engine.window.is_key_down(fan::key_right_control);
+      // in full screen there is nothing else for the wheel to do: it zooms without Ctrl
+      bool zoom_mod = ctrl || fullscreen;
+      if (over && rt->network_frame.get_image() != gui_ptr->owner->engine.default_texture) {
+        gui::use_ctrl_wheel();
+      }
+      // the wheel over your own preview makes it bigger or smaller (where it was last frame)
+      bool over_own_before = over && own_max.x > own_min.x && mouse.x >= own_min.x && mouse.y >= own_min.y &&
+        mouse.x <= own_max.x && mouse.y <= own_max.y;
+      bool own_wheel = over_own_before || (over && own_max.x > own_min.x && std::chrono::steady_clock::now() < own_wheel_until);
+      if (own_wheel && io.MouseWheel != 0.f) {
+        gui_ptr->own_preview_size = std::clamp(gui_ptr->own_preview_size * std::pow(1.12f, io.MouseWheel), 0.08f, 0.6f);
+        own_wheel_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+        gui_ptr->save_ui_config();
+      }
+      else if (over && zoom_mod && io.MouseWheel != 0.f) {
+        f32_t old_zoom = zoom;
+        zoom = std::clamp(zoom * std::pow(1.15f, io.MouseWheel), 1.f, 10.f);
+        fan::vec2 at = center + offset;
+        at = mouse + (at - mouse) * (zoom / old_zoom);
+        offset = at - center;
+      }
+      if (over && !own_dragging && !own_hovered && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
+        offset += fan::vec2(io.MouseDelta);
+      }
+      if (over && zoom_mod && fan::window::is_mouse_clicked(2)) {
+        zoom = 1.f;
+      }
+      if (zoom <= 1.f) {
+        offset = 0;
+      }
+      // the picture keeps covering the area it can
+      fan::vec2 half = fitted_size * zoom;
+      fan::vec2 limit(std::max(0.f, half.x - available_area.x * 0.5f), std::max(0.f, half.y - available_area.y * 0.5f));
+      offset = fan::vec2(std::clamp(offset.x, -limit.x, limit.x), std::clamp(offset.y, -limit.y, limit.y));
+
+      // Close to its own size (an area up to 4% bigger than the stream): pixel for pixel instead,
+      // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft. Up to
+      // 12% left a wide empty border around a 1080p stream in a 1440p window: past 4% it fills the area.
+      // Not with a gap at the left and right of it: a side panel takes that (process_stream_settings), with none open
+      // the picture is stretched over it
+      fan::vec2 position = center + offset;
+      fan::vec2 native = fan::vec2(rt->screen_decoder.decoded_size) * 0.5f;
+      if (zoom <= 1.f && native.x > 0.f && native.y > 0.f) {
+        f32_t scale = half.x / native.x;
+        bool gap = half.x * 2.f >= available_area.x - 1.f && available_area.x - native.x * 2.f > 2.f;
+        if (!gap && scale >= 0.97f && scale <= native_up_to && native.x * 2.f <= available_area.x + 1.f && native.y * 2.f <= available_area.y + 1.f) {
+          half = native;
+        }
+      }
+      fan::vec2 corner = position - half;
+      position = fan::vec2(std::round(corner.x), std::round(corner.y)) + half;
+      rt->network_frame.set_position(position);
+      // where the picture is, for the pointer over it and remote control (render_stream_area)
+      shown_position = position;
+      shown_half = half;
+      if (rt->network_frame.get_image() != gui_ptr->owner->engine.default_texture) {
+        rt->network_frame.set_size(half);
+      }
+      else {
+        rt->network_frame.set_size(fan::vec2(0, 0));
+      }
+      // your own screen small in the bottom right corner of the shown picture (of the area when zoomed past it).
+      // Dragging it with the left button moves it, it stays where it is let go
+      fan::vec2 own_size = fan::vec2(rt->own_decoder.decoded_size);
+      // With nobody watched it sits in the corner of the empty area
+      bool picture = rt->network_frame.get_image() != gui_ptr->owner->engine.default_texture;
+      if (gui_ptr->own_in_corner() &&
+        rt->own_frame.get_image() != gui_ptr->owner->engine.default_texture && own_size.x > 0.f && own_size.y > 0.f) {
+        fan::vec2 own_half = gui::fit_size(available_area * gui_ptr->own_preview_size, own_size);
+        // own_preview_at: 0 at the left/top edge of the area, 1 at the right/bottom one, so at an edge it stays there
+        // when the window or the preview changes size. Not set: the bottom right corner of the shown picture
+        fan::vec2 inside_max = available_area;
+        if (picture) {
+          inside_max = fan::vec2(std::min(position.x + half.x, available_area.x), std::min(position.y + half.y, available_area.y));
+        }
+        fan::vec2 at = gui_ptr->own_preview_at;
+        fan::vec2 room(std::max(available_area.x - own_half.x * 2.f, 1.f), std::max(available_area.y - own_half.y * 2.f, 1.f));
+        fan::vec2 own_center = inside_max - own_half - 12.f;
+        if (at.x >= 0.f && at.y >= 0.f) {
+          own_center = own_half + room * at;
+        }
+        bool over_own = over && std::abs(mouse.x - own_center.x) <= own_half.x && std::abs(mouse.y - own_center.y) <= own_half.y;
+        // Ctrl+drag still pans the zoomed stream; in full screen a plain drag moves the preview too
+        if (over_own && !ctrl && fan::window::is_mouse_clicked(0)) {
+          own_dragging = true;
+          own_grab = own_center - mouse;
+        }
+        if (own_dragging) {
+          own_center = mouse + own_grab;
+        }
+        own_center = fan::vec2(
+          std::clamp(own_center.x, own_half.x, std::max(own_half.x, available_area.x - own_half.x)),
+          std::clamp(own_center.y, own_half.y, std::max(own_half.y, available_area.y - own_half.y)));
+        if (own_dragging && !io.MouseDown[0]) {
+          own_dragging = false;
+          gui_ptr->own_preview_at = fan::vec2(std::clamp((own_center.x - own_half.x) / room.x, 0.f, 1.f),
+            std::clamp((own_center.y - own_half.y) / room.y, 0.f, 1.f));
+          gui_ptr->save_ui_config();
+        }
+        own_hovered = over_own || own_dragging;
+        if (over_own && fan::window::is_mouse_clicked(1)) {
+          gui::open_popup("##own_preview_menu");
+        }
+        if (gui::begin_popup("##own_preview_menu")) {
+          if (gui::menu_item(fan::tr("Hide own preview"))) {
+            gui_ptr->own_preview_corner = false;
+            gui_ptr->save_ui_config();
+          }
+          if (gui::menu_item(fan::tr("Reset place and size"))) {
+            gui_ptr->own_preview_at = fan::vec2(-1.f);
+            gui_ptr->own_preview_size = 0.25f;
+            gui_ptr->save_ui_config();
+          }
+          gui::text_disabled(fan::tr("Turn it back on in Stream settings"));
+          gui::end_popup();
+        }
+        rt->own_frame.set_position(fan::vec2(std::round(own_center.x), std::round(own_center.y)));
+        rt->own_frame.set_size(own_half);
+        own_min = own_center - own_half;
+        own_max = own_center + own_half;
+      }
+      else {
+        own_dragging = false;
+        own_hovered = false;
+        rt->own_frame.set_size(fan::vec2(0, 0));
+        own_min = own_max = 0;
+      }
+    }
+
+// ---- gui/main_window.h
+
+std::string render_thread_t::ecps_gui_t::channel_list_window_t::channel_live_time(std::uint64_t ns) {
+      std::uint64_t s = ns / 1000000000ull;
+      return s >= 3600 ? fan::format("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) : fan::format("{}:{:02}", s / 60, s % 60);
+    }
+
+void render_thread_t::ecps_gui_t::channel_list_window_t::stat_row(const std::string& label, const std::string& value, fan::color color) {
+      f32_t start = gui::get_cursor_pos_x();
+      f32_t right = start + gui::get_content_region_avail().x;
+      gui::text(fan::color(0.55f, 0.55f, 0.6f, 1.f), label);
+      f32_t label_end = start + gui::calc_text_size(label).x + 10.f;
+      gui::same_line();
+      gui::set_cursor_pos_x(std::max(label_end, right - gui::calc_text_size(value).x));
+      gui::text(color, value);
+    }

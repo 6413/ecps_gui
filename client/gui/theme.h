@@ -33,20 +33,10 @@
   // The picture's colours are as it looks (sRGB). With a renderer whose screen takes linear colour (Vulkan), a plain
   // texture was taken as linear and brightened once more on the way out: washed out, whitish. An sRGB texture is
   // turned back to linear when it is read, the picture comes out as in the file
-  fan::graphics::image_load_properties_t background_image_properties() const {
-    auto properties = smooth_image();
-    if (backdrop_linear) {
-      properties.format = fan::graphics::image_format_e::r8g8b8a8_srgb;
-    }
-    return properties;
-  }
+  fan::graphics::image_load_properties_t background_image_properties() const;
   // the ready backgrounds: always an sRGB texture. In a linear one their dark gradients were stored in steps of
   // 1/255 of linear light, which show as bands (three shades apart) once stretched over the window
-  fan::graphics::image_load_properties_t builtin_background_properties() const {
-    auto properties = smooth_image();
-    properties.format = fan::graphics::image_format_e::r8g8b8a8_srgb;
-    return properties;
-  }
+  fan::graphics::image_load_properties_t builtin_background_properties() const;
   fan::graphics::image_t background_image_texture;
   std::string background_image_loaded;
   // the loaded picture is the blurred one of the Lantern look
@@ -131,11 +121,7 @@
   bool has_background_picture() const {
     return background_image_texture.valid() || background_shape_has_frame;
   }
-  void hide_background_shape() {
-    if (background_shape_made) {
-      background_shape.set_size(fan::vec2(0, 0));
-    }
-  }
+  void hide_background_shape();
   // The file picker answers on the main thread, the background lives on the render thread: loading it there freed
   // the playing video's decoder while this thread was decoding with it (a crash on picking an MP4). The path waits
   // here and the render thread takes it on its next frame
@@ -161,44 +147,8 @@
   struct saved_theme_t {
     std::string name;
     theme_t value;
-    fan::json to_json() const {
-      fan::json j = fan::json::object();
-      j["name"] = name;
-      fan::json accent = fan::json::array();
-      accent.push_back((double)value.accent.r);
-      accent.push_back((double)value.accent.g);
-      accent.push_back((double)value.accent.b);
-      j["accent"] = accent;
-      fan::json background = fan::json::array();
-      background.push_back((double)value.background.r);
-      background.push_back((double)value.background.g);
-      background.push_back((double)value.background.b);
-      j["background"] = background;
-      j["background_brightness"] = value.background_brightness;
-      j["panel_opacity"] = value.panel_opacity;
-      j["glow"] = value.glow;
-      j["contrast"] = value.contrast;
-      j["style"] = value.style;
-      return j;
-    }
-    static saved_theme_t from_json(const fan::json& j) {
-      saved_theme_t out;
-      out.name = j.value("name", std::string("Theme"));
-      auto read_color = [](const fan::json& a, fan::color& c) {
-        if (a.is_array() && a.size() == 3) {
-          c = fan::color(std::clamp((f32_t)a[0].get<double>(), 0.f, 1.f),
-            std::clamp((f32_t)a[1].get<double>(), 0.f, 1.f), std::clamp((f32_t)a[2].get<double>(), 0.f, 1.f), 1.f);
-        }
-      };
-      if (j.contains("accent")) read_color(j["accent"], out.value.accent);
-      if (j.contains("background")) read_color(j["background"], out.value.background);
-      out.value.background_brightness = std::clamp((f32_t)j.value("background_brightness", 0.14), 0.02f, 0.4f);
-      out.value.panel_opacity = std::clamp((f32_t)j.value("panel_opacity", 0.72), 0.3f, 1.f);
-      out.value.glow = std::clamp((f32_t)j.value("glow", 1.0), 0.f, 1.5f);
-      out.value.contrast = std::clamp((f32_t)j.value("contrast", 0.0), 0.f, 1.f);
-      out.value.style = std::clamp(j.value("style", 0), 0, 1);
-      return out;
-    }
+    fan::json to_json() const;
+    static saved_theme_t from_json(const fan::json& j);
   };
   std::vector<saved_theme_t> saved_themes;
   std::string theme_name_input;
@@ -209,99 +159,14 @@
     const char* name;
     theme_t value;
   };
-  static const std::vector<theme_preset_t>& theme_presets() {
-    // colours as they look on screen, taken into the gui's space
-    auto lin = [](f32_t r, f32_t g, f32_t b) { return fan::color(std::pow(r, 2.2f), std::pow(g, 2.2f), std::pow(b, 2.2f), 1.f); };
-    // a preset's backdrop has the accent's hue, as many of the colours did before they were picked separately
-    auto make = [](fan::color accent, f32_t brightness, f32_t tint, f32_t opacity, f32_t glow, f32_t contrast = 0.f) {
-      f32_t h, s, v;
-      theme_rgb_to_hsv(std::pow(accent.r, 1.f / 2.2f), std::pow(accent.g, 1.f / 2.2f), std::pow(accent.b, 1.f / 2.2f), h, s, v);
-      fan::color shown = theme_hsv_to_rgb(h, tint, 1.f);
-      theme_t t;
-      t.accent = accent;
-      t.background = fan::color(std::pow(shown.r, 2.2f), std::pow(shown.g, 2.2f), std::pow(shown.b, 2.2f), 1.f);
-      t.background_brightness = brightness;
-      t.panel_opacity = opacity;
-      t.glow = glow;
-      t.contrast = contrast;
-      return t;
-    };
-    static const std::vector<theme_preset_t> list = {
-      {"Blue", make(fan::color(0.1f, 0.35f, 1.f, 1.f), 0.14f, 0.64f, 0.72f, 1.f)},
-      {"Violet", make(lin(0.62f, 0.45f, 1.f), 0.15f, 0.60f, 0.72f, 1.f)},
-      {"Emerald", make(lin(0.30f, 0.85f, 0.55f), 0.11f, 0.55f, 0.72f, 1.f)},
-      {"Crimson", make(lin(1.f, 0.38f, 0.42f), 0.14f, 0.60f, 0.72f, 1.f)},
-      {"Amber", make(lin(1.f, 0.72f, 0.28f), 0.13f, 0.55f, 0.72f, 1.f)},
-      {"Graphite", make(lin(0.75f, 0.78f, 0.85f), 0.09f, 0.12f, 0.80f, 0.5f)},
-      // near black, no colour and no lights, solid panels
-      {"Dark", make(lin(0.62f, 0.66f, 0.74f), 0.03f, 0.f, 1.f, 0.f)},
-      // black, yellow and white: everything solid and outlined, for reading it easily
-      {"High contrast", make(lin(1.f, 0.86f, 0.f), 0.02f, 0.f, 1.f, 0.f, 1.f)},
-      // charcoal glass like the Lantern launcher: grey panels with thin light edges, a light grey pill for what is
-      // chosen, blue switches, Segoe UI
-      {"Lantern", [&] {
-        // a cool blue-grey backdrop, lighter than the panels, so they stand out as dark glass over it. Panels mostly
-        // solid as Lantern's: the glass feel comes from the soft backdrop in the gaps around them
-        theme_t t = make(lin(0.04f, 0.47f, 0.9f), 0.1f, 0.22f, 0.88f, 0.45f);
-        t.style = 1;
-        return t;
-      }()},
-    };
-    return list;
-  }
+  static const std::vector<theme_preset_t>& theme_presets();
 
-  static void theme_rgb_to_hsv(f32_t r, f32_t g, f32_t b, f32_t& h, f32_t& s, f32_t& v) {
-    f32_t hi = std::max({r, g, b});
-    f32_t lo = std::min({r, g, b});
-    f32_t d = hi - lo;
-    v = hi;
-    s = hi <= 0.f ? 0.f : d / hi;
-    if (d <= 0.f) {
-      h = 0.f;
-    }
-    else if (hi == r) {
-      h = std::fmod((g - b) / d, 6.f);
-    }
-    else if (hi == g) {
-      h = (b - r) / d + 2.f;
-    }
-    else {
-      h = (r - g) / d + 4.f;
-    }
-    h /= 6.f;
-    if (h < 0.f) {
-      h += 1.f;
-    }
-  }
-  static fan::color theme_hsv_to_rgb(f32_t h, f32_t s, f32_t v, f32_t a = 1.f) {
-    h = h - std::floor(h);
-    f32_t c = v * s;
-    f32_t x = c * (1.f - std::fabs(std::fmod(h * 6.f, 2.f) - 1.f));
-    f32_t m = v - c;
-    f32_t r = 0, g = 0, b = 0;
-    int sector = (int)(h * 6.f) % 6;
-    switch (sector) {
-      case 0: r = c; g = x; break;
-      case 1: r = x; g = c; break;
-      case 2: g = c; b = x; break;
-      case 3: g = x; b = c; break;
-      case 4: r = x; b = c; break;
-      default: r = c; b = x; break;
-    }
-    return fan::color(r + m, g + m, b + m, a);
-  }
+  static void theme_rgb_to_hsv(f32_t r, f32_t g, f32_t b, f32_t& h, f32_t& s, f32_t& v);
+  static fan::color theme_hsv_to_rgb(f32_t h, f32_t s, f32_t v, f32_t a = 1.f);
   // the backdrop colour as it looks on screen, hue and all, for colours that follow it
-  f32_t theme_hue() const {
-    f32_t h, s, v;
-    theme_rgb_to_hsv(std::pow(theme.background.r, 1.f / 2.2f), std::pow(theme.background.g, 1.f / 2.2f), std::pow(theme.background.b, 1.f / 2.2f), h, s, v);
-    return h;
-  }
+  f32_t theme_hue() const;
   // how colourful the backdrop colour is, 0 for black, white and grays: those have no hue, so nothing may follow it
-  f32_t theme_saturation() const {
-    f32_t h, s, v;
-    theme_rgb_to_hsv(std::pow(theme.background.r, 1.f / 2.2f), std::pow(theme.background.g, 1.f / 2.2f), std::pow(theme.background.b, 1.f / 2.2f), h, s, v);
-    return s;
-  }
+  f32_t theme_saturation() const;
   // the backdrop's colour as it looks on screen
   fan::color theme_background_display() const {
     return theme_hsv_to_rgb(theme_hue(), theme_saturation(), std::clamp(theme.background_brightness, 0.f, 1.f));
@@ -330,74 +195,12 @@
   void load_theme(const fan::json& saved);
 
 
-  static std::uint32_t theme_pack(const fan::color& c) {
-    auto byte = [](f32_t v) { return (std::uint32_t)std::lround(std::clamp(v, 0.f, 1.f) * 255.f); };
-    return 0xff000000u | (byte(c.b) << 16) | (byte(c.g) << 8) | byte(c.r);
-  }
+  static std::uint32_t theme_pack(const fan::color& c);
 
   // ---- Ctrl + and Ctrl - make the text bigger and smaller, Ctrl 0 back to normal -------------------------------
   // Saved as fan's Text size (Graphics settings), the same value its slider changes
   int font_keys_held = 0;
-  void handle_font_keys() {
-    auto& window = engine.window;
-    bool ctrl = window.is_key_down(fan::key_left_control) || window.is_key_down(fan::key_right_control);
-    int keys = 0;
-    if (ctrl) {
-#if defined(_WIN32)
-      // the layout's own + and - keys (a Finnish + is where a US - is), and the keypad's
-      auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-      keys |= (down(VK_OEM_PLUS) || down(VK_ADD)) ? 1 : 0;
-      keys |= (down(VK_OEM_MINUS) || down(VK_SUBTRACT)) ? 2 : 0;
-      keys |= (down('0') || down(VK_NUMPAD0)) ? 4 : 0;
-#else
-      // GLFW key codes are physical US-layout positions, so on a Finnish keyboard the key labelled + arrives as
-      // GLFW_KEY_MINUS and the one labelled - as GLFW_KEY_SLASH. Ask GLFW for the symbol under the active layout
-      // instead of assuming the US positions.
-      bool plus = window.is_key_down(fan::key_numpad_add);
-      bool minus = window.is_key_down(fan::key_numpad_subtract);
-      for (int key = fan::key_space; key <= fan::key_grave_accent; ++key) {
-        if (!window.is_key_down(key)) {
-          continue;
-        }
-        const char* symbol = fan::get_key_symbol(key);
-        if (!symbol || symbol[0] == '\0' || symbol[1] != '\0') {
-          continue;
-        }
-        if (symbol[0] == '+' || symbol[0] == '=') {
-          plus = true;
-        }
-        else if (symbol[0] == '-' || symbol[0] == '_') {
-          minus = true;
-        }
-      }
-      keys |= plus ? 1 : 0;
-      keys |= minus ? 2 : 0;
-      keys |= (window.is_key_down(fan::key_0) || window.is_key_down(fan::key_numpad_0)) ? 4 : 0;
-#endif
-    }
-    int pressed = keys & ~font_keys_held;
-    font_keys_held = keys;
-    if (!pressed) {
-      return;
-    }
-    f32_t scale = gui::get_font_scale();
-    if (pressed & 1) {
-      scale += 0.1f;
-    }
-    if (pressed & 2) {
-      scale -= 0.1f;
-    }
-    if (pressed & 4) {
-      scale = 1.f;
-    }
-    // the range fan's Text size slider allows
-    scale = std::clamp(std::round(scale * 10.f) / 10.f, 0.5f, 3.f);
-    gui::set_font_scale(scale);
-    if (auto* settings = fan_settings_menu()) {
-      settings->config.interface_.font_scale = scale;
-      settings->mark_dirty();
-    }
-  }
+  void handle_font_keys();
 
   // the Theme tab of the settings panel: a few ready-made themes, and the accent and four sliders to make one
   void render_theme_tab();
@@ -456,61 +259,14 @@
   // what the panel holds. The gui's colours are linear: a little white goes a long way over dark
   // a panel attached to an edge of the window (side: 0 right, 1 bottom, 2 left): no rounded card, its glass goes to
   // the window's edge and one line parts it from the middle. Begin it here, end it with end_child
-  static bool begin_docked_panel(const char* id, fan::vec2 size, int side) {
-    gui::push_style_var(gui::style_var_child_rounding, 0.f);
-    gui::push_style_var(gui::style_var_child_border_size, 0.f);
-    bool open = gui::begin_child(id, size, gui::child_flags_always_use_window_padding);
-    gui::pop_style_var(2);
-    docked_glass(gui::get_window_draw_list(), gui::get_window_pos(), gui::get_window_pos() + gui::get_window_size(), side, lantern_style);
-    return open;
-  }
-  static void docked_glass(gui::draw_list_t* list, fan::vec2 min, fan::vec2 max, int side, bool fill) {
-    list->PushClipRect(min, max, false);
-    if (fill) {
-      list->AddRectFilled(min, max, lantern_style ? lantern_panel_u32 : gui::get_color_u32(gui::col_child_bg));
-    }
-    fan::vec2 a = side == 0 ? min : side == 1 ? min : fan::vec2(max.x - 1.f, min.y);
-    fan::vec2 b = side == 0 ? fan::vec2(min.x + 1.f, max.y) : side == 1 ? fan::vec2(max.x, min.y + 1.f) : max;
-    list->AddRectFilled(a, b, gui::tone::border);
-    list->PopClipRect();
-  }
-  static void glass_sheen() {
-    if (!lantern_style) {
-      return;
-    }
-    auto* list = gui::get_window_draw_list();
-    fan::vec2 pos = gui::get_window_pos();
-    fan::vec2 size = gui::get_window_size();
-    if (size.x < 8.f || size.y < 8.f) {
-      return;
-    }
-    f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
-    list->PushClipRect(pos, pos + size, false);
-    // the glass itself, then the edge again (ImGui drew it before this, under the glass)
-    list->AddRectFilled(pos, pos + size, lantern_panel_u32, round);
-    list->AddRect(pos, pos + size, gui::get_color_u32(gui::col_border), round, 0, 1.f);
-    f32_t fade = std::max(size.y * 0.35f, round + 4.f);
-    // No light fading down the panel: a gradient that faint over a dark panel shows as bands, the window has 8 bits
-    // per colour and nothing breaks the steps up (measured in screenshots: steps of 2-3 shades every 10-30 pixels).
-    // Only a thin second line under the edge, so the edge reads as a bevel of glass
-    (void)fade;
-    list->PathArcTo(pos + fan::vec2(round, round + 1.f), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
-    list->PathArcTo(pos + fan::vec2(size.x - round, round + 1.f), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
-    list->PathStroke(0x0cffffffu, 0, 1.f);
-    // the lit top edge, along the rounded corners
-    list->PathArcTo(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
-    list->PathArcTo(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
-    list->PathStroke(0x2effffffu, 0, 1.f);
-    list->PopClipRect();
-  }
+  static bool begin_docked_panel(const char* id, fan::vec2 size, int side);
+  static void docked_glass(gui::draw_list_t* list, fan::vec2 min, fan::vec2 max, int side, bool fill);
+  static void glass_sheen();
   // the accent for the places that draw with a fixed number: the same colour with another alpha, or darker
   static std::uint32_t accent_alpha(std::uint32_t color, std::uint32_t alpha) {
     return (alpha << 24) | (color & 0x00ffffffu);
   }
-  static std::uint32_t accent_scaled(f32_t scale, std::uint32_t alpha = 0xff) {
-    auto part = [&](int shift) { return (std::uint32_t)std::clamp((int)std::lround(((accent_u32 >> shift) & 0xff) * scale), 0, 255); };
-    return (alpha << 24) | (part(16) << 16) | (part(8) << 8) | part(0);
-  }
+  static std::uint32_t accent_scaled(f32_t scale, std::uint32_t alpha = 0xff);
 
   // settings rhythm: a 4 pt half-step scaled with the text, on an 8 pt-like grid (4/8/12/16/24/32)
   static f32_t settings_unit() {
@@ -521,124 +277,19 @@
   }
 
   // the rows of a section: under the header's name when that has an icon before it, in line with it in the Lantern look
-  static void settings_group_begin() {
-    if (!lantern_style) {
-      gui::indent(settings_space(2.f));
-    }
-  }
-  static void settings_group_end() {
-    if (!lantern_style) {
-      gui::unindent(settings_space(2.f));
-    }
-  }
+  static void settings_group_begin();
+  static void settings_group_end();
   // a name at the left, a button for it at the right edge. True when the button is clicked
-  static bool action_row(const std::string& name, const char* button, bool on = false) {
-    f32_t width = gui::calc_text_size(std::string(button).substr(0, std::string_view(button).find("##"))).x + gui::get_style().FramePadding.x * 2.f;
-    f32_t start = gui::get_cursor_pos_x();
-    f32_t avail = gui::get_content_region_avail().x;
-    gui::align_text_to_frame_padding();
-    gui::text(gui::fit_title(name, std::max(avail - width - 12.f, 30.f)));
-    gui::same_line();
-    gui::set_cursor_pos_x(start + std::max(avail - width, 0.f));
-    return on ? gui::primary_button(button) : gui::button(button);
-  }
+  static bool action_row(const std::string& name, const char* button, bool on = false);
 
   // a settings section header: an icon in a tinted square, its name, and a line out to the edge
-  static void settings_section_icon(icon_e icon, const char* title) {
-    if (gui::settings_filtering()) {
-      return;
-    }
-    title = fan::tr(title);
-    {
-      // a faint line across, half way between the groups
-      fan::vec2 line = gui::get_cursor_screen_pos() + fan::vec2(0.f, settings_space(1.f));
-      gui::get_window_draw_list()->AddLine(line, line + fan::vec2(gui::get_content_region_avail().x, 0.f), gui::tone::line, 1.f);
-    }
-    gui::dummy(fan::vec2(0, settings_space(2.f)));
-    if (lantern_style) {
-      // Lantern: just the name, small and grey, like a sidebar's group title
-      f32_t size = gui::get_font_size() * 0.8f;
-      fan::vec2 at = gui::get_cursor_screen_pos();
-      gui::get_window_draw_list()->AddText(gui::get_font(), size, at, 0xff8c8c8cu, title);
-      gui::dummy(fan::vec2(0, size + settings_space(0.5f)));
-      return;
-    }
-    f32_t box = gui::get_frame_height() * 0.9f;
-    fan::vec2 at = gui::get_cursor_screen_pos();
-    auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(at, at + fan::vec2(box, box), accent_scaled(0.24f, 0x70), 5.f);
-    gui::draw_icon(list, icon, at + fan::vec2(box, box) * 0.5f, box * 0.62f, accent_u32);
-    f32_t text_x = at.x + box + 10.f;
-    list->AddText(fan::vec2(text_x, at.y + (box - gui::get_font_size()) * 0.5f),
-      gui::widget_palette.accent_text, title);
-    f32_t line_x = text_x + gui::calc_text_size(title).x + 10.f;
-    f32_t right = at.x + gui::get_content_region_avail().x;
-    if (right > line_x + 4.f) {
-      f32_t y = at.y + box * 0.5f;
-      list->AddLine(fan::vec2(line_x, y), fan::vec2(right, y), accent_alpha(accent_u32, 0x40), 1.f);
-    }
-    gui::dummy(fan::vec2(0, box + settings_space(2.f)));
-  }
+  static void settings_section_icon(icon_e icon, const char* title);
 
   // a dim line of help under a control: smaller, indented, closer to its row than to the next
-  static void settings_hint(const std::string& text_key) {
-    if (gui::settings_filtering()) {
-      return;
-    }
-    std::string text = fan::tr(text_key);
-    // get_font_size is already the scaled size, get_font applies the scale again: undo it here or a text scale
-    // above 1 makes every hint bigger than the row it belongs to
-    gui::text_scale_t small(0.9f);
-    // close under its row and in line with the labels, in the dim colour: a see-through one came out almost white
-    gui::set_cursor_pos_y(gui::get_cursor_pos_y() - gui::get_style().ItemSpacing.y * 0.5f);
-    gui::text_wrapped_disabled(text);
-  }
+  static void settings_hint(const std::string& text_key);
 
   // an amber line for a choice with a catch, quieter than an error
-  static void settings_warning(const std::string& text_key) {
-    if (gui::settings_filtering()) {
-      return;
-    }
-    std::string text = fan::tr(text_key);
-    gui::text_scale_t small(0.9f);
-    // the colour goes to text() itself: text(std::string) takes fan's overload that sets white, over a pushed colour
-    fan::color warm(1.f, 0.6f, 0.2f, 1.f);
-    gui::push_text_wrap_pos(0.f);
-    gui::text(warm, text);
-    gui::pop_text_wrap_pos();
-    gui::dummy(fan::vec2(0, settings_space(1.f)));
-  }
+  static void settings_warning(const std::string& text_key);
 
   // a part of the panel that folds away: an arrow and its name on a darker strip
-  static bool settings_fold(const char* title, bool* open) {
-    // searching: what is folded away is searched too, without its strip
-    if (gui::settings_filtering()) {
-      return true;
-    }
-    gui::dummy(fan::vec2(0, 2.f));
-    f32_t height = gui::get_frame_height();
-    f32_t width = gui::get_content_region_avail().x;
-    fan::vec2 at = gui::get_cursor_screen_pos();
-    gui::push_id(title);
-    if (gui::invisible_button("##fold", fan::vec2(width, height))) {
-      *open = !*open;
-    }
-    gui::pop_id();
-    bool hovered = gui::is_item_hovered();
-    auto* list = gui::get_window_draw_list();
-    if (hovered) {
-      list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, 6.f);
-    }
-    f32_t size = gui::get_font_size() * 0.3f;
-    fan::vec2 center = at + fan::vec2(16.f, height * 0.5f);
-    if (*open) {
-      list->AddTriangleFilled(center + fan::vec2(-size, -size * 0.55f), center + fan::vec2(size, -size * 0.55f),
-        center + fan::vec2(0, size * 0.75f), accent_u32);
-    }
-    else {
-      list->AddTriangleFilled(center + fan::vec2(-size * 0.55f, -size), center + fan::vec2(-size * 0.55f, size),
-        center + fan::vec2(size * 0.75f, 0), accent_u32);
-    }
-    list->AddText(at + fan::vec2(32.f, (height - gui::get_font_size()) * 0.5f), hovered ? gui::widget_palette.text_hot : gui::widget_palette.text, title);
-    return *open;
-  }
+  static bool settings_fold(const char* title, bool* open);

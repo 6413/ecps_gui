@@ -12,10 +12,7 @@
     f32_t channels_list_height = 0.f; // 0: as tall as the rows need
     bool channels_list_resizing = false;
 
-    static std::string channel_live_time(std::uint64_t ns) {
-      std::uint64_t s = ns / 1000000000ull;
-      return s >= 3600 ? fan::format("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) : fan::format("{}:{:02}", s / 60, s % 60);
-    }
+    static std::string channel_live_time(std::uint64_t ns);
 
     void render_channel_row(const ecps_backend_t::channel_list_info_t& channel, f32_t width);
 
@@ -71,15 +68,7 @@
 
 
     // a name at the left and a value at the right, for the network details
-    static void stat_row(const std::string& label, const std::string& value, fan::color color = fan::color(0.9f, 0.9f, 0.9f, 1.f)) {
-      f32_t start = gui::get_cursor_pos_x();
-      f32_t right = start + gui::get_content_region_avail().x;
-      gui::text(fan::color(0.55f, 0.55f, 0.6f, 1.f), label);
-      f32_t label_end = start + gui::calc_text_size(label).x + 10.f;
-      gui::same_line();
-      gui::set_cursor_pos_x(std::max(label_end, right - gui::calc_text_size(value).x));
-      gui::text(color, value);
-    }
+    static void stat_row(const std::string& label, const std::string& value, fan::color color = fan::color(0.9f, 0.9f, 0.9f, 1.f));
 
     void render_network_details();
 
