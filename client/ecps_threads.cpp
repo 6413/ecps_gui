@@ -284,10 +284,21 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       }
     }
     if (cloaked_frames > 0 && cloaked_frames < 4) {
-      // not on the screen yet
+      // not on the screen yet. Its place among the other windows: right under the old version's
+      if (cloaked_frames == 1) {
+        HWND own_window = (HWND)render_thread_instance.engine.window.get_win32_handle();
+        HWND old_window = update_swap().other_window();
+        bool placed = update_swap_t::place_under(own_window, old_window);
+        updater.old_window = placed ? (std::uintptr_t)old_window : 0;
+        fan::print(std::string("update: the new window ") + (placed ? "is right under the old one" : "stays where Windows put it"));
+      }
     }
     else if (cloaked_frames) {
       cloaked_frames = 0;
+      if (updater.old_window) {
+        // once more: a window may have been clicked meanwhile
+        update_swap_t::place_under((HWND)render_thread_instance.engine.window.get_win32_handle(), (HWND)updater.old_window);
+      }
       updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
       letters_first = letters_least = gui::drawn_letters();

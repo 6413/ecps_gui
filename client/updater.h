@@ -169,6 +169,7 @@ struct updater_t {
   // the window was in front on its monitor before the update restart: the new one is put in front there again,
   // without taking the focus (a game on another monitor keeps it)
   bool raise_after_restart = false;
+  std::uintptr_t old_window = 0; // of the version before, this one's window was put right under it
   int raises_done = 0;
   std::chrono::steady_clock::time_point raised_at;
 
@@ -232,7 +233,8 @@ struct updater_t {
     // Put in front again as it was. Raised once was not enough: the start (the focus going back to the game, the
     // window showing for real) stacked it below again. For the first 8 s, whenever a window covers it, it goes in
     // front again (at most every 200 ms). A mouse click means the user is arranging windows: it stops then
-    if (raise_after_restart && own_window) {
+    // (under the old version's window it is in its place already: nothing to do before that one is gone)
+    if (raise_after_restart && own_window && !(old_window && IsWindowVisible((HWND)old_window))) {
       HWND own = (HWND)own_window;
       auto now = std::chrono::steady_clock::now();
       auto since = now - restarted_at;
@@ -245,12 +247,12 @@ struct updater_t {
       }
       else if (IsWindowVisible(own) && !IsIconic(own) && now - raised_at > std::chrono::milliseconds(200)) {
         HWND cover = covering_window(own);
-        if (cover || raises_done == 0) {
+        if (cover || (raises_done == 0 && !old_window)) {
           raised_at = now;
           raise_without_focus(own);
           ++raises_done;
           if (raises_done == 1) {
-            fan::print("update: the window was in front before the update, put in front again");
+            fan::print("update: the window was in front before the update, put in front again" + (cover ? " over " + describe_window(cover) : std::string()));
           }
           else if (cover && raises_done <= 6) {
             HWND still = covering_window(own);
@@ -277,7 +279,7 @@ struct updater_t {
     if (front && (std::uintptr_t)front == own_window) {
       HWND game = (HWND)refocus_window;
       refocus_window = 0;
-      if (IsWindow(game) && game != front) {
+      if (IsWindow(game) && game != front && (std::uintptr_t)game != old_window) { // the old version had it: it is ours now
         SetForegroundWindow(game);
       }
     }
@@ -730,6 +732,12 @@ struct updater_t {
         only_shares = true;
         if (stop_sound) {
           stop_sound();
+        }
+        // the keyboard goes on to the new window, only this one may give it away
+        if (GetForegroundWindow() == (HWND)own_hwnd) {
+          if (HWND next = swap.other_window()) {
+            SetForegroundWindow(next);
+          }
         }
         ShowWindow((HWND)own_hwnd, SW_HIDE);
         stay_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);

@@ -9,6 +9,21 @@ static void check(bool ok, const char* what) {
   std::printf("  %s  %s\n", ok ? "ok    " : "FAILED", what);
   failed += !ok;
 }
+// windows far off the screen, never activated: nothing of them is seen
+static HWND test_window(int size) {
+  HWND w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"swap test", WS_POPUP, -30000, -30000, size, size, nullptr, nullptr, nullptr, nullptr);
+  SetWindowPos(w, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  return w;
+}
+// the next of these windows under this one
+static HWND next_under(HWND window, std::initializer_list<HWND> windows) {
+  for (HWND w = GetWindow(window, GW_HWNDNEXT); w; w = GetWindow(w, GW_HWNDNEXT)) {
+    for (HWND one : windows) {
+      if (w == one) return w;
+    }
+  }
+  return nullptr;
+}
 static update_swap_t::state_e wait_state(update_swap_t& swap) {
   while (swap.state() == update_swap_t::state_e::starting) {
     Sleep(5);
@@ -25,6 +40,16 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string_view(argv[1]).starts_with(update_swap_t::argument)) {
     auto& swap = update_swap();
     if (!swap.open(std::string_view(argv[1]).substr(update_swap_t::argument.size()))) return 2;
+    if (how == L"window") {
+      HWND old = swap.other_window(), own = test_window(300);
+      bool over = next_under(own, {old}) == old; // Windows puts it over the old one
+      bool placed = update_swap_t::place_under(own, old);
+      swap.wait_go(ms(4000));
+      if (!old || !over || !placed) return 8;
+      swap.shown();
+      Sleep(400);
+      return 0;
+    }
     if (how == L"dies") return 3;
     if (how == L"hangs") { Sleep(5000); return 4; }
     Sleep(150);
@@ -59,6 +84,18 @@ int main(int argc, char** argv) {
     Sleep(5);
   }
   check(swap.is_sharing(), "then it shares");
+  {
+    HWND under = test_window(200), old = test_window(400), small = test_window(100), over = test_window(200);
+    check(swap.other_window() == nullptr || swap.is_gone(), "no window of one that is gone");
+    check(run(L"window", ms(3000)) && wait_state(swap) == state_e::ready, "a new version with a window");
+    swap.go(true);
+    check(swap.wait_shown(ms(3000)), "it found the old one's window");
+    HWND own = swap.other_window();
+    check(own && next_under(old, {own, under, over, small}) == own, "it lies right under the old one");
+    check(next_under(over, {own, old}) == old, "what covered the old one still covers both");
+    check(own && next_under(own, {under, old, over, small}) == under, "what was under it still is");
+    for (HWND w : {under, old, small, over}) DestroyWindow(w);
+  }
   check(run(L"dies", ms(3000)) && wait_state(swap) == state_e::failed, "ends at once: the old one goes on");
   check(run(L"hangs", ms(300)) && wait_state(swap) == state_e::failed, "hangs: the old one goes on");
   swap.end_new();

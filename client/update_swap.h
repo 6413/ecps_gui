@@ -98,7 +98,7 @@ struct update_swap_t {
   bool open(std::string_view old_process) {
     close();
     DWORD id = (DWORD)std::strtoul(std::string(old_process).c_str(), nullptr, 10);
-    other = id ? OpenProcess(SYNCHRONIZE, FALSE, id) : nullptr;
+    other = id ? OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id) : nullptr;
     for (int i = 0; other && i < events; ++i) {
       event[i] = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, name(id, i).c_str());
       if (!event[i] && i < stay_event) { // older versions don't have the last ones
@@ -124,6 +124,38 @@ struct update_swap_t {
       SetEvent(event[shares_event]);
     }
   }
+  // ---- both: the windows ----
+
+  // the other version's window on the screen (its largest, it has no other big ones), null when it shows none
+  HWND other_window() const {
+    struct search_t { DWORD process; HWND found; LONG64 size; } search {other ? GetProcessId(other) : 0, nullptr, 0};
+    if (search.process) {
+      EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& s = *(search_t*)data;
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        RECT r;
+        if (process == s.process && IsWindowVisible(window) && !GetWindow(window, GW_OWNER) && GetWindowRect(window, &r)) {
+          LONG64 size = (LONG64)(r.right - r.left) * (r.bottom - r.top);
+          if (size > s.size) {
+            s.found = window;
+            s.size = size;
+          }
+        }
+        return TRUE;
+      }, (LPARAM)&search);
+    }
+    return search.found;
+  }
+  // Right under the old window: it hides and this one is there, whatever lies over or under them. Windows puts a new
+  // window over all others, one that covered a part of the old one was suddenly behind. False: left where it is
+  static bool place_under(HWND own, HWND old) {
+    if (!own || !old || own == old || (GetWindowLongPtrW(old, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+      return false;
+    }
+    return SetWindowPos(own, old, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != 0;
+  }
+
   bool is_gone() const { return !other || WaitForSingleObject(other, 0) == WAIT_OBJECT_0; }
 
   void close() {
