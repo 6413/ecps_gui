@@ -197,11 +197,6 @@
 
   static std::uint32_t theme_pack(const fan::color& c);
 
-  // ---- Ctrl + and Ctrl - make the text bigger and smaller, Ctrl 0 back to normal -------------------------------
-  // Saved as fan's Text size (Graphics settings), the same value its slider changes
-  int font_keys_held = 0;
-  void handle_font_keys();
-
   // the Theme tab of the settings panel: a few ready-made themes, and the accent and four sliders to make one
   void render_theme_tab();
 

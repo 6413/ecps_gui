@@ -2016,7 +2016,6 @@ void render_thread_t::ecps_gui_t::render() {
     updater.refocus_after_update(0);
 #endif
     // global, not tied to the channel panel being open or to the full-screen stream view
-    handle_font_keys();
     update_voice_keys();
     update_panel_keys();
     update_stop_key();

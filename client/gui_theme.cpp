@@ -1170,6 +1170,8 @@ void render_thread_t::ecps_gui_t::draw_background_image() {
   }
 
 void render_thread_t::ecps_gui_t::setup_backdrop() {
+    // ECPS's themes are made on top of this spacing, not of fan's newer default look
+    gui::settings_menu_t::set_settings_theme();
     // the window's background colour shows as a dark gray. Whether the clear colour is taken as linear or as it
     // looks depends on the renderer, the old value tells which
     fan::color current = gui::get_color(gui::col_window_bg);
@@ -1631,67 +1633,6 @@ f32_t render_thread_t::ecps_gui_t::theme_saturation() const {
 std::uint32_t render_thread_t::ecps_gui_t::theme_pack(const fan::color& c) {
     auto byte = [](f32_t v) { return (std::uint32_t)std::lround(std::clamp(v, 0.f, 1.f) * 255.f); };
     return 0xff000000u | (byte(c.b) << 16) | (byte(c.g) << 8) | byte(c.r);
-  }
-
-void render_thread_t::ecps_gui_t::handle_font_keys() {
-    auto& window = owner->engine.window;
-    bool ctrl = window.is_key_down(fan::key_left_control) || window.is_key_down(fan::key_right_control);
-    int keys = 0;
-    if (ctrl) {
-#if defined(_WIN32)
-      // the layout's own + and - keys (a Finnish + is where a US - is), and the keypad's
-      auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-      keys |= (down(VK_OEM_PLUS) || down(VK_ADD)) ? 1 : 0;
-      keys |= (down(VK_OEM_MINUS) || down(VK_SUBTRACT)) ? 2 : 0;
-      keys |= (down('0') || down(VK_NUMPAD0)) ? 4 : 0;
-#else
-      // GLFW key codes are physical US-layout positions, so on a Finnish keyboard the key labelled + arrives as
-      // GLFW_KEY_MINUS and the one labelled - as GLFW_KEY_SLASH. Ask GLFW for the symbol under the active layout
-      // instead of assuming the US positions.
-      bool plus = window.is_key_down(fan::key_numpad_add);
-      bool minus = window.is_key_down(fan::key_numpad_subtract);
-      for (int key = fan::key_space; key <= fan::key_grave_accent; ++key) {
-        if (!window.is_key_down(key)) {
-          continue;
-        }
-        const char* symbol = fan::get_key_symbol(key);
-        if (!symbol || symbol[0] == '\0' || symbol[1] != '\0') {
-          continue;
-        }
-        if (symbol[0] == '+' || symbol[0] == '=') {
-          plus = true;
-        }
-        else if (symbol[0] == '-' || symbol[0] == '_') {
-          minus = true;
-        }
-      }
-      keys |= plus ? 1 : 0;
-      keys |= minus ? 2 : 0;
-      keys |= (window.is_key_down(fan::key_0) || window.is_key_down(fan::key_numpad_0)) ? 4 : 0;
-#endif
-    }
-    int pressed = keys & ~font_keys_held;
-    font_keys_held = keys;
-    if (!pressed) {
-      return;
-    }
-    f32_t scale = gui::get_font_scale();
-    if (pressed & 1) {
-      scale += 0.1f;
-    }
-    if (pressed & 2) {
-      scale -= 0.1f;
-    }
-    if (pressed & 4) {
-      scale = 1.f;
-    }
-    // the range fan's Text size slider allows
-    scale = std::clamp(std::round(scale * 10.f) / 10.f, 0.5f, 3.f);
-    gui::set_font_scale(scale);
-    if (auto* settings = fan_settings_menu()) {
-      settings->config.interface_.font_scale = scale;
-      settings->mark_dirty();
-    }
   }
 
 bool render_thread_t::ecps_gui_t::begin_docked_panel(const char* id, fan::vec2 size, int side) {
