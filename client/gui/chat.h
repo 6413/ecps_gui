@@ -262,6 +262,8 @@
   // a round picture, or the first letter of the name on a colour of its own; true when clicked
   // own: our own picture, the one picked in the settings, shown at once without waiting for the server
   bool render_avatar(const std::string& id, std::uint32_t profile_id, const std::string& name, f32_t size, bool own = false);
+  // only the picture, or the first letter, nothing to click
+  void draw_avatar(gui::draw_list_t* list, fan::vec2 at, std::uint32_t profile_id, const std::string& name, f32_t size, bool own);
   void open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name, bool own = false);
   void render_profile_window();
   void render_profile_settings_tab();

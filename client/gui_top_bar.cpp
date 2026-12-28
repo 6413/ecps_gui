@@ -27,6 +27,14 @@ void render_thread_t::ecps_gui_t::save_ui_config() {
     ui["own_preview_size"] = own_preview_size;
     ui["own_preview_x"] = own_preview_at.x;
     ui["own_preview_y"] = own_preview_at.y;
+    ui["people_on"] = people_on;
+    ui["people_shape"] = people_shape;
+    ui["people_floating"] = people_floating;
+    ui["people_bottom"] = people_bottom;
+    ui["people_names"] = people_names;
+    ui["people_scale"] = people_scale;
+    ui["people_x"] = people_at.x;
+    ui["people_y"] = people_at.y;
     ui["animations"] = animations;
     ui["show_stream_stats"] = show_stream_stats;
     ui["preview_own_share"] = preview_own_share;

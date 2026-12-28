@@ -140,62 +140,282 @@ void display_phase_t::on_published(std::uint64_t now, std::uint64_t due) {
 #endif
 }
 
-void render_thread_t::ecps_gui_t::render_stream_users_overlay() {
-    if (!show_stream_users) {
+bool render_thread_t::ecps_gui_t::people_shown() const {
+    return people_on && ecps_backend.is_channel_joined(selected_channel_id) &&
+      ecps_backend.channel_sessions.contains((std::uint32_t)selected_channel_id.i);
+  }
+
+f32_t render_thread_t::ecps_gui_t::people_bar_height() const {
+    if (!people_shown() || people_shape != people_bar || people_dragging) {
+      return 0.f;
+    }
+    gui::text_scale_t small(people_text * people_scale);
+    f32_t font = gui::get_font_size();
+    return std::round(font * 1.5f) + std::round(font * 0.35f) * 2.f;
+  }
+
+void render_thread_t::ecps_gui_t::set_people_shape(int shape) {
+    people_on = shape >= 0;
+    if (people_on) {
+      people_shape = shape;
+      if (shape != people_bar) {
+        people_floating = shape;
+      }
+    }
+    save_ui_config();
+  }
+
+void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 area_max, bool docked) {
+    if (!people_shown()) {
+      people_dragging = false;
       return;
     }
-    auto channel_id = selected_channel_id;
-    if (!ecps_backend.is_channel_joined(channel_id) && !ecps_backend.channel_info.empty()) {
-      channel_id = ecps_backend.channel_info.front().channel_id;
-    }
-    std::vector<std::string> lines;
-    auto it = ecps_backend.channel_sessions.find((std::uint32_t)channel_id.i);
-    if (it != ecps_backend.channel_sessions.end()) {
-      for (const auto& session : it->second) {
-        std::string name = session.username;
-        if (session.session_id.i == ecps_backend.session_id.i) {
-          name += fan::tr(" (you)");
+    auto& io = gui::get_io();
+    auto& sessions = ecps_backend.channel_sessions[(std::uint32_t)selected_channel_id.i];
+    auto sharing = ecps_backend.streamers_of(selected_channel_id);
+    auto in_voice = ecps_backend.voice_members_of(selected_channel_id);
+    auto among = [](const auto& ids, std::uint32_t id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+    int shape = people_dragging && people_shape == people_bar ? people_floating : people_shape;
+    bool column = shape == people_list;
+    fan::vec2 before = gui::get_cursor_screen_pos();
+    fan::vec2 area = area_max - area_min;
+
+    struct person_t {
+      std::uint32_t id;
+      std::string name, shown;
+      f32_t width;
+      fan::vec2 at;
+      bool me;
+    };
+    std::vector<person_t> people;
+    fan::vec2 at, size;
+    f32_t height = 0.f;
+    bool open_menu = false, open_volume = false;
+    {
+      gui::text_scale_t small(people_text * people_scale);
+      f32_t font = gui::get_font_size();
+      f32_t picture = std::round(font * 1.5f), pad = std::round(font * 0.35f), gap = std::round(font * 0.9f), grip = std::round(font * 0.8f);
+      height = picture + pad * 2.f;
+      f32_t step = picture + pad;
+      f32_t margin = docked ? 0.f : 8.f;
+      // who fits, the rest is a number at the end
+      fan::vec2 room = area - fan::vec2(margin * 2.f + pad * 2.f + grip + font * 2.f, margin * 2.f + pad * 2.f);
+      fan::vec2 used = 0.f;
+      std::size_t left_out = 0;
+      for (const auto& session : sessions) {
+        person_t person{(std::uint32_t)session.session_id.i, session.username};
+        person.me = session.session_id.i == ecps_backend.session_id.i;
+        person.shown = people_names ? gui::fit_title(session.username, font * 9.f) : std::string();
+        person.width = picture + (people_names ? std::round(font * 0.4f) + gui::calc_text_size(person.shown).x : 0.f);
+        bool fits = column ? used.y + step * 2.f <= room.y || people.empty() : used.x + gap + person.width <= room.x || people.empty();
+        if (left_out || !fits) {
+          ++left_out;
+          continue;
         }
-        if (session.is_host) {
-          name += fan::tr(" (host)");
-        }
-        lines.push_back(name);
-      }
-    }
-    lines.insert(lines.begin(), fan::trf("In channel  {}", lines.size()));
-    // sized to the text with the child's own padding and border, so nothing is cut or scrolled
-    fan::vec2 padding = gui::get_style().WindowPadding;
-    f32_t width = 0.f;
-    for (const auto& line : lines) {
-      width = std::max(width, gui::calc_text_size(line).x);
-    }
-    width += padding.x * 2.f + 4.f;
-    f32_t height = lines.size() * gui::get_text_line_height_with_spacing() - gui::get_style().ItemSpacing.y + padding.y * 2.f + 2.f;
-    f32_t max_height = gui::get_window_size().y - 20.f;
-    if (height > max_height) {
-      height = max_height;
-      width += gui::get_style().ScrollbarSize;
-    }
-    fan::vec2 at = gui::get_window_pos() + fan::vec2(std::max(0.f, gui::get_window_size().x - width - 10.f), 10.f + stream_top_offset());
-    gui::set_cursor_screen_pos(at);
-    gui::push_style_color(gui::col_child_bg, fan::color(0.f, 0.f, 0.f, 0.6f));
-    if (gui::begin_child("##stream_users", fan::vec2(width, height), true)) {
-      for (std::size_t i = 0; i < lines.size(); ++i) {
-        if (i == 0) {
-          gui::text_disabled(lines[i]);
+        if (column) {
+          person.at = fan::vec2(0.f, used.y);
+          used = fan::vec2(std::max(used.x, person.width), used.y + step);
         }
         else {
-          gui::text(lines[i]);
+          person.at = fan::vec2(used.x + (people.empty() ? 0.f : gap), 0.f);
+          used = fan::vec2(person.at.x + person.width, step);
+        }
+        people.push_back(std::move(person));
+      }
+      std::string more = left_out ? "+" + std::to_string(left_out) : std::string();
+      fan::vec2 more_at = column ? fan::vec2(0.f, used.y) : fan::vec2(used.x + gap, 0.f);
+      if (left_out) {
+        f32_t width = gui::calc_text_size(more).x;
+        used = column ? fan::vec2(std::max(used.x, width), used.y + step) : fan::vec2(more_at.x + width, step);
+      }
+      size = fan::vec2(grip + used.x + pad * 2.f, used.y + pad);
+
+      // its place: along an edge, or where it was dragged (0 to 1 over the room there is, so it stays at an edge)
+      fan::vec2 inside = area_min + margin;
+      fan::vec2 free(std::max(area.x - margin * 2.f - size.x, 0.f), std::max(area.y - margin * 2.f - size.y, 0.f));
+      f32_t content_x = 0.f;
+      if (people_dragging) {
+        at = fan::vec2(io.MousePos) - fan::vec2(std::min(people_grab.x, size.x * 0.5f), std::min(people_grab.y, size.y * 0.5f));
+        at = fan::vec2(std::clamp(at.x, inside.x, inside.x + free.x), std::clamp(at.y, inside.y, inside.y + free.y));
+      }
+      else if (docked) {
+        at = area_min;
+        content_x = std::max(std::round((area.x - size.x) * 0.5f), 0.f);
+        size = area;
+      }
+      else if (shape == people_bar) {
+        // full screen: the picture keeps the whole screen, the bar lies over its edge
+        at = fan::vec2(inside.x + free.x * 0.5f, people_bottom ? inside.y + free.y : std::max(inside.y, autohide_bar_bottom + 4.f));
+      }
+      else {
+        at = inside + free * people_at;
+      }
+      at = fan::vec2(std::round(at.x), std::round(at.y));
+
+      // let go at the top or bottom edge it is a bar there, anywhere else it floats
+      bool at_top = io.MousePos.y < area_min.y + height, at_bottom = io.MousePos.y > area_max.y - height;
+      bool was_dragging = people_dragging;
+      if (people_dragging) {
+        if (at_top || at_bottom) {
+          f32_t y = at_top ? area_min.y : area_max.y - 3.f;
+          gui::get_foreground_draw_list()->add_rect_filled(fan::vec2(area_min.x, y), fan::vec2(area_max.x, y + 3.f), gui::widget_palette.accent_hover);
+        }
+        if (!io.MouseDown[0]) {
+          people_dragging = false;
+          people_shape = at_top || at_bottom ? people_bar : people_floating;
+          people_bottom = at_bottom;
+          if (people_shape != people_bar) {
+            people_at = fan::vec2((at.x - inside.x) / std::max(free.x, 1.f), (at.y - inside.y) / std::max(free.y, 1.f));
+          }
+          save_ui_config();
         }
       }
+
+      gui::set_cursor_screen_pos(at);
+      gui::push_style_var(gui::style_var_window_padding, fan::vec2(0.f, 0.f));
+      gui::set_next_window_bg_alpha(0.f);
+      gui::begin_child("##people", size, false, gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
+      gui::pop_style_var();
+      bool clicked = gui::invisible_button("##people_hit", size);
+      bool hovered = gui::is_item_hovered();
+      if (gui::is_item_active() && !people_dragging && !was_dragging && gui::is_mouse_dragging(0, 4.f)) {
+        people_dragging = true;
+        people_grab = fan::vec2(io.MousePos) - at - fan::vec2(content_x, 0.f);
+      }
+      if (hovered && io.MouseWheel != 0.f) {
+        people_scale = std::clamp(people_scale * std::pow(1.1f, io.MouseWheel), 0.7f, 2.f);
+        save_ui_config();
+      }
+      auto* list = gui::get_window_draw_list();
+      std::uint32_t back = docked ? (gui::get_color_u32(gui::col_window_bg) & 0x00ffffffu) | 0xff000000u : hovered ? 0xd8101010u : 0xa8101010u;
+      list->add_rect_filled(at, at + size, back, docked ? 0.f : std::min(height * 0.5f, font * 0.8f));
+      // two rows of dots: what it is held by, though it can be dragged by any part of it
+      fan::vec2 content = at + fan::vec2(content_x + pad, pad);
+      std::uint32_t dots = hovered ? 0xc0ffffffu : 0x50ffffffu;
+      for (int k = 0; k < 6; ++k) {
+        list->add_circle_filled(content + fan::vec2(font * (0.1f + 0.25f * (k % 2)), picture * 0.5f + font * 0.27f * (k / 2 - 1)), std::max(1.f, font * 0.07f), dots, 8);
+      }
+      content.x += grip;
+
+      const person_t* under = nullptr;
+      for (const auto& person : people) {
+        fan::vec2 p = content + person.at;
+        bool shares = among(sharing, person.id), speaks_here = among(in_voice, person.id);
+        bool watched = shares && watch_active && !watch_nobody && !own_in_view() &&
+          watch_channel == (std::uint32_t)selected_channel_id.i && watch_source == person.id;
+        if (hovered && gui::is_mouse_hovering_rect(p, p + fan::vec2(person.width, picture))) {
+          under = &person;
+        }
+        draw_avatar(list, p, ecps_backend.profile_of_session(person.id), person.name, picture, person.me);
+        fan::vec2 middle = p + picture * 0.5f;
+        // fast up, slow down, like in the user list
+        f32_t target = speaks_here ? voice_chat.talk_level(person.id) : 0.f;
+        f32_t& level = people_levels[person.id];
+        f32_t dt = std::min(io.DeltaTime, 0.1f);
+        level = target > level ? level + (target - level) * std::min(dt * 30.f, 1.f) : std::max(target, level - dt * 2.5f);
+        if (level > 0.02f) {
+          std::uint32_t alpha = (std::uint32_t)(255.f * std::min(1.f, 0.6f + level * 1.3f));
+          list->add_circle(middle, picture * 0.5f + 1.5f, (alpha << 24) | 0x0050e060u, 0, 2.f);
+        }
+        if (shares) {
+          fan::vec2 dot = p + fan::vec2(picture * 0.88f, picture * 0.12f);
+          list->add_circle_filled(dot, font * 0.29f, 0xff101010u, 0);
+          list->add_circle_filled(dot, font * 0.2f, 0xff4040ffu, 0);
+        }
+        bool muted = speaks_here && (person.me ? voice_chat.muted.load() : voice_chat.deafened.load() || user_volume(person.name) <= 0.f ||
+          ecps_backend.voice_muted_by_self(selected_channel_id, person.id));
+        if (muted) {
+          fan::vec2 corner = gui::icon_center(p + picture * 0.86f, font * 0.62f);
+          list->add_circle_filled(corner, font * 0.42f, 0xff101010u, 0);
+          gui::draw_icon(list, icon_e::mic_muted, corner, font * 0.62f, 0xff8080ffu);
+        }
+        if (people_names) {
+          list->add_text(p + fan::vec2(picture + std::round(font * 0.4f), std::round((picture - font) * 0.5f)),
+            watched ? gui::widget_palette.accent_hover : level > 0.02f ? 0xffffffffu : 0xffd0d0d0u, person.shown.c_str());
+        }
+      }
+      if (left_out) {
+        list->add_text(content + more_at + fan::vec2(0.f, std::round((picture - font) * 0.5f)), 0xffa0a0a0u, more.c_str());
+      }
+
+      bool under_shares = under && !under->me && among(sharing, under->id);
+      if (clicked && !was_dragging && !people_dragging) {
+        if (under_shares) {
+          set_watch(selected_channel_id, under->id);
+        }
+        else if (under) {
+          open_profile(0, under->id, true, under->name, under->me);
+        }
+        else {
+          open_menu = true;
+        }
+      }
+      if (hovered && fan::window::is_mouse_clicked(1)) {
+        if (under && !under->me) {
+          volume_user_session = under->id;
+          volume_user_name = under->name;
+          volume_user_value = user_volume(under->name);
+          remove_user_asked = false;
+          open_volume = true;
+        }
+        else {
+          open_menu = true;
+        }
+      }
+      if (hovered && under) {
+        gui::set_mouse_cursor(gui::mouse_cursor_hand);
+      }
+      if (hovered && !people_dragging) {
+        people_tip = !under ? std::string(fan::tr("Drag to move it, to the top or bottom edge for a bar. The wheel makes it bigger or smaller. Click for more"))
+          : under->name + "\n" + (under->me ? fan::tr("Click for your profile") : under_shares ? fan::tr("Click: watch. Right-click: volume, mute, send a file")
+            : fan::tr("Click: profile. Right-click: volume, mute, send a file"));
+      }
+      else {
+        people_tip.clear();
+      }
+    }
+    // from here at the usual text size
+    if (!people_tip.empty()) {
+      gui::set_tooltip(people_tip);
+    }
+    if (open_volume) {
+      gui::open_popup("##user_volume");
+    }
+    if (open_menu) {
+      gui::open_popup("##people_menu");
+    }
+    render_user_volume_popup();
+    if (gui::begin_popup("##people_menu")) {
+      const char* shapes[] = {fan::tr("Bar at the edge"), fan::tr("Floating list"), fan::tr("Floating row")};
+      for (int k = 0; k < 3; ++k) {
+        if (gui::menu_item(shapes[k], {}, people_shape == k)) {
+          set_people_shape(k);
+        }
+      }
+      gui::separator();
+      if (gui::menu_item(fan::tr("Show names"), {}, people_names)) {
+        people_names = !people_names;
+        save_ui_config();
+      }
+      if (gui::menu_item(fan::tr("Usual size"))) {
+        people_scale = 1.f;
+        save_ui_config();
+      }
+      if (gui::menu_item(fan::tr("Hide the people"))) {
+        set_people_shape(-1);
+      }
+      gui::end_popup();
     }
     gui::end_child();
-    gui::pop_style_color();
+    gui::set_cursor_screen_pos(before);
   }
 
 void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     top_bar.render_stream_stats_overlay();
-    render_stream_users_overlay();
+    // as a bar it has its own place beside the stream (render_stream_area)
+    if (people_shape != people_bar || people_dragging) {
+      render_people(gui::get_window_pos(), gui::get_window_pos() + gui::get_window_size(), false);
+    }
     render_stream_top_overlay();
     auto& io = gui::get_io();
     fan::vec2 area_pos = gui::get_window_pos();
@@ -344,6 +564,14 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     if (!narrow) {
       render_pen_button(frame_height);
       render_game_button(frame_height, 8.f);
+      gui::same_line(0, 8.f);
+      if (gui::icon_button("##btn_people", icon_e::users, people_on ? fan::tr("Hide the people") : fan::tr("Show the people small over the stream"),
+        frame_height, icon_style_e::overlay)) {
+        set_people_shape(people_on ? -1 : people_shape);
+      }
+      if (people_on) {
+        gui::active_mark(gui::get_item_rect_min(), gui::get_item_rect_max());
+      }
     }
     dock_split();
     if (icon_only) {

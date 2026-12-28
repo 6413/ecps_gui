@@ -966,6 +966,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                   gui::text_disabled(fan::tr("Loading the users..."));
                 }
                 if (open_user_volume) {
+                  gui_ptr->remove_user_asked = false;
                   gui::open_popup("##user_volume");
                 }
                 gui_ptr->render_user_volume_popup();
@@ -1095,6 +1096,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_settings_
         fan::tr("While you share and watch someone, your own screen shows small in the corner of theirs. Right click it to hide it"))) {
         gui_ptr->save_ui_config();
       }
+      gui::settings_row(fan::tr("People at the stream"), [&] {
+        const char* names[] = {fan::tr("Off"), fan::tr("Bar"), fan::tr("List"), fan::tr("Row")};
+        if (int clicked = gui::segmented("##people_shape", names, 4, gui_ptr->people_on ? gui_ptr->people_shape + 1 : 0); clicked >= 0) {
+          gui_ptr->set_people_shape(clicked - 1);
+        }
+      });
       bool remote_control = gui_ptr->stream_settings.input_control != 0;
       if (gui::settings_switch(fan::tr("Remote control"), &remote_control,
         fan::tr("Viewers can use your mouse and keyboard"))) {
@@ -1596,6 +1603,14 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
+      // the people as a bar take their place from the stream, at its top or bottom
+      if (f32_t bar = gui_ptr->people_bar_height(); bar > 0.f && size.y > bar * 3.f) {
+        fan::vec2 at = gui::get_cursor_screen_pos();
+        size.y -= bar;
+        fan::vec2 bar_at = at + fan::vec2(0.f, gui_ptr->people_bottom ? size.y : 0.f);
+        gui_ptr->render_people(bar_at, bar_at + fan::vec2(size.x, bar), true);
+        gui::set_cursor_screen_pos(at + fan::vec2(0.f, gui_ptr->people_bottom ? 0.f : bar));
+      }
       gui::set_next_window_bg_alpha(0);
       gui::begin_child(id, size, false);
       gui::set_viewport(engine.orthographic_render_view);

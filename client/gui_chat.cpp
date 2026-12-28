@@ -3246,6 +3246,15 @@ bool render_thread_t::ecps_gui_t::render_avatar(const std::string& id, std::uint
     bool clicked = gui::invisible_button(id.c_str(), fan::vec2(size, size));
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
+    draw_avatar(list, at, profile_id, name, size, own);
+    if (hovered) {
+      list->add_circle(at + size * 0.5f, size * 0.5f, 0x80ffffffu, 0, 1.5f);
+      gui::set_mouse_cursor(gui::mouse_cursor_hand);
+    }
+    return clicked;
+  }
+
+void render_thread_t::ecps_gui_t::draw_avatar(gui::draw_list_t* list, fan::vec2 at, std::uint32_t profile_id, const std::string& name, f32_t size, bool own) {
     // our own saved picture, made the first time it is drawn anywhere: only the settings made it before, so after
     // a restart the lists showed the letter until the Profile settings were opened
     if (own && own_profile_preview.revision == 1) {
@@ -3280,11 +3289,6 @@ bool render_thread_t::ecps_gui_t::render_avatar(const std::string& id, std::uint
       fan::vec2 letter_size = gui::calc_text_size(letter);
       list->add_text((at + end) * 0.5f - letter_size * 0.5f, 0xffffffffu, letter.c_str());
     }
-    if (hovered) {
-      list->add_circle((at + end) * 0.5f, size * 0.5f, 0x80ffffffu, 0, 1.5f);
-      gui::set_mouse_cursor(gui::mouse_cursor_hand);
-    }
-    return clicked;
   }
 
 void render_thread_t::ecps_gui_t::open_profile(std::uint32_t profile_id, std::uint32_t session, bool by_session, const std::string& name, bool own) {

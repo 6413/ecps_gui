@@ -558,7 +558,6 @@ void render_thread_t::ecps_gui_t::set_user_volume(const std::string& name, f32_t
 
 void render_thread_t::ecps_gui_t::render_user_volume_popup() {
     if (!gui::begin_popup("##user_volume")) {
-      remove_user_asked = false;
       return;
     }
     // who it is, then their voice on one line: mute, how loud, back to 100%

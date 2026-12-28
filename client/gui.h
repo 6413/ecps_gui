@@ -127,6 +127,14 @@ struct ecps_gui_t {
         own_preview_corner = ui.value("own_preview_corner", own_preview_corner);
         own_preview_size = std::clamp((f32_t)ui.value("own_preview_size", (double)own_preview_size), 0.08f, 0.6f);
         own_preview_at = fan::vec2((f32_t)ui.value("own_preview_x", -1.0), (f32_t)ui.value("own_preview_y", -1.0));
+        people_on = ui.value("people_on", people_on);
+        people_shape = std::clamp(ui.value("people_shape", people_shape), 0, 2);
+        people_floating = std::clamp(ui.value("people_floating", people_floating), 1, 2);
+        people_bottom = ui.value("people_bottom", people_bottom);
+        people_names = ui.value("people_names", people_names);
+        people_scale = std::clamp((f32_t)ui.value("people_scale", (double)people_scale), 0.7f, 2.f);
+        people_at = fan::vec2(std::clamp((f32_t)ui.value("people_x", (double)people_at.x), 0.f, 1.f),
+          std::clamp((f32_t)ui.value("people_y", (double)people_at.y), 0.f, 1.f));
         animations = std::clamp(ui.value("animations", animations), 0, 3);
         apply_animation_speed();
         show_stream_stats = ui.value("show_stream_stats", show_stream_stats);

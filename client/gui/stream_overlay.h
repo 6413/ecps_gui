@@ -3,10 +3,29 @@
   // The bottom toolbar of the stream view (start/stop, settings, fullscreen). It is drawn at the bottom of the
   // stream area, over the picture, and fades out unless the mouse is near the bottom or there is no picture, so
   // the stream gets the whole height. Call it inside the stream child, no window or focus tricks of its own
-  // a small list of who is in the channel, over the picture. Off by default so it never covers the stream
-  bool show_stream_users = false;
+  // The people of the channel small at the stream: their pictures and names, who speaks, shares or is muted. A bar
+  // along the top or bottom edge, or a list or row floating where it was dragged. Off until switched on
+  enum { people_bar, people_list, people_row };
+  static constexpr f32_t people_text = 0.75f; // of the usual text size, times people_scale
+  bool people_on = false;
+  int people_shape = people_bar;
+  int people_floating = people_list; // what a bar dragged off its edge becomes
+  bool people_bottom = false;        // the bar's edge
+  bool people_names = true;
+  f32_t people_scale = 1.f;
+  fan::vec2 people_at = fan::vec2(0.f, 0.35f); // 0 to 1 over the stream area
+  bool people_dragging = false;
+  fan::vec2 people_grab = 0.f;
+  std::string people_tip;
+  std::unordered_map<std::uint32_t, f32_t> people_levels;
 
-  void render_stream_users_overlay();
+  bool people_shown() const;
+  // the room the bar takes from the stream, 0 when it isn't one
+  f32_t people_bar_height() const;
+  // -1 hides them
+  void set_people_shape(int shape);
+  // docked: the area is the bar's own place, not the stream
+  void render_people(fan::vec2 area_min, fan::vec2 area_max, bool docked);
 
 
   void render_stream_toolbar();

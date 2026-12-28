@@ -210,6 +210,7 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
       draw_pen();
 
       gui::pop_style_var(5);
+      render_people(gui::get_window_pos(), gui::get_window_pos() + stream_area, false);
 
       if (left_width > 0.f) {
         // the right edge of the left panel can be dragged to make it wider or narrower
