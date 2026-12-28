@@ -460,6 +460,7 @@ void decode_own_frame(render_thread_t* rt, std::vector<uint8_t>& frame_data) {
       }
       without_picture = 0;
       keyframes_asked = 0;
+      rt->ecps_gui.own_decoder_ran.store(true);
       if (frame.gpu_slot >= 0) {
         // on the graphics card (Windows): nothing goes through memory, shown as it is
         rt->own_latest_frame.publish(frame);

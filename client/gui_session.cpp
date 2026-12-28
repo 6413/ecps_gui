@@ -1069,6 +1069,9 @@ bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
     if (!ready || !joins_beside) {
       return ready;
     }
+    if (!own_decoder_ready()) {
+      return false;
+    }
     // the old version is on the screen meanwhile. A server without a chat never sends one: not longer than this
     auto now = std::chrono::steady_clock::now();
     if (texts_waited_since == std::chrono::steady_clock::time_point{}) {
@@ -1081,6 +1084,34 @@ bool render_thread_t::ecps_gui_t::took_over(bool picture_came) {
     }
     fan::print("update: names and chat " + (missing.empty() ? std::string("there") : "not there (" + missing + ")") + ", waited " +
       std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()) + " ms for them");
+    return true;
+  }
+
+// your own preview has decoded a picture, and the watched stream runs again after waiting for that
+bool render_thread_t::ecps_gui_t::own_decoder_ready() {
+    if (!own_decoder_warms()) {
+      return true;
+    }
+    auto now = std::chrono::steady_clock::now();
+    if (own_waited_since == std::chrono::steady_clock::time_point{}) {
+      own_waited_since = now;
+    }
+    if (own_decoder_ran.load() && own_ready_at == std::chrono::steady_clock::time_point{}) {
+      own_ready_at = now;
+    }
+    bool ran = own_ready_at != std::chrono::steady_clock::time_point{};
+    // a still screen sends no new pictures: not longer than half a second for one
+    bool watched = !resume_watching || !resume_picture || (!ecps_backend.view_need_keyframe.load() &&
+      (picture_at > own_ready_at || now - own_ready_at > std::chrono::milliseconds(500)));
+    auto waited = now - own_waited_since;
+    if (!(ran && watched) && waited < std::chrono::milliseconds(3000)) {
+      return false;
+    }
+    if (texts_waited_since == std::chrono::steady_clock::time_point{}) {
+      fan::print(std::string("update: own preview's decoder ") + (ran ? "runs" : "gave no picture yet") + ", the watched stream " +
+        (ran && watched ? "goes on" : "was not waited for any longer") + ", waited " +
+        std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(waited).count()) + " ms for them");
+    }
     return true;
   }
 

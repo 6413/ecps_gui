@@ -170,6 +170,16 @@
   // the old version is still in the channel with us: no sound, no voice, no share and not our name until it is gone
   bool joins_beside = false;
   bool share_told = false;
+  // Your own preview's decoder opens before the window shows: the one decode thread waits for it, a second or more with
+  // a busy graphics card, and the watched stream stood still for as long right after the update
+  std::atomic<bool> own_decoder_ran {false};
+  bool own_decoder_warms() const {
+    return joins_beside && own_preview_corner && !show_own_stream && ecps_backend.share_warms_until.load() != 0;
+  }
+  bool own_decoder_ready();
+  std::chrono::steady_clock::time_point own_waited_since{}, own_ready_at{};
+  // when the watched stream's last new picture was drawn
+  std::chrono::steady_clock::time_point picture_at{};
   // sound devices opened while the window is still hidden, for what goes on after the update
   bool early_share = false, early_play = false, early_voice = false;
   std::uint32_t old_version_session = 0;

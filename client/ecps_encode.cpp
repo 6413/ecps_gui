@@ -597,7 +597,12 @@ void run_encode_thread() {
         rt->ecps_gui.apply_hdr_light(encoder.mdscr);
         if (encoder.screen_read() && encoder.encode_write()) {
           std::uint8_t* unsent = nullptr;
-          encoder.encode_read(&unsent);
+          std::size_t unsent_size = encoder.encode_read(&unsent);
+          // not sent to anyone, but the own preview's decoder opens with them (own_decoder_warms)
+          if (unsent && unsent_size && rt->ecps_gui.own_decoder_warms() && !rt->ecps_gui.own_decoder_ran.load() &&
+            !decode_queue.push(std::vector<std::uint8_t>(unsent, unsent + unsent_size), true)) {
+            encoder.encode_write_flags |= fan::graphics::codec_update_e::force_keyframe;
+          }
           if (!warmed) {
             fan::print("update: capture and encoder run, the share can start");
           }

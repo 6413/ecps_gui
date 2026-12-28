@@ -21,6 +21,11 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   }
   fan::print("startup: decoder ready, drawing starts at " + std::to_string(startup_ms()) + " ms");
   bool picture_came = false;
+#if defined(_WIN32)
+  // the longest time the watched picture stood still in the first seconds after an update
+  updater_t::pause_t picture_stood;
+  std::chrono::steady_clock::time_point picture_stood_from{};
+#endif
   while (!render_thread_instance.engine.should_close() && !render_thread_instance.should_stop.load()) {
     auto loop_from = std::chrono::steady_clock::now();
     {
@@ -168,8 +173,12 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
 
       display_frame_count++;
       pacing_shown.mark(precise_now_ns());
+      render_thread_instance.ecps_gui.picture_at = std::chrono::steady_clock::now();
     #if defined(_WIN32)
       updater.picture_drawn();
+      if (picture_stood_from != std::chrono::steady_clock::time_point{}) {
+        picture_stood.mark(picture_stood_from);
+      }
     #endif
       if (display_fps_timer.elapsed() >= 1e+9) {
         render_thread_instance.displayed_fps = static_cast<float>(display_frame_count) * 1e+9 / display_fps_timer.elapsed();
@@ -263,9 +272,11 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     static std::chrono::steady_clock::time_point tell_slow_until{}, drawn_before{};
     {
       auto drawn = std::chrono::steady_clock::now();
-      if (drawn < tell_slow_until && drawn - drawn_before > std::chrono::milliseconds(200)) {
+      static int told_slow = 0;
+      if (drawn < tell_slow_until && drawn - drawn_before > std::chrono::milliseconds(50) && told_slow++ < 10) {
         auto ms = [](auto from, auto to) { return std::to_string((int)std::chrono::duration<double, std::milli>(to - from).count()); };
-        fan::print("update: a frame took " + ms(drawn_before, drawn) + " ms: waiting for its time " + ms(drawn_before, loop_from) +
+        fan::print("update: a frame took " + ms(drawn_before, drawn) + " ms, it began " + ms(tell_slow_until - std::chrono::seconds(5), drawn_before) +
+          " ms after the window showed: waiting for its time " + ms(drawn_before, loop_from) +
           ", the pictures " + ms(loop_from, draw_from) + ", the graphics card before it " + ms(draw_from, updater.contents_from) +
           ", the window's contents " + ms(updater.contents_from, contents_done) + " (listing sound devices " +
           std::to_string((int)sound_devices_ms) + "), drawing " + ms(contents_done, drawn));
@@ -316,6 +327,12 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
         }
       }
     }
+    if (picture_stood_from != std::chrono::steady_clock::time_point{} &&
+      std::chrono::steady_clock::now() - picture_stood_from > std::chrono::seconds(4)) {
+      picture_stood.mark(picture_stood_from); // one still standing counts too
+      picture_stood_from = {};
+      fan::print("update: the watched picture stood still for at most " + picture_stood.text());
+    }
     if (cloaked_frames > 0 && cloaked_frames < 4) {
       // not on the screen yet. Its place among the other windows: right under the old version's
       if (cloaked_frames == 1) {
@@ -335,6 +352,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
       tell_slow_until = shown_at + std::chrono::seconds(5);
+      if (own_gui.watch_active) {
+        picture_stood.last = picture_stood_from = shown_at;
+      }
       letters_first = letters_least = gui::drawn_letters();
       windows_first = windows_least = gui::drawn_letters_by_window();
       fonts_first = gui::fonts_generation();
