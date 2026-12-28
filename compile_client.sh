@@ -34,9 +34,14 @@ extra_main=$(IFS=,; echo "${client_sources[*]}")
 # only the fan modules the client imports and what they import in turn (the module files), not all of fan
 only=$(bash "$script_dir/nix/fan-modules.sh" "$fan_dir" "$script_dir"/client/*.ixx "$script_dir"/client/*.cpp)
 
+# a release has no shader compiler in it, fan's xmake makes its shaders ready (shaders/compile.sh, needs glslc).
+# dev and debug keep it: edits show while it runs
+shaderc=y
+[[ "$mode" == release ]] && shaderc=n
+
 xmake f -y -c -m "$mode" --compiler="$compiler" \
   --FAN_WINDOW=y --FAN_2D=y --FAN_GUI=y --FAN_PHYSICS_2D=y --FAN_JSON=y --FAN_NETWORK=y \
-  --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC=y --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=y \
+  --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC="$shaderc" --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=y \
   --FAN_WAYLAND_SCREEN="$wayland_screen" --FAN_REFLECTION=n --FAN_ONLY="$only" \
   --FAN_DEBUG_INFO=y --main="$main" --extra_main="$extra_main" --ldflags="-lev -lssl -lcrypto"
 xmake -y -j"$(nproc)" a.exe

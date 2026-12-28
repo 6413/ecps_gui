@@ -16,11 +16,11 @@ arch=('x86_64')
 url="https://github.com/6413/ecps_gui"
 license=('MIT')
 # fan uses `import std`: clang 20 or newer with libstdc++ 15 (gcc-libs)
-depends=('gcc-libs' 'glibc' 'libuv' 'glfw' 'libpng' 'libwebp' 'freetype2' 'fmt' 'shaderc' 'zlib' 'ffmpeg' 'opus'
+depends=('gcc-libs' 'glibc' 'libuv' 'glfw' 'libpng' 'libwebp' 'freetype2' 'fmt' 'zlib' 'ffmpeg' 'opus'
   'vulkan-icd-loader' 'gtk3' 'gsettings-desktop-schemas' 'openssl' 'curl'
   'libx11' 'libxcb' 'libxrandr' 'libxinerama' 'libxcursor' 'libxi' 'libxtst' 'libxkbcommon' 'wayland'
   'pipewire' 'dbus' 'libpulse' 'alsa-lib')
-makedepends=('git' 'clang' 'llvm' 'xmake' 'pkgconf' 'mold' 'cmake')
+makedepends=('git' 'clang' 'llvm' 'xmake' 'pkgconf' 'mold' 'cmake' 'shaderc')
 optdepends=('xdg-desktop-portal: sharing the screen on Wayland'
   'xdg-desktop-portal-gnome: the portal for GNOME'
   'xdg-desktop-portal-kde: the portal for KDE Plasma'

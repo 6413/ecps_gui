@@ -116,14 +116,15 @@ clangStdenv.mkDerivation {
 
   src = ecpsSrc;
 
-  nativeBuildInputs = [ xmake pkg-config mold makeWrapper copyDesktopItems ];
+  # shaderc: only its glslc, for fan/shaders/compile.sh
+  nativeBuildInputs = [ xmake pkg-config mold makeWrapper copyDesktopItems (lib.getBin shaderc) ];
 
   # _FORTIFY_SOURCE makes glibc's clang path wrap fprintf & co. in static inline
   # overloads, which libstdc++'s std module can't export
   hardeningDisable = [ "fortify" "fortify3" ];
 
   buildInputs = [
-    libuv glfw libpng libwebp freetype fmt shaderc zlib ffmpeg-full
+    libuv glfw libpng libwebp freetype fmt zlib ffmpeg-full
     vulkanHeaders vulkan-loader gtk3 openssl curl
     libx11 libxcb libxrandr libxinerama libxcursor libxi
     libxkbcommon wayland lunasvg box2d libopus

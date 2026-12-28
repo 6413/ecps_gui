@@ -28,7 +28,7 @@ done
 [[ -f third_party/fan/include/vk_mem_alloc.h ]] || { echo "missing vk_mem_alloc.h" >&2; exit 1; }
 touch third_party/fan/.core.stamp third_party/fan/.gfx.stamp
 
-pkgs="libuv glfw3 libpng libwebp freetype2 fmt shaderc zlib libavformat libavcodec libswscale libavutil opus"
+pkgs="libuv glfw3 libpng libwebp freetype2 fmt zlib libavformat libavcodec libswscale libavutil opus"
 
 # ECPS_WAYLAND_CAPTURE=1: capture the screen through the xdg-desktop-portal + PipeWire
 # (works on Wayland); otherwise WITCH captures the X11 root window
@@ -67,9 +67,10 @@ done
 # only the fan modules the client imports and what they import in turn, not all of fan
 only=$(bash "$ecps_src/nix/fan-modules.sh" . "$ecps_src"/client/*.ixx "$ecps_src"/client/*.cpp)
 
+# the client has no shader compiler in it, fan's xmake makes its shaders ready with glslc
 xmake f -y -c -m release --compiler="$compiler" --toolchain="$compiler" \
   --FAN_WINDOW=y --FAN_2D=y --FAN_GUI=y --FAN_PHYSICS_2D=y --FAN_JSON=y \
-  --FAN_NETWORK=y --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC=y \
+  --FAN_NETWORK=y --FAN_VIDEO=y --FAN_FMT=y --FAN_SHADERC=n \
   --FAN_3D=n --FAN_AUDIO=n --FAN_AUDIO_STREAM=y --FAN_WAYLAND_SCREEN=$wayland_screen --FAN_REFLECTION=n \
   --FAN_ONLY="$only" \
   --main="$ecps_src/client/ecps.cpp" \
