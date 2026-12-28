@@ -88,6 +88,7 @@ struct ecps_gui_t {
       if (config.contains("auto_join") && config["auto_join"].is_string()) {
         auto_join_host = config["auto_join"].get<std::string>();
       }
+      one_channel::only_one(auto_join_host, auto_host);
       if (config.contains("last_channel") && config["last_channel"].is_string()) {
         last_channel = config["last_channel"].get<std::string>();
       }

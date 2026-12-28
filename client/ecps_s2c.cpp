@@ -175,13 +175,7 @@ ecps_backend_t::ecps_backend_t() {
       }
     }
     // one channel at a time, ours too: whatever put us in this one, the others are left
-    std::vector<Protocol_ChannelID_t> others;
-    for (const auto& entry : backend.channel_info) {
-      if (entry.channel_id.i != msg->ChannelID.i && entry.join_confirmed) {
-        others.push_back(entry.channel_id);
-      }
-    }
-    for (auto other : others) {
+    for (auto other : one_channel::to_leave(backend.channel_info, Protocol_ChannelID_t(msg->ChannelID))) {
       fan::print("left channel " + backend.channel_name_of(other) + ": only in one at a time");
       (void)co_await ecps_expected(backend.channel_quit(other));
     }

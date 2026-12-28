@@ -516,22 +516,16 @@ void render_thread_t::ecps_gui_t::save_passwords_if_changed() {
   }
 
 void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
-    auto_join_host = host_name;
-    write_to_config("auto_join", host_name);
     // one channel opens by itself, somebody's or ours: the last one chosen
-    if (!host_name.empty() && auto_host) {
-      auto_host = false;
-      write_to_config("auto_host", false);
-    }
+    one_channel::choose_join(host_name, auto_join_host, auto_host);
+    write_to_config("auto_join", auto_join_host);
+    write_to_config("auto_host", auto_host);
   }
 
 void render_thread_t::ecps_gui_t::set_auto_host(const std::string& channel_name, bool on) {
-    auto_host = on;
-    write_to_config("auto_host", on);
-    if (on && !auto_join_host.empty()) {
-      auto_join_host.clear();
-      write_to_config("auto_join", auto_join_host);
-    }
+    one_channel::choose_host(on, auto_join_host, auto_host);
+    write_to_config("auto_host", auto_host);
+    write_to_config("auto_join", auto_join_host);
     // one channel only: the one this was turned on in replaces the one before. Kept apart from the name new channels
     // get, so making or renaming another channel doesn't move it
     if (on && !channel_name.empty()) {
@@ -1017,11 +1011,9 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
           resume_join.push_back(resume_share.channel);
         }
       }
-      // one channel at a time: of several (versions before 1.3.29 could be in two) the one shared into, else the open one
-      std::string stays = resume_share.active ? resume_share.channel : resume_select;
-      if (resume_join.size() > 1 && std::find(resume_join.begin(), resume_join.end(), stays) != resume_join.end()) {
-        resume_join.assign(1, stays);
-        resume_select = stays;
+      if (resume_join.size() > 1) {
+        one_channel::keep_one(resume_join, resume_share.active ? resume_share.channel : std::string(), resume_select);
+        resume_select = resume_join.front();
       }
   }
 
