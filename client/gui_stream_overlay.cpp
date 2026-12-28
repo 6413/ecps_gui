@@ -290,8 +290,8 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
     {
       fan::vec2 a(area_pos.x + dock_x - dock_pad, area_pos.y + dock_top - dock_pad);
       fan::vec2 b(a.x + dock_total + dock_pad * 2.f, a.y + frame_height + dock_pad * 2.f);
-      dock_list->AddRectFilled(a, b, gui::with_style_alpha((bar_u32 & 0x00ffffffu) | 0xe0000000u), (b.y - a.y) * 0.5f);
-      dock_list->AddRect(a, b, gui::with_style_alpha(0x20ffffffu), (b.y - a.y) * 0.5f, 0, 1.f);
+      dock_list->add_rect_filled(a, b, gui::with_style_alpha((bar_u32 & 0x00ffffffu) | 0xe0000000u), (b.y - a.y) * 0.5f);
+      dock_list->add_rect(a, b, gui::with_style_alpha(0x20ffffffu), (b.y - a.y) * 0.5f, 0, 1.f);
     }
     // a faint line between the groups: what you hear and see, sharing, the panels and views
     auto dock_split = [&] {
@@ -302,7 +302,7 @@ void render_thread_t::ecps_gui_t::render_stream_toolbar() {
       gui::same_line(0, 8.f);
       fan::vec2 at = gui::get_cursor_screen_pos();
       gui::dummy(fan::vec2(1.f, frame_height));
-      dock_list->AddLine(at + fan::vec2(0.f, frame_height * 0.22f), at + fan::vec2(0.f, frame_height * 0.78f), gui::with_style_alpha(0x30ffffffu), 1.f);
+      dock_list->add_line(at + fan::vec2(0.f, frame_height * 0.22f), at + fan::vec2(0.f, frame_height * 0.78f), gui::with_style_alpha(0x30ffffffu), 1.f);
       gui::same_line(0, 8.f);
     };
     y += (frame_height - button) * 0.5f;
@@ -486,17 +486,17 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
       f32_t bar = std::max(7.f, font * 0.32f);
       fan::vec2 a(cx - bar * 0.5f, top);
       fan::vec2 b(cx + bar * 0.5f, bottom);
-      list->AddRectFilled(a, b, track, bar * 0.5f);
+      list->add_rect_filled(a, b, track, bar * 0.5f);
       f32_t t = std::clamp(column.value / 2.f, 0.f, 1.f);
       f32_t fill = b.y - (b.y - a.y) * t;
       if (t > 0.f) {
-        list->AddRectFilled(fan::vec2(a.x, fill), b, accent_u32, bar * 0.5f);
+        list->add_rect_filled(fan::vec2(a.x, fill), b, accent_u32, bar * 0.5f);
       }
       // 100% marked beside the track
       f32_t unity = b.y - (b.y - a.y) * 0.5f;
-      list->AddLine(fan::vec2(a.x - 5.f, unity), fan::vec2(a.x - 2.f, unity), dim_ink, 1.f);
+      list->add_line(fan::vec2(a.x - 5.f, unity), fan::vec2(a.x - 2.f, unity), dim_ink, 1.f);
       f32_t knob = bar * (hovered || active ? 1.05f : 0.9f);
-      list->AddCircleFilled(fan::vec2(cx, fill), knob, 0xffffffffu, 20);
+      list->add_circle_filled(fan::vec2(cx, fill), knob, 0xffffffffu, 20);
 
       // the name, cut to the column
       std::string text = column.label;
@@ -513,7 +513,7 @@ void render_thread_t::ecps_gui_t::render_stream_volume_popup(fan::vec2 icon_at, 
         text += "..";
       }
       fan::vec2 text_size = gui::calc_text_size(text);
-      list->AddText(fan::vec2(cx - text_size.x * 0.5f, at.y + bar_height + (label_height - text_size.y) * 0.5f - 2.f),
+      list->add_text(fan::vec2(cx - text_size.x * 0.5f, at.y + bar_height + (label_height - text_size.y) * 0.5f - 2.f),
         column.value <= 0.f ? dim_ink : label_hovered ? accent_u32 : ink, text.c_str());
 
       if (active) {
@@ -1151,8 +1151,8 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       std::uint32_t second_color = 0xff909090u;
       fan::vec2 min = gui::get_cursor_screen_pos();
       auto* list = gui::get_window_draw_list();
-      list->AddRectFilled(min, min + size, gui::tone::field, 8.f);
-      list->AddRect(min, min + size, gui::tone::line, 8.f, 0, 1.f);
+      list->add_rect_filled(min, min + size, gui::tone::field, 8.f);
+      list->add_rect(min, min + size, gui::tone::line, 8.f, 0, 1.f);
       f32_t left = min.x + 8.f, width = size.x - 16.f;
       f32_t bottom = min.y + size.y - 6.f, tall = size.y - head - 8.f;
       auto point = [&](const debug_sample_t::history_t& h, std::size_t i) {
@@ -1169,24 +1169,24 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
       std::size_t first = first_of(history);
       if (second) {
         for (std::size_t i = first_of(*second); i < count; ++i) {
-          list->PathLineTo(point(*second, i));
+          list->path_line_to(point(*second, i));
         }
-        list->PathStroke(second_color, 0, 1.5f);
+        list->path_stroke(second_color, 0, 1.5f);
       }
       // a faint fill under the line
       for (std::size_t i = first; i + 1 < count; ++i) {
         fan::vec2 a = point(history, i), b = point(history, i + 1);
-        list->AddRectFilled(fan::vec2(a.x, (a.y + b.y) * 0.5f), fan::vec2(b.x, bottom), (main_color & 0x00ffffffu) | 0x18000000u);
+        list->add_rect_filled(fan::vec2(a.x, (a.y + b.y) * 0.5f), fan::vec2(b.x, bottom), (main_color & 0x00ffffffu) | 0x18000000u);
       }
       for (std::size_t i = first; i < count; ++i) {
-        list->PathLineTo(point(history, i));
+        list->path_line_to(point(history, i));
       }
-      list->PathStroke(main_color, 0, 1.5f);
+      list->path_stroke(main_color, 0, 1.5f);
       {
         gui::text_scale_t small(0.85f);
         f32_t y = min.y + 5.f;
         for (const auto& line : words) {
-          list->AddText(fan::vec2(min.x + 8.f, y), 0xffa0a0a0u, gui::fit_title(line, size.x - 16.f).c_str());
+          list->add_text(fan::vec2(min.x + 8.f, y), 0xffa0a0a0u, gui::fit_title(line, size.x - 16.f).c_str());
           y += gui::get_font_size();
         }
       }
@@ -1266,7 +1266,8 @@ void render_thread_t::ecps_gui_t::render_debug_content(bool in_panel) {
         row(fan::tr("Bitrate"), fan::bitrate_text((now_bits > 0 ? now_bits : rt->screen_encoder.config_.bitrate) / 1000.0));
       }
       std::string used_encoder = rt->screen_encoder.encoder_.get_codec_name();
-      row(fan::tr("Encoder"), (used_encoder.empty() ? rt->screen_encoder.name : used_encoder) + " (" +
+      // no name: it opens with the first captured picture
+      row(fan::tr("Encoder"), used_encoder.empty() ? std::string("-") : used_encoder + " (" +
         (rt->screen_encoder.encoder_.uses_gpu_frames() ? fan::tr("GPU frames") : fan::tr("CPU frames")) + ")");
       row(fan::tr("Scaling"), fan::graphics::get_scaling_quality_name(rt->screen_encoder.config_.scaling_quality));
 #if defined(_WIN32)
@@ -1391,7 +1392,7 @@ void render_thread_t::ecps_gui_t::draw_host_cursor() {
     f32_t scale = std::max(1.f, gui::get_frame_height() / 22.f);
     auto point = [&](f32_t x, f32_t y) { return fan::vec2(at.x + x * scale, at.y + y * scale); };
     auto* list = gui::get_window_draw_list();
-    list->PushClipRect(frame_min, frame_min + frame_size, true);
+    list->push_clip_rect(frame_min, frame_min + frame_size, true);
     std::uint32_t white = 0xffffffffu;
     std::uint32_t dark = 0xff000000u;
     // one arrow shape with one outline around it, so no edge runs across the inside
@@ -1400,17 +1401,17 @@ void render_thread_t::ecps_gui_t::draw_host_cursor() {
     };
     // filled as convex pieces: the concave fill split the notches wrongly and spilled white outside the arrow.
     // Head: the left edge to the notch, the notch to where the tail meets the head, and the right wing
-    list->AddTriangleFilled(shape[0], shape[1], shape[2], white);
-    list->AddTriangleFilled(shape[0], shape[2], shape[5], white);
-    list->AddTriangleFilled(shape[0], shape[5], shape[6], white);
+    list->add_triangle_filled(shape[0], shape[1], shape[2], white);
+    list->add_triangle_filled(shape[0], shape[2], shape[5], white);
+    list->add_triangle_filled(shape[0], shape[5], shape[6], white);
     // the tail
-    list->AddTriangleFilled(shape[2], shape[3], shape[4], white);
-    list->AddTriangleFilled(shape[2], shape[4], shape[5], white);
+    list->add_triangle_filled(shape[2], shape[3], shape[4], white);
+    list->add_triangle_filled(shape[2], shape[4], shape[5], white);
     for (const auto& p : shape) {
-      list->PathLineTo(p);
+      list->path_line_to(p);
     }
-    list->PathStroke(dark, 1 /* closed */, 1.5f);
-    list->PopClipRect();
+    list->path_stroke(dark, 1 /* closed */, 1.5f);
+    list->pop_clip_rect();
   }
 
 // ---- gui/stream_overlay.h

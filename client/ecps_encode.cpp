@@ -13,7 +13,7 @@ void cancel_capture_open() {
 void run_encode_thread() {
   worker_thread_scope_t worker_scope;
   auto* rt = render_thread_ptr.load(std::memory_order_acquire);
-  while (!rt || !rt->screen_encoder.encoder_.is_initialized()) {
+  while (!rt) {
     if (app_stopping.load()) {
       return;
     }

@@ -10,8 +10,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render() {
       if (!p_open) return;
 
       auto* viewport = gui::get_main_viewport();
-      fan::vec2 window_pos = fan::vec2(viewport->WorkPos.x, viewport->WorkPos.y);
-      fan::vec2 window_size = fan::vec2(viewport->WorkSize.x, viewport->WorkSize.y);
+      fan::vec2 window_pos = fan::vec2(viewport->work_pos.x, viewport->work_pos.y);
+      fan::vec2 window_size = fan::vec2(viewport->work_size.x, viewport->work_size.y);
       gui::set_next_window_pos(window_pos);
       gui::set_next_window_size(window_size);
       gui::set_next_window_bg_alpha(0.99);
@@ -143,12 +143,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
       }
       auto* list = gui::get_window_draw_list();
       if (f32_t lit = std::max(hot * 0.6f, chosen); lit > 0.f) {
-        list->AddRectFilled(at, at + fan::vec2(width, row_height), gui::faded(0x0effffffu, lit), 8.f);
+        list->add_rect_filled(at, at + fan::vec2(width, row_height), gui::faded(0x0effffffu, lit), 8.f);
       }
       if (chosen > 0.f) {
         // grows from its middle
         f32_t half = (row_height * 0.5f - 6.f) * chosen;
-        list->AddRectFilled(at + fan::vec2(0, row_height * 0.5f - half), at + fan::vec2(3.f, row_height * 0.5f + half),
+        list->add_rect_filled(at + fan::vec2(0, row_height * 0.5f - half), at + fan::vec2(3.f, row_height * 0.5f + half),
           gui::faded(gui::widget_palette.accent_hover, chosen), 1.5f);
       }
       f32_t text_y = at.y + (row_height - gui::get_font_size()) * 0.5f;
@@ -159,7 +159,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
         gui::draw_live_dot(list, dot_at, dot, 0xff4040ffu);
       }
       else {
-        list->AddCircleFilled(dot_at, dot, 0x40ffffffu, 12);
+        list->add_circle_filled(dot_at, dot, 0x40ffffffu, 12);
       }
 
       // at the right: for how long it has been live, and an eye with how many watch. In words in the tooltip
@@ -174,7 +174,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
       f32_t room = std::max(width - (name_x - at.x) - right_width - 18.f, 30.f);
       std::string name = gui::fit_title(channel.name, room);
       std::uint32_t name_ink = is_selected || joined ? 0xffffffffu : 0xffd0d0d0u;
-      list->AddText(fan::vec2(name_x, text_y), name_ink, name.c_str());
+      list->add_text(fan::vec2(name_x, text_y), name_ink, name.c_str());
       f32_t after_name = name_x + gui::calc_text_size(name).x + 8.f;
       // small tags after the name: yours, joined, a password
       auto tag = [&](const char* text, std::uint32_t fill, std::uint32_t ink) {
@@ -183,15 +183,15 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
           return;
         }
         fan::vec2 a(after_name, text_y - 1.f);
-        list->AddRectFilled(a, a + size + fan::vec2(12.f, 2.f), fill, (size.y + 2.f) * 0.5f);
-        list->AddText(a + fan::vec2(6.f, 1.f), ink, text);
+        list->add_rect_filled(a, a + size + fan::vec2(12.f, 2.f), fill, (size.y + 2.f) * 0.5f);
+        list->add_text(a + fan::vec2(6.f, 1.f), ink, text);
         after_name += size.x + 18.f;
       };
       if (mine) {
         const char* text = fan::tr("yours");
         f32_t text_width = gui::calc_text_size(text).x;
         if (after_name + text_width <= at.x + width - right_width - 12.f) {
-          list->AddText(fan::vec2(after_name, text_y), gui::get_color_u32(gui::col_text_disabled), text);
+          list->add_text(fan::vec2(after_name, text_y), gui::get_color_u32(gui::col_text_disabled), text);
           after_name += text_width + 10.f;
         }
       }
@@ -222,14 +222,14 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_row(cons
       }
       f32_t right_x = at.x + width - right_width - 10.f;
       if (!live_time.empty()) {
-        list->AddText(fan::vec2(right_x, text_y), gui::pack_color(gui::screen_color(0xff8a8a)), live_time.c_str());
+        list->add_text(fan::vec2(right_x, text_y), gui::pack_color(gui::screen_color(0xff8a8a)), live_time.c_str());
       }
       if (!count.empty()) {
         // nobody there: fainter, the busy ones stand out
         std::uint32_t ink = viewers > 0 ? 0xffb0b0b0u : 0xff505050u;
         f32_t x = at.x + width - count_width - 10.f;
         gui::draw_icon(list, icon_e::eye, fan::vec2(x + eye * 0.5f, at.y + row_height * 0.5f), eye, ink);
-        list->AddText(fan::vec2(x + eye + 6.f, text_y), ink, count.c_str());
+        list->add_text(fan::vec2(x + eye + 6.f, text_y), ink, count.c_str());
       }
     
 }
@@ -249,12 +249,12 @@ bool render_thread_t::ecps_gui_t::channel_list_window_t::render_back_button(f32_
       }
       auto* list = gui::get_window_draw_list();
       if (hovered) {
-        list->AddRectFilled(at, at + size, gui::tone::button_hover, height * 0.28f);
+        list->add_rect_filled(at, at + size, gui::tone::button_hover, height * 0.28f);
       }
       std::uint32_t ink = hovered ? 0xffffffffu : 0xffc8c8c8u;
       fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
-      list->AddLine(c + fan::vec2(chevron * 0.5f, -chevron), c + fan::vec2(-chevron * 0.5f, 0), ink, 2.f);
-      list->AddLine(c + fan::vec2(-chevron * 0.5f, 0), c + fan::vec2(chevron * 0.5f, chevron), ink, 2.f);
+      list->add_line(c + fan::vec2(chevron * 0.5f, -chevron), c + fan::vec2(-chevron * 0.5f, 0), ink, 2.f);
+      list->add_line(c + fan::vec2(-chevron * 0.5f, 0), c + fan::vec2(chevron * 0.5f, chevron), ink, 2.f);
       return clicked;
     
 }
@@ -380,7 +380,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_footer(f
       f32_t button = gui::get_frame_height();
       auto* list = gui::get_window_draw_list();
       // a line over it, no box: the buttons' own fill melted into one
-      list->AddLine(at, at + fan::vec2(size.x, 0.f), gui::tone::line, 1.f);
+      list->add_line(at, at + fan::vec2(size.x, 0.f), gui::tone::line, 1.f);
       gui::set_cursor_screen_pos(at + fan::vec2(4.f, 12.f));
       if (ecps_backend.voice_known(channel_id) && gui_ptr->voice_shown_on(channel_id)) {
         bool muted = voice_chat.muted.load();
@@ -530,7 +530,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
           gui_ptr->save_side_panel_layout();
         }
         fan::vec2 c = at + fan::vec2(avail_size.x * 0.5f, handle * 0.5f);
-        gui::get_window_draw_list()->AddLine(fan::vec2(c.x - 24.f, c.y), fan::vec2(c.x + 24.f, c.y), hot ? accent_hover_u32 : 0x30ffffffu, 3.f);
+        gui::get_window_draw_list()->add_line(fan::vec2(c.x - 24.f, c.y), fan::vec2(c.x + 24.f, c.y), hot ? accent_hover_u32 : 0x30ffffffu, 3.f);
       }
 
       render_channel_details(fan::vec2(avail_size.x, std::max(gui::get_content_region_avail().y, 60.f)));
@@ -760,13 +760,13 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       // it glides over from the row watched before (from the top of the list: scrolling takes it along)
                       f32_t top = gui::get_window_pos().y - gui::get_scroll_y();
                       fan::vec2 lit(row_at.x, top + gui::slide_to(watched_row_id, row_at.y - top));
-                      list->AddRectFilled(lit, lit + fan::vec2(row_width, row_height), accent_alpha(gui::widget_palette.accent_hover, 0x1c), 8.f);
-                      list->AddRectFilled(lit + fan::vec2(0.f, row_height * 0.25f), lit + fan::vec2(3.f, row_height * 0.75f),
+                      list->add_rect_filled(lit, lit + fan::vec2(row_width, row_height), accent_alpha(gui::widget_palette.accent_hover, 0x1c), 8.f);
+                      list->add_rect_filled(lit + fan::vec2(0.f, row_height * 0.25f), lit + fan::vec2(3.f, row_height * 0.75f),
                         gui::widget_palette.accent_hover, 1.5f);
                     }
                     bool row_hovered = gui::is_mouse_hovering_rect(row_at, hit_end);
                     if (f32_t hot = gui::slide_to("##row_hot", row_hovered ? 1.f : 0.f); hot > 0.f) {
-                      gui::get_window_draw_list()->AddRectFilled(row_at, hit_end, gui::faded(gui::tone::hover, hot), 8.f);
+                      gui::get_window_draw_list()->add_rect_filled(row_at, hit_end, gui::faded(gui::tone::hover, hot), 8.f);
                     }
                     if (row_hovered) {
                       if (!gui::is_any_item_hovered() && gui::is_window_hovered()) {
@@ -801,7 +801,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         level != gui_ptr->voice_meter_levels.end() && level->second > 0.02f &&
                         std::find(in_voice.begin(), in_voice.end(), (std::uint32_t)session.session_id.i) != in_voice.end()) {
                         std::uint32_t alpha = (std::uint32_t)(255.f * std::min(1.f, 0.6f + level->second * 1.3f));
-                        gui::get_window_draw_list()->AddCircle(row_at + fan::vec2(name_x + avatar_size * 0.5f, row_pad + avatar_size * 0.5f),
+                        gui::get_window_draw_list()->add_circle(row_at + fan::vec2(name_x + avatar_size * 0.5f, row_pad + avatar_size * 0.5f),
                           avatar_size * 0.5f + 3.f, (alpha << 24) | 0x0050e060u, 0, 2.5f); // a gap to the picture, a green one hid the ring
                       }
                       // a blue dot on the picture's corner for someone who just came back (an update, a lost connection):
@@ -812,8 +812,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                           std::uint32_t alpha = (std::uint32_t)((since < 20.0 ? 1.0 : 1.0 - (since - 20.0) / 10.0) * 255.0);
                           f32_t radius = gui::get_font_size() * 0.22f;
                           fan::vec2 center = row_at + fan::vec2(name_x + avatar_size - radius, row_pad + avatar_size - radius);
-                          gui::get_window_draw_list()->AddCircleFilled(center, radius + 2.f, (alpha << 24) | 0x00040404u, 0);
-                          gui::get_window_draw_list()->AddCircleFilled(center, radius, (alpha << 24) | 0x00ffa050u, 0);
+                          gui::get_window_draw_list()->add_circle_filled(center, radius + 2.f, (alpha << 24) | 0x00040404u, 0);
+                          gui::get_window_draw_list()->add_circle_filled(center, radius, (alpha << 24) | 0x00ffa050u, 0);
                           if (gui::is_mouse_hovering_rect(center - radius * 2.f, center + radius * 2.f)) {
                             gui::set_tooltip(fan::tr("Came back just now: an update or a lost connection"));
                           }
@@ -860,13 +860,13 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                       auto* list = gui::get_window_draw_list();
                       std::uint32_t ink = shown > 0.01f ? 0xffe8ffe8u : 0xffc0c0c0u;
                       f32_t key = size.x / 3.f;
-                      list->AddRectFilled(p, p + size, ink, 1.5f);
+                      list->add_rect_filled(p, p + size, ink, 1.5f);
                       for (int k = 1; k < 3; ++k) {
-                        list->AddLine(p + fan::vec2(key * k, 0), p + fan::vec2(key * k, size.y), 0xff303030u, 1.f);
+                        list->add_line(p + fan::vec2(key * k, 0), p + fan::vec2(key * k, size.y), 0xff303030u, 1.f);
                       }
                       for (int k = 1; k < 3; ++k) {
                         f32_t cx = p.x + key * k;
-                        list->AddRectFilled(fan::vec2(cx - key * 0.3f, p.y), fan::vec2(cx + key * 0.3f, p.y + size.y * 0.6f), 0xff202020u);
+                        list->add_rect_filled(fan::vec2(cx - key * 0.3f, p.y), fan::vec2(cx + key * 0.3f, p.y + size.y * 0.6f), 0xff202020u);
                       }
                       if (gui::is_mouse_hovering_rect(box_at, box_at + fan::vec2(midi_width, box_h))) {
                         gui::set_tooltip(fan::tr("Playing MIDI"));
@@ -880,7 +880,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         gui::badge(fan::tr("LIVE"), 0xff0c0ca0u, 0xffffffffu, live_width);
                       }
                       else {
-                        gui::get_window_draw_list()->AddCircleFilled(center, live_width * 0.4f, 0xff5050ffu, 16);
+                        gui::get_window_draw_list()->add_circle_filled(center, live_width * 0.4f, 0xff5050ffu, 16);
                       }
                       if (gui::is_mouse_hovering_rect(center - half, center + half)) {
                         gui::set_tooltip(fan::tr("Sharing their screen"));
@@ -909,16 +909,16 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
                         auto* list = gui::get_window_draw_list();
                         fan::vec2 c = gui::icon_center(at + fan::vec2(box * 0.5f), box * 0.62f); // the circles right behind the icon
                         if (badge_muted) {
-                          list->AddCircleFilled(c, box * 0.5f, 0x500a0affu, 0);
+                          list->add_circle_filled(c, box * 0.5f, 0x500a0affu, 0);
                           gui::draw_icon(list, icon_e::mic_muted, c, box * 0.62f, 0xff8080ffu);
                         }
                         else {
                           // a circle only under the mouse, and a green one that grows with how loud they are
                           if (gui::is_item_hovered()) {
-                            list->AddCircleFilled(c, box * 0.5f, gui::tone::button_hover, 0);
+                            list->add_circle_filled(c, box * 0.5f, gui::tone::button_hover, 0);
                           }
                           if (shown > 0.01f) {
-                            list->AddCircleFilled(c, box * 0.5f * (0.45f + 0.55f * std::min(shown, 1.f)), 0xa030c040u, 0);
+                            list->add_circle_filled(c, box * 0.5f * (0.45f + 0.55f * std::min(shown, 1.f)), 0xa030c040u, 0);
                           }
                           gui::draw_icon(list, icon_e::mic, c, box * 0.62f, shown > 0.01f ? 0xffe0ffe0u : 0xffb0b0b0u);
                         }
@@ -1232,13 +1232,20 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_encoder_row(rend
         return names;
       }();
 
+      auto codec_of = [](const std::string& name) {
+        return name.find("265") != std::string::npos || name.find("hevc") != std::string::npos ? codec_config_t::H265 :
+          name.find("av1") != std::string::npos ? codec_config_t::AV1 : codec_config_t::H264;
+      };
       // the encoder in use is the one shown: the Codec choice (VIDEO) changes it too, and a saved pick from before
-      // stayed in this list while another one encoded
+      // stayed in this list while another one encoded. None open before the first share: the first of the chosen codec
       {
         std::string in_use = rt->screen_encoder.encoder_.get_codec_name();
+        const auto& config = rt->screen_encoder.config_;
         for (int i = 0; i < (int)encoder_names.size(); ++i) {
-          if (encoder_names[i] == in_use) {
+          const std::string& name = encoder_names[i];
+          if (in_use.empty() ? codec_of(name) == config.codec && name.starts_with("lib") == config.software_only : name == in_use) {
             gui_ptr->stream_settings.selected_encoder = i;
+            break;
           }
         }
       }
@@ -1246,14 +1253,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_encoder_row(rend
         if (!gui::combo("##encoder_compact", &gui_ptr->stream_settings.selected_encoder, encoder_options.data(), encoder_options.size())) {
           return;
         }
-        std::string encoder_name = encoder_names[gui_ptr->stream_settings.selected_encoder];
-        codec_config_t::codec_type_e codec_type = codec_config_t::H264;
-        if (encoder_name.find("265") != std::string::npos || encoder_name.find("hevc") != std::string::npos) {
-          codec_type = codec_config_t::H265;
-        }
-        else if (encoder_name.find("av1") != std::string::npos) {
-          codec_type = codec_config_t::AV1;
-        }
+        auto codec_type = codec_of(encoder_names[gui_ptr->stream_settings.selected_encoder]);
         rt->screen_encoder.config_.codec = codec_type;
         // the Codec choice in VIDEO follows, and is saved
         gui_ptr->video_codec = (int)codec_type;
@@ -1606,7 +1606,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
               gui_ptr->stream_area_max = o1;
               auto fill = [&](fan::vec2 a, fan::vec2 b) {
                 if (b.x > a.x && b.y > a.y) {
-                  list->AddRectFilled(a, b, tint);
+                  list->add_rect_filled(a, b, tint);
                 }
               };
               fan::vec2 c0(std::clamp(o0.x, area_min.x, area_max.x), std::clamp(o0.y, area_min.y, area_max.y));
@@ -1618,7 +1618,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             }
             else {
               gui_ptr->stream_area_shown = false;
-              list->AddRectFilled(area_min, area_max, tint);
+              list->add_rect_filled(area_min, area_max, tint);
             }
           }
           else {
@@ -1631,7 +1631,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             fan::vec2 o1 = area_min + gui_ptr->network_frame_helper.own_max;
             auto fill = [&](fan::vec2 a, fan::vec2 b) {
               if (b.x > a.x && b.y > a.y) {
-                list->AddRectFilled(a, b, 0xff000000u);
+                list->add_rect_filled(a, b, 0xff000000u);
               }
             };
             auto bar = [&](fan::vec2 a, fan::vec2 b) {
@@ -1670,7 +1670,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
           fan::vec2 own_a = gui::get_window_pos() + gui_ptr->network_frame_helper.own_min;
           fan::vec2 own_b = gui::get_window_pos() + gui_ptr->network_frame_helper.own_max;
           if (own_b.x > own_a.x && own_b.y > own_a.y) {
-            gui::get_window_draw_list()->AddRect(own_a - fan::vec2(1.f), own_b + fan::vec2(1.f), 0x50ffffffu, 0.f, 0, 1.f);
+            gui::get_window_draw_list()->add_rect(own_a - fan::vec2(1.f), own_b + fan::vec2(1.f), 0x50ffffffu, 0.f, 0, 1.f);
           }
         }
         gui_ptr->draw_host_cursor();
@@ -1705,8 +1705,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             auto faded = [alpha](std::uint32_t color) {
               return (color & 0x00ffffffu) | ((std::uint32_t)(((color >> 24) & 0xff) * alpha) << 24);
             };
-            list->AddRectFilled(at, at + size, faded(0xc8101418u), size.y * 0.5f);
-            list->AddText(at + fan::vec2(pad, pad * 0.5f), faded(0xff9fd8ffu), note.c_str());
+            list->add_rect_filled(at, at + size, faded(0xc8101418u), size.y * 0.5f);
+            list->add_text(at + fan::vec2(pad, pad * 0.5f), faded(0xff9fd8ffu), note.c_str());
             gui::set_cursor_screen_pos(at);
             gui::invisible_button("##gpu_memory_note", fan::vec2(text.x + pad * 1.5f, size.y));
             if (gui::is_item_hovered()) {
@@ -1720,8 +1720,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             }
             std::uint32_t x_color = faded(gui::is_item_hovered() ? 0xffffffffu : 0xa0ffffffu);
             f32_t inset = close * 0.28f;
-            list->AddLine(x_at + fan::vec2(inset, inset), x_at + fan::vec2(close - inset, close - inset), x_color, 1.5f);
-            list->AddLine(x_at + fan::vec2(close - inset, inset), x_at + fan::vec2(inset, close - inset), x_color, 1.5f);
+            list->add_line(x_at + fan::vec2(inset, inset), x_at + fan::vec2(close - inset, close - inset), x_color, 1.5f);
+            list->add_line(x_at + fan::vec2(close - inset, inset), x_at + fan::vec2(inset, close - inset), x_color, 1.5f);
           }
         }
 
@@ -1742,8 +1742,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
             fan::vec2 at(std::max(center.x - half.x, gui::get_window_pos().x) + 0.f, std::max(center.y - half.y, gui::get_window_pos().y) + 12.f);
             at.x = center.x - text.x * 0.5f;
             auto* list = gui::get_window_draw_list();
-            list->AddRectFilled(at - fan::vec2(12.f, 6.f), at + text + fan::vec2(12.f, 6.f), 0xc0000000u, (text.y + 12.f) * 0.5f);
-            list->AddText(at, 0xffd0d0d0u, note);
+            list->add_rect_filled(at - fan::vec2(12.f, 6.f), at + text + fan::vec2(12.f, 6.f), 0xc0000000u, (text.y + 12.f) * 0.5f);
+            list->add_text(at, 0xffd0d0d0u, note);
           }
         }
 #if ecps_debug_prints >= 3
@@ -1866,10 +1866,10 @@ void render_thread_t::ecps_gui_t::render_shortcuts() {
       for (const auto& [name, keys] : rows) {
         fan::vec2 at = gui::get_cursor_screen_pos();
         auto* list = gui::get_window_draw_list();
-        list->AddText(at + fan::vec2(0.f, std::round((row_height - gui::get_text_line_height()) * 0.5f)), gui::get_color_u32(gui::col_text), name.c_str());
+        list->add_text(at + fan::vec2(0.f, std::round((row_height - gui::get_text_line_height()) * 0.5f)), gui::get_color_u32(gui::col_text), name.c_str());
         gui::set_cursor_screen_pos(at + fan::vec2(width - gui::key_caps_width(keys), std::round((row_height - gui::get_font_size() * 1.5f) * 0.5f)));
         gui::key_caps(keys);
-        list->AddLine(at + fan::vec2(0.f, row_height - 1.f), at + fan::vec2(width, row_height - 1.f), gui::tone::line, 1.f);
+        list->add_line(at + fan::vec2(0.f, row_height - 1.f), at + fan::vec2(width, row_height - 1.f), gui::tone::line, 1.f);
         gui::set_cursor_screen_pos(at + fan::vec2(0.f, row_height));
       }
       gui::dummy(fan::vec2(0.f, 0.f));
@@ -2053,7 +2053,7 @@ void render_thread_t::ecps_gui_t::render() {
       // the top bar comes down when the mouse goes to the top edge
       push_theme();
       auto* viewport = gui::get_main_viewport();
-      top_bar.render_autohide_bar(fan::vec2(viewport->Pos.x, viewport->Pos.y), fan::vec2(viewport->Size.x, viewport->Size.y), true);
+      top_bar.render_autohide_bar(fan::vec2(viewport->pos.x, viewport->pos.y), fan::vec2(viewport->size.x, viewport->size.y), true);
       pop_theme();
       render_chat_viewer();
       update_input_control();

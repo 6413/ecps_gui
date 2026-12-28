@@ -65,11 +65,14 @@
     std::vector<fan::graphics::libav_decoder_t::decode_result_t> frames;
     std::string codec_name;
     fan::vec2ui target_size;
-    f32_t fps = 30.f;
+    // set by the worker once the file is open
+    std::atomic<f32_t> fps = 30.f;
     // over 60 fps every n-th frame is shown, the video keeps its speed
     int frame_step = 1;
     std::int64_t packet_pts = 0;
+    // the render thread's: when the next frame is due, and whether one was shown yet
     std::chrono::steady_clock::time_point next_frame;
+    bool shown = false;
 
     // A frame as the decoder gives it (NV12, yuv420p, yuv444p: planes, turned into colours by the GPU when drawn), or
     // as RGBA for the formats the shader doesn't take (10 bit): format undefined, the pixels in pixels
@@ -87,11 +90,16 @@
     std::condition_variable wake;
     std::deque<rgba_frame_t> ready;
     bool stop = false;
+    // the worker gave up (under mutex). Before any frame: the file could not be loaded
     bool failed = false;
 
+    // opens the file and the decoder, on the worker. display: the window's size, the pictures are made no bigger
+    bool load(const std::string& path, fan::vec2 display);
+    // waits until there is a first picture or none will come
+    void wait_loaded();
     // the next frame as RGBA (looping at the end), false when the file gives nothing
     bool decode_next(rgba_frame_t& out);
-    void start_worker();
+    void start_worker(const std::string& path, fan::vec2 display);
     ~background_video_t() {
       {
         std::lock_guard<std::mutex> lock(mutex);

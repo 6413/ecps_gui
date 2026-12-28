@@ -549,12 +549,12 @@
       if (hovered) {
         gui::set_tooltip(title);
       }
-      list->AddRectFilled(at, at + card_size, selected ? accent_alpha(gui::widget_palette.accent_hover, 0x1c) : hovered ? 0x12ffffffu : 0x07ffffffu, 8.f);
+      list->add_rect_filled(at, at + card_size, selected ? accent_alpha(gui::widget_palette.accent_hover, 0x1c) : hovered ? 0x12ffffffu : 0x07ffffffu, 8.f);
       if (selected) {
-        list->AddRect(at, at + card_size, gui::widget_palette.accent_hover, 8.f, 0, 2.f);
+        list->add_rect(at, at + card_size, gui::widget_palette.accent_hover, 8.f, 0, 2.f);
       }
       else if (hovered) {
-        list->AddRect(at, at + card_size, 0x38ffffffu, 8.f, 0, 1.f);
+        list->add_rect(at, at + card_size, 0x38ffffffu, 8.f, 0, 1.f);
       }
 
       auto& thumb = refresh_thumb(handle, 320, (handle & monitor_key_bit) ? 1500 : 2500, budget);
@@ -566,10 +566,10 @@
       }
       else {
         fan::vec2 text = gui::calc_text_size("...");
-        list->AddText(at + fan::vec2(6.f, 6.f) + (image_area - text) * 0.5f, 0xff808080u, "...");
+        list->add_text(at + fan::vec2(6.f, 6.f) + (image_area - text) * 0.5f, 0xff808080u, "...");
       }
       std::string shown = gui::fit_title(title, image_area.x);
-      list->AddText(at + fan::vec2(8.f, image_area.y + 14.f), selected ? 0xffffffffu : 0xffb4b4b4u, shown.c_str());
+      list->add_text(at + fan::vec2(8.f, image_area.y + 14.f), selected ? 0xffffffffu : 0xffb4b4b4u, shown.c_str());
       // back to where the card ends, so the next one lines up
       gui::set_cursor_screen_pos(at);
       gui::dummy(card_size);
@@ -647,17 +647,17 @@
       }
       auto* list = gui::get_window_draw_list();
       f32_t round = lantern_style ? std::max<f32_t>(gui::get_style().FrameRounding, height * 0.35f) : gui::get_style().FrameRounding; // as the lists
-      list->AddRectFilled(at, at + fan::vec2(width, height), gui::get_color_u32(gui::is_item_hovered() ? gui::col_frame_bg_hovered : gui::col_frame_bg), round);
-      list->AddRect(at, at + fan::vec2(width, height), gui::get_color_u32(gui::col_border), round, 0, 1.f);
+      list->add_rect_filled(at, at + fan::vec2(width, height), gui::get_color_u32(gui::is_item_hovered() ? gui::col_frame_bg_hovered : gui::col_frame_bg), round);
+      list->add_rect(at, at + fan::vec2(width, height), gui::get_color_u32(gui::col_border), round, 0, 1.f);
       f32_t pad = gui::get_style().FramePadding.x;
       std::string shown = gui::fit_title(label, width - pad * 2.f - height);
-      list->AddText(at + fan::vec2(pad, (height - gui::get_font_size()) * 0.5f), gui::get_color_u32(gui::col_text), shown.c_str());
+      list->add_text(at + fan::vec2(pad, (height - gui::get_font_size()) * 0.5f), gui::get_color_u32(gui::col_text), shown.c_str());
       f32_t arm = gui::get_font_size() * 0.22f;
       fan::vec2 c = at + fan::vec2(width - height * 0.5f, height * 0.5f);
-      list->PathLineTo(c + fan::vec2(-arm, -arm * 0.5f));
-      list->PathLineTo(c + fan::vec2(0.f, arm * 0.5f));
-      list->PathLineTo(c + fan::vec2(arm, -arm * 0.5f));
-      list->PathStroke(gui::get_color_u32(gui::col_text), 0, 2.f);
+      list->path_line_to(c + fan::vec2(-arm, -arm * 0.5f));
+      list->path_line_to(c + fan::vec2(0.f, arm * 0.5f));
+      list->path_line_to(c + fan::vec2(arm, -arm * 0.5f));
+      list->path_stroke(gui::get_color_u32(gui::col_text), 0, 2.f);
       if (gui::is_item_hovered()) {
         gui::set_tooltip(fan::tr("Choose what to share"));
       }

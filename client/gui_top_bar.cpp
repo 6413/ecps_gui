@@ -121,7 +121,7 @@ void render_thread_t::ecps_gui_t::report_display_sizes() {
     fan::vec2i window_size = owner->engine.window.get_size();
     std::array<f32_t, 8> now = {
       (f32_t)window_size.x, (f32_t)window_size.y, io.DisplaySize.x, io.DisplaySize.y,
-      io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y, viewport->Size.x, viewport->Size.y
+      io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y, viewport->size.x, viewport->size.y
     };
     if (now == last_display_sizes) {
       return;
@@ -130,7 +130,7 @@ void render_thread_t::ecps_gui_t::report_display_sizes() {
   #if ecps_debug_prints >= 1
     fan::print("display: window", window_size.x, "x", window_size.y, "imgui display", io.DisplaySize.x, "x", io.DisplaySize.y,
       "framebuffer scale", io.DisplayFramebufferScale.x, "x", io.DisplayFramebufferScale.y,
-      "main viewport", viewport->Size.x, viewport->Size.y);
+      "main viewport", viewport->size.x, viewport->size.y);
   #endif
   }
 
@@ -147,8 +147,8 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
     };
     // a dark strip with a faint line under it: the accent is kept for what can be pressed
     fan::vec2 top = area_pos + fan::vec2(0, y_offset > 0 ? 0 : 0);
-    list->AddRectFilled(top, top + fan::vec2(width, bar_height), faded(Gui::bar_u32));
-    list->AddLine(top + fan::vec2(0, bar_height), top + fan::vec2(width, bar_height), faded(0x18ffffffu), 1.f);
+    list->add_rect_filled(top, top + fan::vec2(width, bar_height), faded(Gui::bar_u32));
+    list->add_line(top + fan::vec2(0, bar_height), top + fan::vec2(width, bar_height), faded(0x18ffffffu), 1.f);
 
     f32_t row_y = (bar_height - frame_height) * 0.5f + y_offset;
     f32_t text_y = (bar_height - gui::get_font_size()) * 0.5f + y_offset;
@@ -172,17 +172,17 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
       gui::set_tooltip(overlay
         ? fan::tr("Pin the bar")
         : fan::tr("Unpin: hide the bar in Stream View"));
-      list->AddCircleFilled(pin_at + fan::vec2(pin_size, pin_size) * 0.5f, pin_size * 0.5f, faded(gui::widget_palette.surface_hover));
+      list->add_circle_filled(pin_at + fan::vec2(pin_size, pin_size) * 0.5f, pin_size * 0.5f, faded(gui::widget_palette.surface_hover));
     }
     {
       // a push pin: round head, short body, needle. Blue while pinned
       fan::vec2 c = pin_at + fan::vec2(pin_size, pin_size) * 0.5f;
       f32_t u = pin_size * 0.11f;
       std::uint32_t color = faded(!overlay ? (pin_hovered ? Gui::accent_hover_u32 : Gui::accent_u32) : (pin_hovered ? 0xffffffffu : 0xff9a9a9au));
-      list->AddCircleFilled(c + fan::vec2(u * 1.4f, -u * 1.4f), u * 1.5f, color);
-      list->AddLine(c + fan::vec2(u * 1.4f, -u * 1.4f), c + fan::vec2(-u * 0.6f, u * 0.6f), color, u * 1.3f);
-      list->AddLine(c + fan::vec2(-u * 1.6f, -u * 0.2f), c + fan::vec2(u * 0.2f, u * 1.6f), color, u * 0.9f);
-      list->AddLine(c + fan::vec2(-u * 0.6f, u * 0.6f), c + fan::vec2(-u * 3.f, u * 3.f), color, u * 0.5f);
+      list->add_circle_filled(c + fan::vec2(u * 1.4f, -u * 1.4f), u * 1.5f, color);
+      list->add_line(c + fan::vec2(u * 1.4f, -u * 1.4f), c + fan::vec2(-u * 0.6f, u * 0.6f), color, u * 1.3f);
+      list->add_line(c + fan::vec2(-u * 1.6f, -u * 0.2f), c + fan::vec2(u * 0.2f, u * 1.6f), color, u * 0.9f);
+      list->add_line(c + fan::vec2(-u * 0.6f, u * 0.6f), c + fan::vec2(-u * 3.f, u * 3.f), color, u * 0.5f);
     }
     if (pin_clicked) {
       gui.set_ui_autohide(!overlay);
@@ -280,16 +280,16 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
         fan::vec2 base = at + fan::vec2(signal * 0.5f, font * 0.92f);
         f32_t thickness = std::max(1.5f, font * 0.13f);
         std::uint32_t off = 0x50ffffffu;
-        list->AddCircleFilled(base, thickness * 0.85f, faded(color), 8);
+        list->add_circle_filled(base, thickness * 0.85f, faded(color), 8);
         for (int i = 0; i < 3; ++i) {
           f32_t r = font * (0.3f + 0.27f * i);
-          list->PathArcTo(base, r, -3.14159265f * 0.75f, -3.14159265f * 0.25f, 10);
-          list->PathStroke(faded(i < bars ? color : off), 0, thickness);
+          list->path_arc_to(base, r, -3.14159265f * 0.75f, -3.14159265f * 0.25f, 10);
+          list->path_stroke(faded(i < bars ? color : off), 0, thickness);
         }
       }
       else {
-        list->AddCircleFilled(at + fan::vec2(dot, font * 0.5f), dot, faded(color), 12);
-        list->AddText(at + fan::vec2(dot * 2.f + 6.f, 0.f), faded(color), label.c_str());
+        list->add_circle_filled(at + fan::vec2(dot, font * 0.5f), dot, faded(color), 12);
+        list->add_text(at + fan::vec2(dot * 2.f + 6.f, 0.f), faded(color), label.c_str());
       }
     }
 
@@ -305,10 +305,10 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
       fan::vec2 c = at + fan::vec2(frame_height * 0.5f, frame_height * 0.5f);
       if (hovered) {
         gui::set_tooltip(fan::tr("Menu"));
-        list->AddCircleFilled(c, frame_height * 0.5f, faded(gui::widget_palette.surface_hover));
+        list->add_circle_filled(c, frame_height * 0.5f, faded(gui::widget_palette.surface_hover));
       }
       for (int i = -1; i <= 1; ++i) {
-        list->AddCircleFilled(c + fan::vec2(0.f, i * frame_height * 0.19f), std::max(1.5f, frame_height * 0.065f),
+        list->add_circle_filled(c + fan::vec2(0.f, i * frame_height * 0.19f), std::max(1.5f, frame_height * 0.065f),
           faded(hovered ? 0xffffffffu : 0xffb0b0b0u), 10);
       }
       // the About popup drops down from the bar's bottom edge, its right side lined up with the dots
@@ -330,7 +330,7 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
         if (hovered) {
           gui::set_tooltip(fan::tr("About and updates"));
         }
-        list->AddText(fan::vec2(at.x, at.y + text_y - row_y), faded(hovered ? 0xffffffffu : 0xff9a9a9au), version.c_str());
+        list->add_text(fan::vec2(at.x, at.y + text_y - row_y), faded(hovered ? 0xffffffffu : 0xff9a9a9au), version.c_str());
       }
     }
 
@@ -513,7 +513,7 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_release_notes(const std
         for (const auto& text : release.lines) {
           // a drawn dot: the font has no bullet character, it showed as "?"
           fan::vec2 at = gui::get_cursor_screen_pos();
-          list->AddCircleFilled(fan::vec2(at.x + indent * 0.4f, at.y + gui::get_font_size() * 0.55f), dot, gui::get_color_u32(gui::col_text_disabled));
+          list->add_circle_filled(fan::vec2(at.x + indent * 0.4f, at.y + gui::get_font_size() * 0.55f), dot, gui::get_color_u32(gui::col_text_disabled));
           gui::set_cursor_pos_x(gui::get_cursor_pos_x() + indent);
           gui::push_text_wrap_pos(width - 16.f);
           gui::text(text);
@@ -712,13 +712,13 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_share_chips(f32_t room)
       // the bar fades out: the chips are drawn by hand, so they follow its alpha themselves
       auto col = gui::with_style_alpha(color.get_gui_color());
       if (up) {
-        gui::get_window_draw_list()->AddTriangleFilled(c + fan::vec2(0, -h), c + fan::vec2(h, h * 0.7f), c + fan::vec2(-h, h * 0.7f), col);
+        gui::get_window_draw_list()->add_triangle_filled(c + fan::vec2(0, -h), c + fan::vec2(h, h * 0.7f), c + fan::vec2(-h, h * 0.7f), col);
       }
       else {
-        gui::get_window_draw_list()->AddTriangleFilled(c + fan::vec2(-h, -h * 0.7f), c + fan::vec2(h, -h * 0.7f), c + fan::vec2(0, h), col);
+        gui::get_window_draw_list()->add_triangle_filled(c + fan::vec2(-h, -h * 0.7f), c + fan::vec2(h, -h * 0.7f), c + fan::vec2(0, h), col);
       }
       // only the arrow has the colour: whole lines of blue and green were the loudest thing in the window
-      gui::get_window_draw_list()->AddText(at + fan::vec2(arrow + 6.f, 0.f), gui::with_style_alpha(hovered ? 0xffffffffu : 0xffa0a0a0u), text.c_str());
+      gui::get_window_draw_list()->add_text(at + fan::vec2(arrow + 6.f, 0.f), gui::with_style_alpha(hovered ? 0xffffffffu : 0xffa0a0a0u), text.c_str());
       if (clicked) {
         gui.top_bar_stats_mode = gui.top_bar_stats_mode ? 0 : 1;
         gui.save_ui_config();
@@ -803,7 +803,7 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_stream_stats_overlay() 
     }
     gui::set_cursor_pos(pos);
     fan::vec2 at = gui::get_cursor_screen_pos();
-    gui::get_window_draw_list()->AddRectFilled(at, at + box_size, 0xb4000000u, 6.f);
+    gui::get_window_draw_list()->add_rect_filled(at, at + box_size, 0xb4000000u, 6.f);
     for (std::size_t i = 0; i < lines.size(); ++i) {
       gui::set_cursor_pos(pos + fan::vec2(8.f, 6.f + i * line_height));
       gui::text(lines[i].color, lines[i].text);

@@ -18,8 +18,8 @@ void render_thread_t::ecps_gui_t::request_idr_reset() {
 
 void render_thread_t::ecps_gui_t::render_mini_player() {
     auto* viewport = gui::get_main_viewport();
-    gui::set_next_window_pos(fan::vec2(viewport->WorkPos.x, viewport->WorkPos.y));
-    gui::set_next_window_size(fan::vec2(viewport->WorkSize.x, viewport->WorkSize.y));
+    gui::set_next_window_pos(fan::vec2(viewport->work_pos.x, viewport->work_pos.y));
+    gui::set_next_window_size(fan::vec2(viewport->work_size.x, viewport->work_size.y));
     gui::push_style_var(gui::style_var_window_padding, fan::vec2(0, 0));
     gui::push_style_var(gui::style_var_window_border_size, 0.0f);
     gui::push_style_var(gui::style_var_window_rounding, 0.0f);
@@ -77,8 +77,8 @@ void render_thread_t::ecps_gui_t::render_mini_player() {
     // in screen pixels (the window's position plus where in it), the window moves under it while the left or top
     // edge is dragged
     fan::vec2 window_at = owner->engine.window.get_position();
-    fan::vec2 mouse_in = fan::vec2(io.MousePos) - fan::vec2(viewport->Pos.x, viewport->Pos.y);
-    fan::vec2 window_size = fan::vec2(viewport->Size.x, viewport->Size.y);
+    fan::vec2 mouse_in = fan::vec2(io.MousePos) - fan::vec2(viewport->pos.x, viewport->pos.y);
+    fan::vec2 window_size = fan::vec2(viewport->size.x, viewport->size.y);
     int edges = mini_resize_edges;
     // Wayland: the window keeps its frame (a program can't move its own window there), the frame moves and sizes it
     bool own_frame = !owner->engine.window.is_wayland();
@@ -138,13 +138,13 @@ void render_thread_t::ecps_gui_t::render_mini_player() {
     // the mouse is read in the window: moving the window by the mouse's way from where it was grabbed keeps it there
     if (own_frame && hovered && !over_button && io.MouseClicked[0]) {
       mini_dragging = true;
-      mini_grab = fan::vec2(io.MousePos) - fan::vec2(viewport->Pos.x, viewport->Pos.y);
+      mini_grab = fan::vec2(io.MousePos) - fan::vec2(viewport->pos.x, viewport->pos.y);
     }
     if (!io.MouseDown[0]) {
       mini_dragging = false;
     }
     if (mini_dragging) {
-      fan::vec2 mouse = fan::vec2(io.MousePos) - fan::vec2(viewport->Pos.x, viewport->Pos.y);
+      fan::vec2 mouse = fan::vec2(io.MousePos) - fan::vec2(viewport->pos.x, viewport->pos.y);
       fan::vec2 moved = mouse - mini_grab;
       if (moved.x != 0.f || moved.y != 0.f) {
         owner->engine.window.set_position(owner->engine.window.get_position() + moved);
@@ -155,8 +155,8 @@ void render_thread_t::ecps_gui_t::render_mini_player() {
 
 void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
     auto* viewport = gui::get_main_viewport();
-    fan::vec2 window_pos = fan::vec2(viewport->WorkPos.x, viewport->WorkPos.y);
-    fan::vec2 window_size = fan::vec2(viewport->WorkSize.x, viewport->WorkSize.y);
+    fan::vec2 window_pos = fan::vec2(viewport->work_pos.x, viewport->work_pos.y);
+    fan::vec2 window_size = fan::vec2(viewport->work_size.x, viewport->work_size.y);
     // what is docked on the left side shows on the left here too, the stream starts after it
     f32_t left_width = 0.f;
     if (!panels_on(-2).empty()) {
@@ -224,7 +224,7 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
         }
         if (left_active) {
           fullscreen_left_drag += gui::get_io().MouseDelta.x;
-          side_left_width = std::clamp(fullscreen_left_drag, 250.f, viewport->WorkSize.x * 0.4f);
+          side_left_width = std::clamp(fullscreen_left_drag, 250.f, viewport->work_size.x * 0.4f);
         }
         else if (fullscreen_left_was_active) {
           save_side_panel_layout();
@@ -251,10 +251,10 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
             fan::vec2 a = gui::get_window_pos() + fan::vec2(stream_area.x, 0.f);
             fan::vec2 b = a + fan::vec2(stream_settings.settings_panel_width, window_content_size.y);
             auto* front = gui::get_foreground_draw_list();
-            front->AddRectFilled(a, b, 0x90000000u);
+            front->add_rect_filled(a, b, 0x90000000u);
             const char* note = fan::tr("Release to hide");
             fan::vec2 size = gui::calc_text_size(note);
-            front->AddText((a + b) * 0.5f - size * 0.5f, 0xffffffffu, note);
+            front->add_text((a + b) * 0.5f - size * 0.5f, 0xffffffffu, note);
           }
         }
         else if (fullscreen_edge_was_active && fullscreen_drag_width < side_hide_below) {
@@ -403,8 +403,8 @@ void render_thread_t::ecps_gui_t::render_fullscreen_grip(fan::vec2 area) {
       fan::vec2 a = origin + fan::vec2(area.x - shown, 0.f);
       fan::vec2 b = origin + area;
       auto* front = gui::get_foreground_draw_list();
-      front->AddRectFilled(a, b, accent_alpha(accent_hover_u32, 0x40), 8.f);
-      front->AddRect(a, b, accent_hover_u32, 8.f, 0, 2.f);
+      front->add_rect_filled(a, b, accent_alpha(accent_hover_u32, 0x40), 8.f);
+      front->add_rect(a, b, accent_hover_u32, 8.f, 0, 2.f);
     }
     else if (fullscreen_grip_was_active && !active) {
       if (dragged > width * 2.f) {
@@ -429,13 +429,13 @@ void render_thread_t::ecps_gui_t::render_fullscreen_grip(fan::vec2 area) {
     auto* list = gui::get_window_draw_list();
     fan::vec2 c = origin + fan::vec2(area.x - width * 0.5f, area.y * 0.5f);
     f32_t half_short = width * 0.5f - 1.f;
-    list->AddRectFilled(c - fan::vec2(half_short, 36.f), c + fan::vec2(half_short, 36.f),
+    list->add_rect_filled(c - fan::vec2(half_short, 36.f), c + fan::vec2(half_short, 36.f),
       faded(hot ? accent_alpha(accent_u32, 0x90) : 0x28ffffffu), half_short);
     f32_t arm = std::min(half_short * 0.75f, 4.f);
     fan::vec2 tip = c + fan::vec2(-arm * 0.5f, 0.f);
     std::uint32_t ink = faded(hot ? 0xffffffffu : 0xb0ffffffu);
-    list->AddLine(tip, tip + fan::vec2(arm, -arm), ink, 1.8f);
-    list->AddLine(tip, tip + fan::vec2(arm, arm), ink, 1.8f);
+    list->add_line(tip, tip + fan::vec2(arm, -arm), ink, 1.8f);
+    list->add_line(tip, tip + fan::vec2(arm, arm), ink, 1.8f);
   }
 
 void render_thread_t::ecps_gui_t::render_fps_counter(f32_t stream_width, f32_t font_size) {
@@ -458,7 +458,7 @@ void render_thread_t::ecps_gui_t::render_fps_counter(f32_t stream_width, f32_t f
     fan::vec2 bg_min = gui::get_cursor_screen_pos() - bg_padding;
     fan::vec2 bg_max = bg_min + text_size + bg_padding * 2;
 
-    gui::get_window_draw_list()->AddRectFilled(
+    gui::get_window_draw_list()->add_rect_filled(
       bg_min, bg_max,
       fan::color(0, 0, 0, 0.7f).get_gui_color(),
       gui::get_font_size() * 0.2f
@@ -600,17 +600,17 @@ void render_thread_t::ecps_gui_t::draw_strokes(gui::draw_list_t* list, fan::vec2
       std::uint32_t c = (color & 0x00ffffffu) | (a << 24);
       f32_t w = std::max(1.5f, width * scale);
       // round ends, so the pieces of a line join without notches
-      list->AddCircleFilled(at(points.front()), w * 0.5f, c);
+      list->add_circle_filled(at(points.front()), w * 0.5f, c);
       if (points.size() == 1) {
         return;
       }
       for (const auto& p : points) {
-        list->PathLineTo(at(p));
+        list->path_line_to(at(p));
       }
-      list->PathStroke(c, 0, w);
-      list->AddCircleFilled(at(points.back()), w * 0.5f, c);
+      list->path_stroke(c, 0, w);
+      list->add_circle_filled(at(points.back()), w * 0.5f, c);
     };
-    list->PushClipRect(min, min + size, true);
+    list->push_clip_rect(min, min + size, true);
     for (const auto& stroke : strokes) {
       f32_t alpha = ecps_backend_t::draw_alpha(stroke, now);
       for (const auto& part : stroke.parts) {
@@ -620,7 +620,7 @@ void render_thread_t::ecps_gui_t::draw_strokes(gui::draw_list_t* list, fan::vec2
     if (live) {
       put(pen_line.pending, pen_line.color, pen_width, 1.f);
     }
-    list->PopClipRect();
+    list->pop_clip_rect();
   }
 
 void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec2 frame_size, ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
@@ -636,7 +636,7 @@ void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec
     f32_t bottom = std::min(frame_min.y + frame_size.y, window_max.y);
     f32_t y = std::max(top + 10.f, (top + bottom - height) * 0.5f);
     auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(fan::vec2(x, y), fan::vec2(x + button + 12.f, y + height), 0xb0101010u, 8.f);
+    list->add_rect_filled(fan::vec2(x, y), fan::vec2(x + button + 12.f, y + height), 0xb0101010u, 8.f);
     fan::vec2 at(x + 6.f, y + 6.f);
     for (std::size_t i = 0; i < count; ++i) {
       gui::set_cursor_screen_pos(at);
@@ -647,10 +647,10 @@ void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec
       bool hot = gui::is_item_hovered();
       fan::vec2 center = at + fan::vec2(button, button) * 0.5f;
       if ((int)i == pen_color) {
-        list->AddCircle(center, button * 0.5f - 1.f, 0xffffffffu, 0, 2.f);
+        list->add_circle(center, button * 0.5f - 1.f, 0xffffffffu, 0, 2.f);
       }
-      list->AddCircleFilled(center, button * (hot ? 0.36f : 0.32f), pen_colors[i]);
-      list->AddCircle(center, button * (hot ? 0.36f : 0.32f), 0x80808080u, 0, 1.f);
+      list->add_circle_filled(center, button * (hot ? 0.36f : 0.32f), pen_colors[i]);
+      list->add_circle(center, button * (hot ? 0.36f : 0.32f), 0x80808080u, 0, 1.f);
       at.y += button + gap;
     }
     gui::set_cursor_screen_pos(at);
@@ -761,6 +761,6 @@ void render_thread_t::ecps_gui_t::render_pen_button(f32_t frame_height) {
     if (pen_on) {
       fan::vec2 a = gui::get_item_rect_min();
       fan::vec2 b = gui::get_item_rect_max();
-      gui::get_window_draw_list()->AddRectFilled(fan::vec2(a.x + 6.f, b.y - 2.f), fan::vec2(b.x - 6.f, b.y), accent_hover_u32, 1.f);
+      gui::get_window_draw_list()->add_rect_filled(fan::vec2(a.x + 6.f, b.y - 2.f), fan::vec2(b.x - 6.f, b.y), accent_hover_u32, 1.f);
     }
   }

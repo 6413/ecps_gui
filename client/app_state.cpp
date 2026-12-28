@@ -510,9 +510,13 @@ std::vector<float> ecps_notify_sound::pcm(kind_e kind, float volume) {
 // ---- notify_sounds.h
 
 void notify_sounds_t::request(kind_e kind) {
-    if ((kind == join || kind == leave || kind == stream_start || kind == stream_stop) &&
-      std::chrono::steady_clock::now().time_since_epoch().count() < people_quiet_until.load(std::memory_order_relaxed)) {
-      return;
+    if (kind == join || kind == leave || kind == stream_start || kind == stream_stop) {
+      bool quiet = std::chrono::steady_clock::now().time_since_epoch().count() < people_quiet_until.load(std::memory_order_relaxed);
+      const char* name = kind == join ? "someone came" : kind == leave ? "someone left" : kind == stream_start ? "a stream started" : "a stream stopped";
+      fan::print(std::string("sound: ") + name + (quiet ? ", kept quiet: connected a moment ago" : ""));
+      if (quiet) {
+        return;
+      }
     }
     pending.fetch_or(1u << kind, std::memory_order_relaxed);
   }

@@ -194,14 +194,14 @@ bool render_thread_t::ecps_gui_t::render_voice_switch(ecps_backend_t::Protocol_C
       bool clicked = gui::invisible_button("##voice_off_warning", fan::vec2(width, height));
       bool hovered = gui::is_item_hovered();
       auto* list = gui::get_window_draw_list();
-      list->AddRectFilled(at, at + fan::vec2(width, height), hovered ? 0xc02828d8u : 0xa02020b8u, 6.f);
-      list->AddRect(at, at + fan::vec2(width, height), 0xff4040ffu, 6.f, 0, 2.f);
+      list->add_rect_filled(at, at + fan::vec2(width, height), hovered ? 0xc02828d8u : 0xa02020b8u, 6.f);
+      list->add_rect(at, at + fan::vec2(width, height), 0xff4040ffu, 6.f, 0, 2.f);
       fan::vec2 c = at + fan::vec2(pad + sign * 0.5f, height * 0.5f);
-      list->AddTriangleFilled(c + fan::vec2(0, -sign * 0.5f), c + fan::vec2(sign * 0.55f, sign * 0.45f),
+      list->add_triangle_filled(c + fan::vec2(0, -sign * 0.5f), c + fan::vec2(sign * 0.55f, sign * 0.45f),
         c + fan::vec2(-sign * 0.55f, sign * 0.45f), 0xff30c8ffu);
       fan::vec2 mark = gui::calc_text_size("!");
-      list->AddText(c - fan::vec2(mark.x * 0.5f, mark.y * 0.5f - sign * 0.08f), 0xff000000u, "!");
-      list->AddText(nullptr, 0.f, at + fan::vec2(pad * 2.f + sign, (height - text_size.y) * 0.5f), 0xffffffffu,
+      list->add_text(c - fan::vec2(mark.x * 0.5f, mark.y * 0.5f - sign * 0.08f), 0xff000000u, "!");
+      list->add_text(nullptr, 0.f, at + fan::vec2(pad * 2.f + sign, (height - text_size.y) * 0.5f), 0xffffffffu,
         text.c_str(), nullptr, text_width);
       if (hovered) {
         gui::set_mouse_cursor(gui::mouse_cursor_hand);
@@ -316,9 +316,9 @@ void render_thread_t::ecps_gui_t::render_voice_settings() {
     f32_t mark = width * std::min(stream_settings.voice_threshold / voice_meter_range, 1.f);
     bool sending = voice_chat.is_talking((std::uint32_t)ecps_backend.session_id.i);
     auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(at, at + fan::vec2(width, 4.f), 0x30ffffffu, 2.f);
-    list->AddRectFilled(at, at + fan::vec2(width * level, 4.f), sending ? 0xff60d060u : 0xff909090u, 2.f);
-    list->AddRectFilled(at + fan::vec2(mark - 1.f, -2.f), at + fan::vec2(mark + 1.f, 6.f), 0xffffffffu);
+    list->add_rect_filled(at, at + fan::vec2(width, 4.f), 0x30ffffffu, 2.f);
+    list->add_rect_filled(at, at + fan::vec2(width * level, 4.f), sending ? 0xff60d060u : 0xff909090u, 2.f);
+    list->add_rect_filled(at + fan::vec2(mark - 1.f, -2.f), at + fan::vec2(mark + 1.f, 6.f), 0xffffffffu);
     gui::dummy(fan::vec2(width, 6.f));
     // muted, the microphone isn't even opened: the meter stays empty, which looks like a broken mic
     if (voice_chat.muted.load()) {

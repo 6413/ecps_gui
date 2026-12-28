@@ -359,12 +359,7 @@ void render_thread_t::ecps_gui_t::apply_global_colors() {
     fan::color shown_bg = theme_background_display();
     fan::color bg(std::pow(shown_bg.r, 2.2f), std::pow(shown_bg.g, 2.2f), std::pow(shown_bg.b, 2.2f), 1.f);
     auto set = [](gui::col_t index, fan::color c) {
-      // the members one by one: the type's name isn't visible to the Linux build
-      auto& target = gui::get_style().Colors[index];
-      target.x = c.r;
-      target.y = c.g;
-      target.z = c.b;
-      target.w = c.a;
+      gui::get_style().Colors[index] = c;
     };
     // the accent made darker as a whole: scaling its channels by different amounts turned other hues muddy
     fan::color blue_dim(A.r * 0.2f, A.g * 0.2f, A.b * 0.2f, 1.f);
@@ -515,17 +510,17 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
       const auto& accent = presets[i].value.accent;
       bool selected = std::fabs(accent.r - theme.accent.r) < 0.002f && std::fabs(accent.g - theme.accent.g) < 0.002f &&
         std::fabs(accent.b - theme.accent.b) < 0.002f && presets[i].value.style == theme.style;
-      list->AddCircleFilled(center, swatch * 0.38f, theme_pack(accent), 28);
+      list->add_circle_filled(center, swatch * 0.38f, theme_pack(accent), 28);
       if (presets[i].value.style == 1) {
         // the Lantern look: its light grey pill over the blue
-        list->AddRectFilled(center - fan::vec2(swatch * 0.24f, swatch * 0.09f), center + fan::vec2(swatch * 0.24f, swatch * 0.09f),
+        list->add_rect_filled(center - fan::vec2(swatch * 0.24f, swatch * 0.09f), center + fan::vec2(swatch * 0.24f, swatch * 0.09f),
           0xffd8d8d8u, swatch * 0.09f);
       }
       if (selected) {
-        list->AddCircle(center, swatch * 0.5f - 1.f, 0xffffffffu, 28, 2.f);
+        list->add_circle(center, swatch * 0.5f - 1.f, 0xffffffffu, 28, 2.f);
       }
       else if (hovered) {
-        list->AddCircle(center, swatch * 0.5f - 1.f, 0x90ffffffu, 28, 1.5f);
+        list->add_circle(center, swatch * 0.5f - 1.f, 0x90ffffffu, 28, 1.5f);
       }
       if (hovered) {
         gui::set_tooltip(fan::tr(presets[i].name));
@@ -642,7 +637,7 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         bool hovered = gui::is_item_hovered();
         bool chosen = background_image == id;
         auto* list = gui::get_window_draw_list();
-        list->AddRect(at, at + size, chosen ? 0xffffffffu : hovered ? 0x90ffffffu : 0x30ffffffu, 4.f, 0, chosen ? 2.f : 1.f);
+        list->add_rect(at, at + size, chosen ? 0xffffffffu : hovered ? 0x90ffffffu : 0x30ffffffu, 4.f, 0, chosen ? 2.f : 1.f);
         if (hovered) {
           gui::set_mouse_cursor(gui::mouse_cursor_hand);
           gui::set_tooltip(fan::tr(builtin_backgrounds[i].label));
@@ -803,64 +798,53 @@ void render_thread_t::ecps_gui_t::load_gif_background(const std::string& path) {
   }
 
 void render_thread_t::ecps_gui_t::load_video_background(const std::string& path) {
-    auto video = std::make_unique<background_video_t>();
-    if (!video->demuxer.open(path.c_str())) {
-      background_image_failed = true;
+    // opened and decoded on its worker (it takes up to half a second), the plain backdrop shows until the first picture.
+    // draw_background_image takes the pictures, and tells when it failed
+    background_video = std::make_unique<background_video_t>();
+    background_video->start_worker(path, gui::get_io().DisplaySize);
+  }
+
+bool render_thread_t::ecps_gui_t::background_video_t::load(const std::string& path, fan::vec2 display) {
+    if (!demuxer.open(path.c_str())) {
       fan::print("background video: could not open", path);
-      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
-      return;
+      return false;
     }
-    if (!video->decoder.open()) {
-      background_image_failed = true;
+    {
+      // another background was picked meanwhile, the render thread waits for this one to end
+      std::lock_guard<std::mutex> lock(mutex);
+      if (stop) {
+        return false;
+      }
+    }
+    if (!decoder.open()) {
       fan::print("background video: no decoder for", path);
-      return;
+      return false;
     }
-    video->codec_name = video->demuxer.get_codec_name();
-    fan::vec2ui source = video->demuxer.get_video_size();
+    codec_name = demuxer.get_codec_name();
+    fan::vec2ui source = demuxer.get_video_size();
     if (source.x == 0 || source.y == 0) {
       source = fan::vec2ui(1280, 720);
     }
     // As sharp as the window can show it (up to 4K): the video covers the window, a frame bigger than the window
     // would only be shrunk again. Never bigger than the file
-    fan::vec2 display = gui::get_io().DisplaySize;
     fan::vec2 limit(std::clamp(display.x, 1280.f, 3840.f), std::clamp(display.y, 720.f, 2160.f));
     // cover: the side that fills the window decides, the other one is cropped
     f32_t scale = std::min(std::max(limit.x / source.x, limit.y / source.y), 1.f);
     scale = std::min({ scale, 3840.f / source.x, 2160.f / source.y });
-    video->target_size = fan::vec2ui(std::max(2u, (std::uint32_t)std::lround(source.x * scale) & ~1u),
+    target_size = fan::vec2ui(std::max(2u, (std::uint32_t)std::lround(source.x * scale) & ~1u),
       std::max(2u, (std::uint32_t)std::lround(source.y * scale) & ~1u));
-    f32_t source_fps = video->demuxer.get_fps();
+    f32_t source_fps = demuxer.get_fps();
     if (!(source_fps > 1.f && source_fps < 1000.f)) {
       source_fps = 30.f;
     }
-    video->frame_step = std::max(1, (int)std::ceil(source_fps / 60.5f));
-    video->fps = source_fps / video->frame_step;
-    video->next_frame = std::chrono::steady_clock::now();
-    background_video = std::move(video);
-    background_video_t::rgba_frame_t first;
-    bool decoded = background_video->decode_next(first);
-    if (decoded) {
-      upload_background_frame(first);
-      fan::print("background video: " + std::to_string(background_video->target_size.x) + "x" +
-        std::to_string(background_video->target_size.y) + " at " + std::to_string((int)std::lround(background_video->fps)) +
-        " fps, decoder " + background_video->decoder.codec_name_ +
-        (background_video->decoder.using_hardware_ ? " (graphics card)" : " (CPU)"));
-      background_video->start_worker();
-    }
-    if (!decoded) {
-      // which decoder gave nothing, so a failing file can be told apart (the graphics card can't do 10-bit H.264)
-      fan::print("background video: decoder " + background_video->decoder.codec_name_ +
-        (background_video->decoder.using_hardware_ ? " (graphics card)" : " (CPU)") + ", codec " + background_video->codec_name);
-      background_video.reset();
-      background_image_failed = true;
-      fan::print("background video: could not decode a frame from", path);
-      gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
-    }
-    else {
-      // the first frame stays up for its own duration, the next one comes on the tick after it
-      background_video->next_frame = std::chrono::steady_clock::now() +
-        std::chrono::milliseconds((int)std::lround(1000.f / background_video->fps));
-    }
+    frame_step = std::max(1, (int)std::ceil(source_fps / 60.5f));
+    fps = source_fps / frame_step;
+    return true;
+  }
+
+void render_thread_t::ecps_gui_t::background_video_t::wait_loaded() {
+    std::unique_lock<std::mutex> lock(mutex);
+    wake.wait_for(lock, std::chrono::seconds(2), [&] { return failed || shown || !ready.empty(); });
   }
 
 bool render_thread_t::ecps_gui_t::background_video_t::decode_next(rgba_frame_t& out) {
@@ -937,8 +921,11 @@ bool render_thread_t::ecps_gui_t::background_video_t::decode_next(rgba_frame_t& 
     return true;
   }
 
-void render_thread_t::ecps_gui_t::background_video_t::start_worker() {
-    worker = std::thread([this] {
+void render_thread_t::ecps_gui_t::background_video_t::start_worker(const std::string& path, fan::vec2 display) {
+    worker = std::thread([this, path, display] {
+      std::int64_t began = startup_ms();
+      bool loaded = load(path, display), first = true;
+      std::int64_t opened = startup_ms();
       while (true) {
         {
           std::unique_lock<std::mutex> lock(mutex);
@@ -949,14 +936,31 @@ void render_thread_t::ecps_gui_t::background_video_t::start_worker() {
           }
         }
         rgba_frame_t frame;
-        bool ok = decode_next(frame);
-        std::lock_guard<std::mutex> lock(mutex);
-        if (!ok) {
-          failed = true;
-          return;
+        bool ok = loaded && decode_next(frame);
+        if (loaded && std::exchange(first, false)) {
+          std::string used = "decoder " + decoder.codec_name_ + (decoder.using_hardware_ ? " (graphics card)" : " (CPU)");
+          std::int64_t now = startup_ms();
+          if (ok) {
+            fan::print("background video: " + std::to_string(target_size.x) + "x" + std::to_string(target_size.y) + " at " +
+              std::to_string((int)std::lround(fps.load())) + " fps, " + used + ", first picture at " + std::to_string(now) +
+              " ms (opening the file " + std::to_string(opened - began) + " ms, decoding " + std::to_string(now - opened) + " ms)");
+          }
+          else {
+            // which decoder gave nothing, so a failing file can be told apart (the graphics card can't do 10-bit H.264)
+            fan::print("background video: " + used + ", codec " + codec_name);
+            fan::print("background video: could not decode a frame from", path);
+          }
         }
-        if (!frame.pixels.empty() || !frame.planes[0].empty()) {
-          ready.push_back(std::move(frame));
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          failed = !ok;
+          if (ok && (!frame.pixels.empty() || !frame.planes[0].empty())) {
+            ready.push_back(std::move(frame));
+          }
+        }
+        wake.notify_all(); // wait_loaded
+        if (!ok) {
+          return;
         }
       }
     });
@@ -1083,17 +1087,34 @@ void render_thread_t::ecps_gui_t::draw_background_image() {
     // plays also while another window has the focus; only a minimized window (nothing to see) stops it, it goes on
     // when the window comes back
     bool animate = !owner->engine.window.is_minimized();
+    if (background_video && !background_video->shown) {
+      bool failed;
+      {
+        std::lock_guard<std::mutex> lock(background_video->mutex);
+        failed = background_video->failed && background_video->ready.empty();
+      }
+      if (failed) {
+        background_video.reset();
+        background_image_failed = true;
+        gui::notify(fan::tr("That background could not be opened"), gui::notice_e::problem);
+      }
+    }
     if (background_video && animate) {
       auto now = std::chrono::steady_clock::now();
       auto& video = *background_video;
       if (now >= video.next_frame) {
         auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-          std::chrono::duration<double>(1.0 / video.fps));
+          std::chrono::duration<double>(1.0 / video.fps.load()));
         std::optional<background_video_t::rgba_frame_t> frame;
         {
           // the window drawn less often than the video has frames: the ones already late are skipped, the video
           // keeps its speed instead of playing slower
           std::lock_guard<std::mutex> lock(video.mutex);
+          if (!video.shown && !video.ready.empty()) {
+            // its clock starts with the first picture, the time it took to load is not made up for
+            video.shown = true;
+            video.next_frame = now;
+          }
           while (!video.ready.empty() && now >= video.next_frame) {
             frame = std::move(video.ready.front());
             video.ready.pop_front();
@@ -1143,7 +1164,7 @@ void render_thread_t::ecps_gui_t::draw_background_image() {
       fan::vec2 display = gui::get_io().DisplaySize;
       f32_t dim = std::clamp(background_image_dim, 0.f, 0.9f);
       if (dim > 0.f) {
-        gui::get_window_draw_list()->AddRectFilled(origin, origin + display, (std::uint32_t)std::lround(dim * 255.f) << 24);
+        gui::get_window_draw_list()->add_rect_filled(origin, origin + display, (std::uint32_t)std::lround(dim * 255.f) << 24);
       }
       return;
     }
@@ -1165,7 +1186,7 @@ void render_thread_t::ecps_gui_t::draw_background_image() {
     f32_t dim = std::clamp(background_image_dim, 0.f, 0.9f);
     if (dim > 0.f) {
       auto* list = gui::get_window_draw_list();
-      list->AddRectFilled(origin, origin + display, (std::uint32_t)std::lround(dim * 255.f) << 24);
+      list->add_rect_filled(origin, origin + display, (std::uint32_t)std::lround(dim * 255.f) << 24);
     }
   }
 
@@ -1214,7 +1235,7 @@ void render_thread_t::ecps_gui_t::render_backdrop() {
       }
     }
     refresh_background_image();
-    if (!glow_image.valid() && !has_background_picture()) {
+    if (!glow_image.valid() && !has_background_picture() && !background_video) {
       return;
     }
     fan::vec2 display = gui::get_io().DisplaySize;
@@ -1464,10 +1485,10 @@ void render_thread_t::ecps_gui_t::draw_resizable_preview(fan::graphics::image_t 
     // three short diagonal lines in the corner, on a dark patch so they show on any picture
     auto* list = gui::get_window_draw_list();
     fan::vec2 corner = at + size;
-    list->AddTriangleFilled(corner - fan::vec2(grip, 0), corner, corner - fan::vec2(0, grip), 0xa0000000u);
+    list->add_triangle_filled(corner - fan::vec2(grip, 0), corner, corner - fan::vec2(0, grip), 0xa0000000u);
     std::uint32_t ink = hovered || active ? accent_hover_u32 : 0xffd0d0d0u;
     for (f32_t d : {4.f, 8.f, 12.f}) {
-      list->AddLine(corner - fan::vec2(d, 2.f), corner - fan::vec2(2.f, d), ink, 1.5f);
+      list->add_line(corner - fan::vec2(d, 2.f), corner - fan::vec2(2.f, d), ink, 1.5f);
     }
     gui::set_cursor_screen_pos(fan::vec2(at.x, at.y + size.y + gui::get_style().ItemSpacing.y));
     gui::dummy(fan::vec2(0, 0));
@@ -1645,14 +1666,14 @@ bool render_thread_t::ecps_gui_t::begin_docked_panel(const char* id, fan::vec2 s
   }
 
 void render_thread_t::ecps_gui_t::docked_glass(gui::draw_list_t* list, fan::vec2 min, fan::vec2 max, int side, bool fill) {
-    list->PushClipRect(min, max, false);
+    list->push_clip_rect(min, max, false);
     if (fill) {
-      list->AddRectFilled(min, max, lantern_style ? lantern_panel_u32 : gui::get_color_u32(gui::col_child_bg));
+      list->add_rect_filled(min, max, lantern_style ? lantern_panel_u32 : gui::get_color_u32(gui::col_child_bg));
     }
     fan::vec2 a = side == 0 ? min : side == 1 ? min : fan::vec2(max.x - 1.f, min.y);
     fan::vec2 b = side == 0 ? fan::vec2(min.x + 1.f, max.y) : side == 1 ? fan::vec2(max.x, min.y + 1.f) : max;
-    list->AddRectFilled(a, b, gui::tone::border);
-    list->PopClipRect();
+    list->add_rect_filled(a, b, gui::tone::border);
+    list->pop_clip_rect();
   }
 
 void render_thread_t::ecps_gui_t::glass_sheen() {
@@ -1666,23 +1687,23 @@ void render_thread_t::ecps_gui_t::glass_sheen() {
       return;
     }
     f32_t round = std::min(gui::get_style().ChildRounding, std::min(size.x, size.y) * 0.5f);
-    list->PushClipRect(pos, pos + size, false);
+    list->push_clip_rect(pos, pos + size, false);
     // the glass itself, then the edge again (ImGui drew it before this, under the glass)
-    list->AddRectFilled(pos, pos + size, lantern_panel_u32, round);
-    list->AddRect(pos, pos + size, gui::get_color_u32(gui::col_border), round, 0, 1.f);
+    list->add_rect_filled(pos, pos + size, lantern_panel_u32, round);
+    list->add_rect(pos, pos + size, gui::get_color_u32(gui::col_border), round, 0, 1.f);
     f32_t fade = std::max(size.y * 0.35f, round + 4.f);
     // No light fading down the panel: a gradient that faint over a dark panel shows as bands, the window has 8 bits
     // per colour and nothing breaks the steps up (measured in screenshots: steps of 2-3 shades every 10-30 pixels).
     // Only a thin second line under the edge, so the edge reads as a bevel of glass
     (void)fade;
-    list->PathArcTo(pos + fan::vec2(round, round + 1.f), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
-    list->PathArcTo(pos + fan::vec2(size.x - round, round + 1.f), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
-    list->PathStroke(0x0cffffffu, 0, 1.f);
+    list->path_arc_to(pos + fan::vec2(round, round + 1.f), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
+    list->path_arc_to(pos + fan::vec2(size.x - round, round + 1.f), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
+    list->path_stroke(0x0cffffffu, 0, 1.f);
     // the lit top edge, along the rounded corners
-    list->PathArcTo(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
-    list->PathArcTo(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
-    list->PathStroke(0x2effffffu, 0, 1.f);
-    list->PopClipRect();
+    list->path_arc_to(pos + fan::vec2(round, round), round - 0.5f, 3.14159265f, 3.14159265f * 1.5f);
+    list->path_arc_to(pos + fan::vec2(size.x - round, round), round - 0.5f, 3.14159265f * 1.5f, 3.14159265f * 2.f);
+    list->path_stroke(0x2effffffu, 0, 1.f);
+    list->pop_clip_rect();
   }
 
 std::uint32_t render_thread_t::ecps_gui_t::accent_scaled(f32_t scale, std::uint32_t alpha) {
@@ -1721,30 +1742,30 @@ void render_thread_t::ecps_gui_t::settings_section_icon(icon_e icon, const char*
     {
       // a faint line across, half way between the groups
       fan::vec2 line = gui::get_cursor_screen_pos() + fan::vec2(0.f, settings_space(1.f));
-      gui::get_window_draw_list()->AddLine(line, line + fan::vec2(gui::get_content_region_avail().x, 0.f), gui::tone::line, 1.f);
+      gui::get_window_draw_list()->add_line(line, line + fan::vec2(gui::get_content_region_avail().x, 0.f), gui::tone::line, 1.f);
     }
     gui::dummy(fan::vec2(0, settings_space(2.f)));
     if (lantern_style) {
       // Lantern: just the name, small and grey, like a sidebar's group title
       f32_t size = gui::get_font_size() * 0.8f;
       fan::vec2 at = gui::get_cursor_screen_pos();
-      gui::get_window_draw_list()->AddText(gui::get_font(), size, at, 0xff8c8c8cu, title);
+      gui::get_window_draw_list()->add_text(gui::get_font(), size, at, 0xff8c8c8cu, title);
       gui::dummy(fan::vec2(0, size + settings_space(0.5f)));
       return;
     }
     f32_t box = gui::get_frame_height() * 0.9f;
     fan::vec2 at = gui::get_cursor_screen_pos();
     auto* list = gui::get_window_draw_list();
-    list->AddRectFilled(at, at + fan::vec2(box, box), accent_scaled(0.24f, 0x70), 5.f);
+    list->add_rect_filled(at, at + fan::vec2(box, box), accent_scaled(0.24f, 0x70), 5.f);
     gui::draw_icon(list, icon, at + fan::vec2(box, box) * 0.5f, box * 0.62f, accent_u32);
     f32_t text_x = at.x + box + 10.f;
-    list->AddText(fan::vec2(text_x, at.y + (box - gui::get_font_size()) * 0.5f),
+    list->add_text(fan::vec2(text_x, at.y + (box - gui::get_font_size()) * 0.5f),
       gui::widget_palette.accent_text, title);
     f32_t line_x = text_x + gui::calc_text_size(title).x + 10.f;
     f32_t right = at.x + gui::get_content_region_avail().x;
     if (right > line_x + 4.f) {
       f32_t y = at.y + box * 0.5f;
-      list->AddLine(fan::vec2(line_x, y), fan::vec2(right, y), accent_alpha(accent_u32, 0x40), 1.f);
+      list->add_line(fan::vec2(line_x, y), fan::vec2(right, y), accent_alpha(accent_u32, 0x40), 1.f);
     }
     gui::dummy(fan::vec2(0, box + settings_space(2.f)));
   }
@@ -1793,18 +1814,18 @@ bool render_thread_t::ecps_gui_t::settings_fold(const char* title, bool* open) {
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
     if (hovered) {
-      list->AddRectFilled(at, at + fan::vec2(width, height), gui::tone::hover, 6.f);
+      list->add_rect_filled(at, at + fan::vec2(width, height), gui::tone::hover, 6.f);
     }
     f32_t size = gui::get_font_size() * 0.3f;
     fan::vec2 center = at + fan::vec2(16.f, height * 0.5f);
     if (*open) {
-      list->AddTriangleFilled(center + fan::vec2(-size, -size * 0.55f), center + fan::vec2(size, -size * 0.55f),
+      list->add_triangle_filled(center + fan::vec2(-size, -size * 0.55f), center + fan::vec2(size, -size * 0.55f),
         center + fan::vec2(0, size * 0.75f), accent_u32);
     }
     else {
-      list->AddTriangleFilled(center + fan::vec2(-size * 0.55f, -size), center + fan::vec2(-size * 0.55f, size),
+      list->add_triangle_filled(center + fan::vec2(-size * 0.55f, -size), center + fan::vec2(-size * 0.55f, size),
         center + fan::vec2(size * 0.75f, 0), accent_u32);
     }
-    list->AddText(at + fan::vec2(32.f, (height - gui::get_font_size()) * 0.5f), hovered ? gui::widget_palette.text_hot : gui::widget_palette.text, title);
+    list->add_text(at + fan::vec2(32.f, (height - gui::get_font_size()) * 0.5f), hovered ? gui::widget_palette.text_hot : gui::widget_palette.text, title);
     return *open;
   }

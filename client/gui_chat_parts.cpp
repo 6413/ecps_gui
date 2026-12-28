@@ -853,7 +853,7 @@ void render_thread_t::ecps_gui_t::render_side_chat_button(const char* id, f32_t 
       gui::active_mark(at, at + fan::vec2(size));
     }
     if (chat_unread()) {
-      gui::get_window_draw_list()->AddCircleFilled(at + fan::vec2(size * 0.86f, size * 0.14f), size * 0.16f, 0xff4040ffu, 16);
+      gui::get_window_draw_list()->add_circle_filled(at + fan::vec2(size * 0.86f, size * 0.14f), size * 0.16f, 0xff4040ffu, 16);
     }
   }
 
@@ -880,7 +880,7 @@ void render_thread_t::ecps_gui_t::render_side_collapse_button(int side, f32_t he
     bool hovered = gui::is_item_hovered();
     auto* list = gui::get_window_draw_list();
     if (hovered) {
-      list->AddRectFilled(at, at + fan::vec2(height, height), gui::tone::button_hover, height * 0.28f);
+      list->add_rect_filled(at, at + fan::vec2(height, height), gui::tone::button_hover, height * 0.28f);
       gui::set_tooltip(fan::tr("Collapse to icons"));
     }
     fan::vec2 c = at + fan::vec2(height * 0.5f, height * 0.5f);
@@ -889,10 +889,10 @@ void render_thread_t::ecps_gui_t::render_side_collapse_button(int side, f32_t he
     std::uint32_t ink = hovered ? 0xffffffffu : 0xffa0a0a0u;
     for (f32_t x : {-arm * 0.6f, arm * 0.6f}) {
       fan::vec2 tip = c + fan::vec2(x + dir * arm * 0.5f, 0.f);
-      list->PathLineTo(tip + fan::vec2(-dir * arm, -arm));
-      list->PathLineTo(tip);
-      list->PathLineTo(tip + fan::vec2(-dir * arm, arm));
-      list->PathStroke(ink, 0, 1.8f);
+      list->path_line_to(tip + fan::vec2(-dir * arm, -arm));
+      list->path_line_to(tip);
+      list->path_line_to(tip + fan::vec2(-dir * arm, arm));
+      list->path_stroke(ink, 0, 1.8f);
     }
     if (clicked) {
       side_hidden[side] = true;
@@ -951,7 +951,7 @@ void render_thread_t::ecps_gui_t::render_side_panel_header(const std::vector<int
       }
       auto* list = gui::get_window_draw_list();
       if (f32_t hot = gui::slide_to(("##tab_hot" + std::to_string(panel)).c_str(), hovered && !alone ? 1.f : 0.f); hot > 0.f) {
-        list->AddRectFilled(at, at + fan::vec2(width, height), gui::faded(gui::tone::hover, hot), height * 0.3f);
+        list->add_rect_filled(at, at + fan::vec2(width, height), gui::faded(gui::tone::hover, hot), height * 0.3f);
       }
       std::string shown_text = named ? gui::fit_title(text, std::max(width - icon_size - 14.f, 10.f)) : std::string();
       f32_t content = named ? icon_size + 6.f + gui::calc_text_size(shown_text).x : icon_size;
@@ -962,9 +962,9 @@ void render_thread_t::ecps_gui_t::render_side_panel_header(const std::vector<int
       std::uint32_t ink = selected || hovered ? 0xffffffffu : 0xffa0a0a0u;
       icon_e icon = side_panel_icon(panel);
       gui::draw_icon(list, icon, start + fan::vec2(icon_size * 0.5f, height * 0.5f), icon_size, ink);
-      list->AddText(start + fan::vec2(icon_size + 6.f, (height - gui::get_font_size()) * 0.5f), ink, shown_text.c_str());
+      list->add_text(start + fan::vec2(icon_size + 6.f, (height - gui::get_font_size()) * 0.5f), ink, shown_text.c_str());
       if (panel == side_chat && chat_unread()) {
-        list->AddCircleFilled(start + fan::vec2(content + 7.f, height * 0.3f), 3.5f, 0xff4040ffu, 12);
+        list->add_circle_filled(start + fan::vec2(content + 7.f, height * 0.3f), 3.5f, 0xff4040ffu, 12);
       }
       if (panel_index + 1 < panels.size() || can_collapse) {
         gui::same_line(0, 4.f);
@@ -994,7 +994,7 @@ void render_thread_t::ecps_gui_t::render_side_strip(fan::vec2 size, int side, f3
       bool clicked = gui::icon_button("##side_strip", icon, side_panel_name(panel), button);
       gui::pop_id();
       if (panel == side_chat && chat_unread()) {
-        list->AddCircleFilled(button_at + fan::vec2(button * 0.84f, button * 0.16f), button * 0.13f, 0xff4040ffu, 12);
+        list->add_circle_filled(button_at + fan::vec2(button * 0.84f, button * 0.16f), button * 0.13f, 0xff4040ffu, 12);
       }
       if (clicked) {
         open_side_panel(panel);

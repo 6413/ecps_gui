@@ -540,7 +540,8 @@ void render_thread_t::ecps_gui_t::render_video_choice() {
       bool used_gpu = used.find("nvenc") != std::string::npos || used.find("amf") != std::string::npos ||
         used.find("qsv") != std::string::npos;
       // the rows above already say both; a line only when the encoder fell back to something else
-      if (codec_name != names[video_codec] || used_gpu != encode_on_gpu) {
+      // (no name: not open yet, the capture is still starting)
+      if (!used.empty() && (codec_name != names[video_codec] || used_gpu != encode_on_gpu)) {
         const char* where = used.find("nvenc") != std::string::npos ? "NVIDIA GPU"
           : used.find("amf") != std::string::npos ? "AMD GPU"
           : used.find("qsv") != std::string::npos ? "Intel GPU" : fan::tr("CPU");

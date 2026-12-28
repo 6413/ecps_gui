@@ -342,7 +342,11 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
         std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it said go");
     }
     else if (!first_drawn && own_gui.takes_over()) {
-      // all that takes long is done, the first picture too
+      // all that takes long is done, the first picture too. The video background as well: the window would come up
+      // without the one the old version shows
+      if (auto& video = own_gui.background_video) {
+        video->wait_loaded();
+      }
       fan::print("update: ready beside the old version at " + std::to_string(startup_ms()) + " ms");
       update_swap().wait_go(std::chrono::seconds(10));
       own_gui.take_over();
@@ -365,6 +369,15 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       first_drawn = true;
       std::int64_t shown = startup_ms();
       fan::print(std::string(render_thread_instance.ecps_gui.takes_over() ? "first picture" : "window shown") + " at " + std::to_string(shown) + " ms (the first frame took " + std::to_string(shown - frame_began) + " ms)");
+      std::uint64_t cursor = 0;
+      std::string steps;
+      for (const auto& entry : fan::dump_memory_logs_since(cursor)) {
+        // "<step> took: <ms> ms", those under a millisecond left out
+        if (auto at = entry.msg.find("took:"); at != std::string::npos && std::strtod(entry.msg.c_str() + at + 5, nullptr) >= 1.0) {
+          steps += (steps.empty() ? "" : ", ") + entry.msg;
+        }
+      }
+      fan::print("startup: the engine's steps: " + steps);
     }
     notify_sounds.tick(render_thread_instance.ecps_gui.stream_settings.notify_volume);
     {
@@ -453,7 +466,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
         f64_t least_fps = 20.0;
         if (auto& video = render_thread_instance.ecps_gui.background_video;
           video && !render_thread_instance.engine.window.is_minimized()) {
-          least_fps = std::clamp((f64_t)video->fps, 20.0, 60.0);
+          least_fps = std::clamp((f64_t)video->fps.load(), 20.0, 60.0);
         }
         // While sharing, the wait is cut in pieces to send where the pointer is: it was sent once per draw, so the
         // viewers saw it move 30 times a second when this window was behind another one

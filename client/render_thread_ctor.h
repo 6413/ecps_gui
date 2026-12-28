@@ -30,21 +30,27 @@ render_thread_t::render_thread_t() {
       engine.set_window_icon(icon_info);
     }
 
-    if (!screen_encoder.open()) {
-      fan::print("Failed to open modern encoder");
-    }
+  #if defined(FAN_WEB)
+    screen_encoder.open(); // costs nothing there, and asks the browser for the cameras
+  #else
+    // the encoder itself opens with the first capture, on the encode thread: opened here, it took 190 ms of the start
+    // and the first share replaced it anyway. Only what its open would set
+    screen_encoder.config_.rate_control = codec_config_t::VBR;
+    screen_encoder.config_.bitrate = 10000000;
+  #endif
     screen_encoder.set_user_resolution(1280, 720);
 
     if (!screen_decoder.open()) {
       fan::print("Failed to open modern decoder");
     }
+    fan::print("startup: video decoder opened at " + std::to_string(startup_ms()) + " ms");
     // the preview decodes on the graphics card again on Linux too: it ran the card out of memory there (the watched
     // picture lost its colour plane) while each decoder made its own CUDA context and the preview was full size. The
     // decoders now share one context and the preview's pictures come out small (decode_own_frame sets the size)
     if (!own_decoder.open()) {
       fan::print("Failed to open the own preview decoder");
     }
-    fan::print("startup: video encoder and decoders opened at " + std::to_string(startup_ms()) + " ms");
+    fan::print("startup: preview decoder opened at " + std::to_string(startup_ms()) + " ms");
     screen_decoder.reload_codec_cb = [this]() {
       ecps_gui.request_idr_reset();
     };

@@ -1245,7 +1245,7 @@ void render_thread_t::ecps_gui_t::save_stream_settings_now() {
 
 void render_thread_t::ecps_gui_t::update_stream_settings_persistence() {
     auto* rt = get_render_thread();
-    if (!rt || !rt->screen_encoder.is_initialized()) {
+    if (!rt) {
       return;
     }
     auto& encoder = rt->screen_encoder;
@@ -2085,7 +2085,7 @@ void render_thread_t::ecps_gui_t::render_midi_piano() {
       }
       fan::vec2 min(origin.x + white_index * white_width, origin.y);
       fan::vec2 max(min.x + white_width - 1.f, origin.y + height);
-      list->AddRectFilled(min, max, color_of(note, false));
+      list->add_rect_filled(min, max, color_of(note, false));
       ++white_index;
     }
     white_index = 0;
@@ -2098,7 +2098,7 @@ void render_thread_t::ecps_gui_t::render_midi_piano() {
       f32_t center = origin.x + white_index * white_width;
       fan::vec2 min(center - white_width * 0.3f, origin.y);
       fan::vec2 max(center + white_width * 0.3f, origin.y + height * 0.62f);
-      list->AddRectFilled(min, max, color_of(note, true));
+      list->add_rect_filled(min, max, color_of(note, true));
     }
   }
 
