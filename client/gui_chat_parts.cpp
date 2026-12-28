@@ -724,7 +724,7 @@ int render_thread_t::ecps_gui_t::side_shown(int side, int group) {
   }
 
 bool render_thread_t::ecps_gui_t::panel_shown(int panel) {
-    return side_open[panel] && (side_shown(side_of[panel], (int)lower_of(panel)) == panel ||
+    return side_open[panel] && ((!side_away[side_of[panel]] && side_shown(side_of[panel], (int)lower_of(panel)) == panel) ||
       (panel != side_channels && is_fullscreen_stream && !fullscreen_panel_hidden && side_shown(-1) == panel) ||
       (panel != side_channels && is_fullscreen_stream && side_shown(-2) == panel));
   }
@@ -768,6 +768,11 @@ void render_thread_t::ecps_gui_t::load_side_panel_layout() {
           side_hidden[side] = layout["hidden"][side].is_boolean() && layout["hidden"][side].get<bool>();
         }
       }
+      if (layout.contains("unpinned") && layout["unpinned"].is_array() && layout["unpinned"].size() == 3) {
+        for (int side = 0; side < 3; ++side) {
+          side_unpinned[side] = layout["unpinned"][side].is_boolean() && layout["unpinned"][side].get<bool>();
+        }
+      }
     }
     sync_panels_shown();
   }
@@ -792,6 +797,11 @@ void render_thread_t::ecps_gui_t::save_side_panel_layout() {
       hidden.push_back(side_hidden[side]);
     }
     layout["hidden"] = hidden;
+    fan::json unpinned = fan::json::array();
+    for (int side = 0; side < 3; ++side) {
+      unpinned.push_back(side_unpinned[side]);
+    }
+    layout["unpinned"] = unpinned;
     fan::json lower = fan::json::array();
     for (int panel = 0; panel < side_panel_count; ++panel) {
       lower.push_back(side_lower[panel]);
@@ -815,6 +825,7 @@ void render_thread_t::ecps_gui_t::open_side_panel(int panel) {
     load_side_panel_layout();
     side_open[panel] = true;
     side_hidden[side_of[panel]] = false;
+    side_called[side_of[panel]] = true;
     front_of(panel) = panel;
     if (panel != side_channels) {
       side_front[3] = panel;
@@ -874,7 +885,112 @@ void render_thread_t::ecps_gui_t::render_side_settings_button(const char* id, f3
     }
   }
 
+bool render_thread_t::ecps_gui_t::update_side_peek(int side, f32_t width) {
+    bool over = side_unpinned[side] && width > 0.f;
+    std::uint64_t now = fan::event::now();
+    fan::vec2 m = gui::get_io().MousePos;
+    f32_t distance = side == 2 ? m.x - side_view_min.x : side_view_max.x - m.x;
+    bool out = side_peek[side] > 0.05f;
+    // a thin strip at the edge brings it, once it is there all of it keeps it. A game played on the other computer has
+    // the mouse for itself, and something dragged to the edge doesn't call it
+    bool near_edge = distance >= -2.f && distance <= (out ? width + 12.f : 10.f) && m.y >= side_view_min.y && m.y <= side_view_max.y &&
+      !input_forward.game && (out || !fan::window::is_mouse_down(0));
+    if (side_dropped[side]) {
+      side_dropped[side] = over && (out || (distance >= -2.f && distance <= 40.f));
+      near_edge = false;
+    }
+    if (near_edge || (side_called[side] && fan::window::is_mouse_clicked(0))) {
+      side_called[side] = false;
+    }
+    bool held = side_in_use[side] || side_split_resizing || side_panel_moving >= 0 || side_strip_dragging == side || (side_panel_resizing && side_resizing_side == side) ||
+      (out && gui::is_any_popup_open());
+    if (!over || near_edge || held || side_called[side]) {
+      side_keep_until[side] = now + 500'000'000ull;
+    }
+    if (!over) {
+      side_called[side] = false;
+    }
+    side_away[side] = now >= side_keep_until[side];
+    side_in_use[side] = false; // the side says it again when it is drawn
+    gui::approach(side_peek[side], side_away[side] ? 0.f : 1.f, 16.f, 0.004f);
+    if (width > 0.f) {
+      gui::approach(side_room[side], over ? 0.f : 1.f, 16.f, 0.004f);
+    }
+    else {
+      side_room[side] = side_unpinned[side] ? 0.f : 1.f; // nothing there: what opens next doesn't move the stream
+    }
+    return over;
+  }
+
+void render_thread_t::ecps_gui_t::tuck_side_away(int side) {
+    side_unpinned[side] = true;
+    side_dropped[side] = true;
+    side_called[side] = false;
+    side_keep_until[side] = 0;
+    save_side_panel_layout();
+  }
+
+void render_thread_t::ecps_gui_t::render_side_strip_drag(const char* id, fan::vec2 size, int side) {
+    if (size.x < 1.f || size.y < 1.f) {
+      return;
+    }
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    gui::push_id(side);
+    gui::invisible_button(id, size);
+    gui::pop_id();
+    bool active = gui::is_item_active();
+    if (gui::is_item_hovered() || active) {
+      gui::set_mouse_cursor(gui::mouse_cursor_resize_ew);
+    }
+    f32_t x = gui::get_io().MousePos.x;
+    f32_t distance = side == 2 ? x - side_view_min.x : side_view_max.x - x;
+    f32_t smallest = 250.f;
+    bool away = distance < side_strip_width() * 0.4f, open = distance > smallest * 0.6f;
+    if (active && gui::is_mouse_dragging(0, 4.f)) {
+      side_strip_dragging = side;
+      if (away) {
+        gui::set_tooltip(fan::tr("Let go to hide it. The mouse at this edge brings it back"));
+      }
+      else if (open) {
+        gui::set_tooltip(fan::tr("Let go to open it"));
+      }
+    }
+    else if (side_strip_dragging == side && !active) {
+      side_strip_dragging = -1;
+      if (away) {
+        tuck_side_away(side);
+      }
+      else if (open) {
+        (side == 0 ? stream_settings.settings_panel_width : side_left_width) =
+          std::clamp(distance, smallest, std::max(smallest, (side_view_max.x - side_view_min.x) * 0.7f));
+        side_hidden[side] = false;
+        save_side_panel_layout();
+      }
+    }
+    if (side_strip_dragging == side && away) {
+      f32_t line = side == 2 ? side_view_min.x : side_view_max.x - 2.f;
+      gui::get_foreground_draw_list()->add_rect_filled(fan::vec2(line, side_view_min.y), fan::vec2(line + 2.f, side_view_max.y), 0xff4040ffu);
+    }
+    gui::set_cursor_screen_pos(at);
+  }
+
+void render_thread_t::ecps_gui_t::render_side_pin_button(int side, f32_t height) {
+    if (!side_unpinned[side]) {
+      return;
+    }
+    fan::vec2 at = gui::get_cursor_screen_pos();
+    gui::push_id(side);
+    bool clicked = gui::icon_button("##side_pin", icon_e::pin, fan::tr("Pin: keep it open"), height);
+    gui::pop_id();
+    if (clicked) {
+      side_unpinned[side] = false;
+      save_side_panel_layout();
+    }
+    gui::set_cursor_screen_pos(at + fan::vec2(height + 4.f, 0.f));
+  }
+
 void render_thread_t::ecps_gui_t::render_side_collapse_button(int side, f32_t height) {
+    render_side_pin_button(side, height);
     fan::vec2 at = gui::get_cursor_screen_pos();
     bool clicked = gui::invisible_button("##side_collapse", fan::vec2(height, height));
     bool hovered = gui::is_item_hovered();
@@ -909,7 +1025,7 @@ void render_thread_t::ecps_gui_t::render_side_panel_header(const std::vector<int
     int side = side_of[panels.front()];
     bool can_collapse = side_can_collapse(panels.front());
     bool alone = panels.size() == 1; // a title then, not a tab: nothing to choose
-    f32_t collapse_room = can_collapse ? height + 4.f : 0.f;
+    f32_t collapse_room = can_collapse ? side_buttons_width(side, height) + 4.f : 0.f;
     f32_t all_width = gui::get_content_region_avail().x - collapse_room - 4.f * (panels.size() - 1);
     f32_t even_width = std::max(all_width / panels.size(), 8.f);
     // no room for every name: only icons, the open one keeps its name when that fits beside them
@@ -1000,6 +1116,14 @@ void render_thread_t::ecps_gui_t::render_side_strip(fan::vec2 size, int side, f3
         open_side_panel(panel);
       }
       y += button + 6.f;
+    }
+    f32_t pin_y = at.y + size.y - button - 8.f;
+    // held anywhere under its icons, or by its inner edge like a panel
+    gui::set_cursor_screen_pos(fan::vec2(at.x, y));
+    render_side_strip_drag("##side_strip_drag", fan::vec2(size.x, (side_unpinned[side] ? pin_y - 6.f : at.y + size.y) - y), side);
+    if (y <= pin_y) {
+      gui::set_cursor_screen_pos(fan::vec2(at.x + (size.x - button) * 0.5f, pin_y));
+      render_side_pin_button(side, button);
     }
   }
 

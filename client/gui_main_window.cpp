@@ -572,7 +572,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
           }
           bool collapse_here = joined_header && title_is_header && gui_ptr->side_can_collapse(side_channels);
           f32_t link_width = already_in_selected ? header_button + 2.f : 0.f;
-          f32_t right_width = (collapse_here ? header_button + 4.f : 0.f) + link_width;
+          f32_t right_width = (collapse_here ? gui_ptr->side_buttons_width(gui_ptr->side_of[side_channels], header_button) + 4.f : 0.f) + link_width;
           fan::vec2 link_at(gui::get_cursor_screen_pos().x + gui::get_content_region_avail().x - right_width, 0.f);
           f32_t name_room = gui::get_content_region_avail().x - right_width - 8.f;
           bool yours = ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id);
@@ -1461,17 +1461,22 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       // Room a little wider than the stream: it is shown at its own size there, for sharp text (setup_network_frame), and
       // left a gap at both sides. A side panel takes that. What it was dragged to stays as it is, so past the few
       // pixels it follows the mouse again
-      if (auto* rt = get_render_thread(); rt && (left || right) && gui_ptr->network_frame_helper.zoom <= 1.f &&
+      // a side dragged away lies over the stream and takes no room
+      bool right_over = gui_ptr->update_side_peek(0, right ? right_width : right_shut);
+      bool left_over = gui_ptr->update_side_peek(2, left ? left_width : left_shut);
+      bool right_fits = right && !right_over, left_fits = left && !left_over;
+      if (auto* rt = get_render_thread(); rt && (left_fits || right_fits) && gui_ptr->network_frame_helper.zoom <= 1.f &&
         rt->network_frame.get_image() != engine.default_texture) {
         fan::vec2 native = fan::vec2(rt->screen_decoder.decoded_size);
-        f32_t room = view_max.x - view_min.x - (left ? left_width : left_shut) - (right ? right_width : right_shut);
+        f32_t room = view_max.x - view_min.x - (left_over ? 0.f : left ? left_width : left_shut) - (right_over ? 0.f : right ? right_width : right_shut);
         if (native.x > 0.f && room > native.x && room <= native.x * network_frame_helper_t::native_up_to && native.y <= top_height + 1.f) {
-          bool to_right = right && (!left || gui_ptr->side_resizing_side == 0);
+          bool to_right = right_fits && (!left_fits || gui_ptr->side_resizing_side == 0);
           (to_right ? right_width : left_width) += std::floor(room - native.x);
         }
       }
-      f32_t right_shown = std::round(right_shut + (right_width - right_shut) * right_slide);
-      f32_t left_shown = std::round(left_shut + (left_width - left_shut) * left_slide);
+      f32_t right_shown = std::round((right_shut + (right_width - right_shut) * right_slide) * gui_ptr->side_peek[0]);
+      f32_t left_shown = std::round((left_shut + (left_width - left_shut) * left_slide) * gui_ptr->side_peek[2]);
+      f32_t right_taken = std::round(right_shown * gui_ptr->side_room[0]), left_taken = std::round(left_shown * gui_ptr->side_room[2]);
       // the auto-hide bar comes down over the top: the side panels move under it, the stream stays (its overlays move)
       f32_t under_bar = std::clamp(gui_ptr->autohide_bar_bottom - view_min.y, 0.f, side_height * 0.5f);
       auto panel = [&](int side, fan::vec2 at, fan::vec2 size) {
@@ -1493,7 +1498,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       // the window's own clip stops at half its padding
       gui::push_clip_rect(gui::get_window_pos(), view_max, false);
       // the stream reaches the panels, or the window's edges. What a panel is dragged by lies over the stream's edge
-      f32_t x = view_min.x + left_shown;
+      f32_t x = view_min.x + left_taken;
       auto edge = [&](int side, fan::vec2 at) {
         gui::set_cursor_screen_pos(at);
         gui::push_style_var(gui::style_var_window_padding, fan::vec2(0, 0));
@@ -1504,34 +1509,48 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
         gui::end_child();
         gui::pop_style_var();
       };
-      if (left) {
-        panel(2, fan::vec2(view_min.x + left_shown - left_width, view_min.y), fan::vec2(left_width, side_height));
-      }
-      else if (left_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(view_min.x, view_min.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 2, left_shown);
-      }
-      else if (left_shown > 0.f) {
-        docked_glass(gui::get_window_draw_list(), view_min + fan::vec2(0.f, under_bar), fan::vec2(view_min.x + left_shown, view_min.y + side_height), 2, true);
-      }
-      f32_t stream_end = view_max.x - right_shown;
+      // the left and right sides, each in a window of its own so it can lie over the stream: a panel, or the strip of icons
+      auto side_part = [&](int side, bool open, bool shut, f32_t shown, f32_t width) {
+        if (shown <= 0.f) {
+          return;
+        }
+        fan::vec2 at(side == 2 ? view_min.x : view_max.x - shown, view_min.y + under_bar);
+        fan::vec2 size(shown, side_height - under_bar);
+        gui::set_cursor_screen_pos(at);
+        gui::push_style_var(gui::style_var_window_padding, fan::vec2(0, 0));
+        gui::set_next_window_bg_alpha(0);
+        gui::begin_child(("##side_part_" + std::to_string(side)).c_str(), size, false, gui::window_flags_no_scrollbar | gui::window_flags_no_scroll_with_mouse);
+        gui::pop_style_var();
+        if (gui_ptr->side_room[side] < 1.f) {
+          // the stream would shine through the glass
+          gui::get_window_draw_list()->add_rect_filled(at, at + size, (gui::get_color_u32(gui::col_window_bg) & 0x00ffffffu) | 0xf4000000u);
+        }
+        if (open) {
+          panel(side, fan::vec2(side == 2 ? at.x + shown - width : at.x, view_min.y), fan::vec2(width, side_height));
+        }
+        else if (shut) {
+          f32_t glass = std::max(shown, strip);
+          gui::set_cursor_screen_pos(fan::vec2(side == 2 ? at.x + std::min(0.f, shown - strip) : at.x + glass - strip, at.y));
+          gui_ptr->render_side_strip(fan::vec2(strip, size.y), side, glass);
+        }
+        else {
+          docked_glass(gui::get_window_draw_list(), at, at + size, side, true);
+        }
+        gui_ptr->side_in_use[side] = gui::is_window_focused(gui::focused_flags_child_windows) && gui::is_any_item_active();
+        gui::end_child();
+      };
+      f32_t stream_end = view_max.x - right_taken;
       f32_t stream_width = std::max(stream_end - x, 50.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
       render_stream_area("##stream_display_split", fan::vec2(stream_width, std::max(top_height, 50.f)));
-      if (left) {
-        edge(2, fan::vec2(x, view_min.y));
+      side_part(2, left, left_grip, left_shown, left_width);
+      if (left && left_shown > 0.f) {
+        edge(2, fan::vec2(view_min.x + left_shown, view_min.y));
       }
-      if (right) {
-        edge(0, fan::vec2(stream_end - handle, view_min.y));
-        panel(0, fan::vec2(view_max.x - right_shown, view_min.y), fan::vec2(right_width, side_height));
+      if (right && right_shown > 0.f) {
+        edge(0, fan::vec2(view_max.x - right_shown - handle, view_min.y));
       }
-      else if (right_grip) {
-        gui::set_cursor_screen_pos(fan::vec2(view_max.x - strip, view_min.y + under_bar));
-        gui_ptr->render_side_strip(fan::vec2(strip, side_height - under_bar), 0, right_shown);
-      }
-      else if (right_shown > 0.f) {
-        docked_glass(gui::get_window_draw_list(), fan::vec2(view_max.x - right_shown, view_min.y + under_bar), fan::vec2(view_max.x, view_min.y + side_height), 0, true);
-      }
+      side_part(0, right, right_grip, right_shown, right_width);
       if (bottom) {
         gui::set_cursor_screen_pos(fan::vec2(x, view_max.y - height_shown - handle));
         gui_ptr->render_side_panel_handle(fan::vec2(stream_width, handle), 1);

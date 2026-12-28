@@ -490,6 +490,25 @@
   bool side_sliding() const {
     return side_slide[0] > 0.f || side_slide[1] > 0.f || side_slide[2] > 0.f;
   }
+  // the left and right sides dragged out over the window's edge: they take no room, and slide out over the stream while
+  // the mouse is at their edge. The pin shown then keeps them out again
+  bool side_unpinned[3] = {false, false, false};
+  bool side_away[3] = {false, false, false};    // slid out of sight now
+  bool side_called[3] = {false, false, false};  // opened by a button or key: stays until the mouse was there, or a click elsewhere
+  bool side_in_use[3] = {false, false, false};  // something in it is held or typed in
+  bool side_dropped[3] = {false, false, false}; // just dragged away: the mouse is still at the edge and has to leave it first
+  int side_strip_dragging = -1;                 // the side whose strip of icons is dragged
+  std::uint64_t side_keep_until[3] = {};        // ns
+  f32_t side_peek[3] = {1.f, 1.f, 1.f};         // how far it is slid out, 0 to 1
+  f32_t side_room[3] = {1.f, 1.f, 1.f};         // how much of its width the stream leaves to it: 1 pinned, 0 it lies over the stream
+  // width: what of the side shows when it is slid out. True: it lies over the stream
+  bool update_side_peek(int side, f32_t width);
+  void tuck_side_away(int side);
+  // a part of the strip of icons to drag it by: out over the edge it goes away, in it opens as wide as dragged
+  void render_side_strip_drag(const char* id, fan::vec2 size, int side);
+  void render_side_pin_button(int side, f32_t height);
+  // the arrows at the end of a panel's top line, and the pin before them while the side is tucked away
+  f32_t side_buttons_width(int side, f32_t height) const { return side_unpinned[side] ? height * 2.f + 4.f : height; }
   int side_grip_dragging = -1;
   static constexpr f32_t side_hide_below = 140.f; // dragged smaller than this, the side hides on release
   static constexpr f32_t side_grip_size = 14.f;
@@ -546,7 +565,7 @@
   // the gear of the stream toolbars
   void render_side_settings_button(const char* id, f32_t size);
 
-  // the arrows at the end of a panel's top line: the side becomes a strip of icons
+  // the pin and the arrows at the end of a panel's top line: the arrows make the side a strip of icons
   void render_side_collapse_button(int side, f32_t height);
   bool side_can_collapse(int panel) {
     return !is_fullscreen_stream && side_of[panel] != 1 && (!lower_of(panel) || panels_on(side_of[panel], 0).empty());

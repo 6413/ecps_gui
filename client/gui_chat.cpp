@@ -2919,14 +2919,19 @@ void render_thread_t::ecps_gui_t::render_side_panel_handle(fan::vec2 size, int s
       stored = std::clamp(side_drag_raw, side == 1 ? 150.f : 250.f, (side == 1 ? area.y : area.x) * 0.7f);
       will_hide = side_drag_raw < hide_below;
       if (will_hide) {
-        gui::set_tooltip(fan::tr("Drop at the edge to hide; drag out to show"));
+        gui::set_tooltip(side == 1 ? fan::tr("Drop at the edge to hide; drag out to show") : fan::tr("Let go to hide it. The mouse at this edge brings it back"));
       }
     }
     else if (side_panel_resizing && side_resizing_side == side && !fan::window::is_mouse_down(0)) {
       side_panel_resizing = false;
       side_resizing_side = -1;
       if (side_drag_raw < hide_below) {
-        side_hidden[side] = true;
+        if (side == 1) {
+          side_hidden[side] = true;
+        }
+        else {
+          tuck_side_away(side);
+        }
         // the drag squeezed the size down to the smallest one: what comes back is the size it had before it
         stored = std::max(side_size_before_drag, side == 1 ? 150.f : 250.f);
       }
