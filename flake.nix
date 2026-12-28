@@ -8,7 +8,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/0bb2eedc20e4739f29e8045034f2828ad7054f8f";
 
     # fan engine and the header-only repos its install.sh would clone
-    fan = { url = "github:6413/fan/f3d3bbdbae0a8d6535750283ce4e384c0a47c7aa"; flake = false; };
+    fan = { url = "github:6413/fan/1417796958ca8ea6cc1793be230d18d94788bff1"; flake = false; };
     WITCH = { url = "github:7244/WITCH/361b7c762417c7de5b5083e2bb2dad0a84121fba"; flake = false; };
     BCOL = { url = "github:7244/BCOL/48de3320c1de4e34f908b5546330e73e33953fbf"; flake = false; };
     BLL = { url = "github:7244/BLL/06ae42a7d8ec242a0fe5dd28d07bde3c4e52dd3a"; flake = false; };
