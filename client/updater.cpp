@@ -509,6 +509,8 @@ void updater_t::restart() {
     }
     settings_were = settings_now();
     write_marker();
+    window_pause = picture_pause = {};
+    swap_began = std::chrono::steady_clock::now();
     if (swap.start(exe_path().wstring(), exe_path().parent_path().wstring())) {
       fan::print("update: the new version gets ready beside this one");
       return;

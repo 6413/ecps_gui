@@ -289,13 +289,13 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::join_channel(ecps_backe
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   gui_ptr->selected_channel_id = channel_id;
   ecps_backend.forget_opened_link(); // another channel picked: a reconnect comes back to that one
-  // one channel at a time (our own aside): the one we were in is left first
+  // one channel at a time, ours too: the one we were in is left first
   std::vector<ecps_backend_t::Protocol_ChannelID_t> others;
   for (const auto& channel : ecps_backend.available_channels) {
     if (channel.channel_id.i == channel_id.i) {
       gui_ptr->left_channels.erase(channel.name);
     }
-    else if (ecps_backend.is_channel_joined(channel.channel_id) && channel.host_session_id.i != ecps_backend.session_id.i) {
+    else if (ecps_backend.is_channel_joined(channel.channel_id)) {
       others.push_back(channel.channel_id);
     }
   }

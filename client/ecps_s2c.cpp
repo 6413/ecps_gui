@@ -174,6 +174,17 @@ ecps_backend_t::ecps_backend_t() {
         channel->password.clear();
       }
     }
+    // one channel at a time, ours too: whatever put us in this one, the others are left
+    std::vector<Protocol_ChannelID_t> others;
+    for (const auto& entry : backend.channel_info) {
+      if (entry.channel_id.i != msg->ChannelID.i && entry.join_confirmed) {
+        others.push_back(entry.channel_id);
+      }
+    }
+    for (auto other : others) {
+      fan::print("left channel " + backend.channel_name_of(other) + ": only in one at a time");
+      (void)co_await ecps_expected(backend.channel_quit(other));
+    }
     encoder_force_keyframe();
     // the keyframe asked for with the join can reach the streamer before the server has us in the channel: once
     // more now that we are in, so the first picture doesn't wait for the next regular keyframe

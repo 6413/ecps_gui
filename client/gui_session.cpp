@@ -149,6 +149,7 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
           co_return;
         }
         selected_channel_id = *created;
+        remember_last_channel(std::string()); // the one we were in was left for it
       });
     }
     if (answer != gui::dialog_answer_e::none) {
@@ -517,11 +518,20 @@ void render_thread_t::ecps_gui_t::save_passwords_if_changed() {
 void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
     auto_join_host = host_name;
     write_to_config("auto_join", host_name);
+    // one channel opens by itself, somebody's or ours: the last one chosen
+    if (!host_name.empty() && auto_host) {
+      auto_host = false;
+      write_to_config("auto_host", false);
+    }
   }
 
 void render_thread_t::ecps_gui_t::set_auto_host(const std::string& channel_name, bool on) {
     auto_host = on;
     write_to_config("auto_host", on);
+    if (on && !auto_join_host.empty()) {
+      auto_join_host.clear();
+      write_to_config("auto_join", auto_join_host);
+    }
     // one channel only: the one this was turned on in replaces the one before. Kept apart from the name new channels
     // get, so making or renaming another channel doesn't move it
     if (on && !channel_name.empty()) {
@@ -676,17 +686,24 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     // Our own channel, "Open automatically": once the server's list is here, joined back when it still has it (it
     // keeps a channel its host left), made again when it doesn't. Not while an update's own resume does the same
     if ((auto_host || !reopen_own.empty()) && !joins_beside && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
-      bool have_own = false;
+      std::string own_name = reopen_own.empty() ? auto_host_target() : reopen_own;
+      // only one channel at a time: not while in another, or going back to one the server has. Nor after one was left by hand
+      bool waits = reopen_own.empty() && !left_channels.empty();
+      for (const auto& channel : ecps_backend.available_channels) {
+        bool goes_there = channel.name == auto_join_host || std::find(resume_join.begin(), resume_join.end(), channel.name) != resume_join.end();
+        waits |= channel.name != own_name && !left_channels.count(channel.name) && goes_there && reopen_own.empty();
+      }
+      bool have_own = false, in_other = false;
       for (const auto& channel : ecps_backend.channel_info) {
+        in_other |= channel_name_of(channel.channel_id) != own_name;
         // being in it is enough: the server can tell a moment later that we are its host again
         have_own |= ecps_backend.is_hosting_channel(channel.channel_id) ||
           (ecps_backend.is_channel_joined(channel.channel_id) && channel_name_of(channel.channel_id) == (reopen_own.empty() ? auto_host_target() : reopen_own));
       }
-      if (have_own) {
+      if (have_own || in_other) {
         reopen_own.clear();
       }
-      std::string own_name = reopen_own.empty() ? auto_host_target() : reopen_own;
-      if (!have_own && !left_channels.count(own_name)) {
+      if (!have_own && !in_other && !waits && !left_channels.count(own_name)) {
         auto_host_next_try = now + std::chrono::seconds(6);
         const ecps_backend_t::channel_list_info_t* kept = nullptr;
         bool listed = false;
@@ -737,18 +754,19 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       }
     }
 
-    // only one channel (besides our own) is joined by itself: where we were before an update or when the program
+    // only one channel is joined by itself: where we were before an update or when the program
     // closed comes first, the auto join one only when none of those is on the server. In another channel already,
     // or a join on its way, nothing more is joined
     auto own_channel = [](const ecps_backend_t::channel_list_info_t& channel) {
       return channel.host_session_id.i == ecps_backend.session_id.i;
     };
-    bool busy = false;
+    bool busy = !reopen_own.empty(); // ours comes back first
     for (const auto& channel : ecps_backend.available_channels) {
       if (own_channel(channel)) {
         // ours again since we joined it
         if (ecps_backend.is_channel_joined(channel.channel_id)) {
           resume_join.erase(std::remove(resume_join.begin(), resume_join.end(), channel.name), resume_join.end());
+          busy = true;
         }
         continue;
       }
@@ -998,6 +1016,12 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
           std::find(resume_join.begin(), resume_join.end(), resume_share.channel) == resume_join.end()) {
           resume_join.push_back(resume_share.channel);
         }
+      }
+      // one channel at a time: of several (versions before 1.3.29 could be in two) the one shared into, else the open one
+      std::string stays = resume_share.active ? resume_share.channel : resume_select;
+      if (resume_join.size() > 1 && std::find(resume_join.begin(), resume_join.end(), stays) != resume_join.end()) {
+        resume_join.assign(1, stays);
+        resume_select = stays;
       }
   }
 

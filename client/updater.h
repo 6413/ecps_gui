@@ -294,12 +294,43 @@ struct updater_t {
     window_animation(own_window, true);
     cleanup_windows();
   }
+  // what is seen of an update in this, the old window: the longest pause of the window and of the watched picture while
+  // the new version starts beside it, and how long after its start that was
+  struct pause_t {
+    std::chrono::steady_clock::time_point last{};
+    double longest = 0, at = 0;
+    void mark(std::chrono::steady_clock::time_point began) {
+      auto now = std::chrono::steady_clock::now();
+      auto ms = [](auto from, auto to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
+      if (last >= began && ms(last, now) > longest) {
+        longest = ms(last, now);
+        at = ms(began, last);
+      }
+      last = now;
+    }
+    std::string text() const {
+      return std::to_string((int)longest) + " ms (" + std::to_string((int)at) + " ms after the start)";
+    }
+  };
+  std::chrono::steady_clock::time_point swap_began{}, go_at{};
+  pause_t window_pause, picture_pause;
+  void picture_drawn() {
+    if (swap_began != std::chrono::steady_clock::time_point{} && !only_shares) {
+      picture_pause.mark(swap_began);
+    }
+  }
   // every frame while the new version gets ready beside this one
   void tick_swap() {
     auto now = swap.state();
+    if (swap_began != std::chrono::steady_clock::time_point{} && !only_shares) {
+      window_pause.mark(swap_began);
+    }
     if (staying) {
       if (swap.is_shown() && !only_shares) {
         // both are there for a moment, so nothing is missing in between: the picture and the voice
+        fan::print("update: longest pause in the old window while the new one started: the window " + window_pause.text() +
+          ", the watched picture " + picture_pause.text() + ", go was said after " +
+          std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(go_at - swap_began).count()) + " ms");
         Sleep(120);
         only_shares = true;
         if (stop_sound) {
@@ -361,7 +392,8 @@ struct updater_t {
     write_state();
     if (can_stay && can_stay()) {
       staying = true;
-      stay_until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      go_at = std::chrono::steady_clock::now();
+      stay_until = go_at + std::chrono::seconds(10);
       fan::print("update: this one stays in the channel until the new one shows");
       swap.go(true);
       return;

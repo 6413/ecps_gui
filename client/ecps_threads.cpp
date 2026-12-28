@@ -168,6 +168,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
 
       display_frame_count++;
       pacing_shown.mark(precise_now_ns());
+    #if defined(_WIN32)
+      updater.picture_drawn();
+    #endif
       if (display_fps_timer.elapsed() >= 1e+9) {
         render_thread_instance.displayed_fps = static_cast<float>(display_frame_count) * 1e+9 / display_fps_timer.elapsed();
         display_frame_count = 0;
