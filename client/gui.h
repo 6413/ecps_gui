@@ -279,6 +279,10 @@ struct ecps_gui_t {
         port = config["server"]["port"];
       }
     }
+    drop_down_server.load(ip, port);
+    // from before there were several: on the only server there was
+    auto_join_server = config.contains("auto_join_server") && config["auto_join_server"].is_string() ?
+      config["auto_join_server"].get<std::string>() : ip + ":" + port;
     if (std::string_view start = ecps_backend.start_server; start.rfind(':') != std::string_view::npos) {
       ip = start.substr(0, start.rfind(':'));
       port = start.substr(start.rfind(':') + 1);

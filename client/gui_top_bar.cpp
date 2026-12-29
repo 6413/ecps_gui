@@ -93,12 +93,13 @@ void render_thread_t::ecps_gui_t::update_selected_channel() {
   }
 
 void render_thread_t::ecps_gui_t::update_auto_show() {
-    if (auto_join_host.empty()) {
+    std::string auto_join = auto_join_here();
+    if (auto_join.empty()) {
       return;
     }
     std::uint32_t me = (std::uint32_t)ecps_backend.session_id.i;
     for (const auto& channel : ecps_backend.channel_info) {
-      if (ecps_backend.is_hosting_channel(channel.channel_id) || channel_name_of(channel.channel_id) != auto_join_host) {
+      if (ecps_backend.is_hosting_channel(channel.channel_id) || channel_name_of(channel.channel_id) != auto_join) {
         continue;
       }
       std::uint32_t key = (std::uint32_t)channel.channel_id.i;
@@ -251,7 +252,7 @@ void render_thread_t::ecps_gui_t::top_bar_t<Gui>::render_nav_bar(fan::vec2 area_
       fan::vec2 at = gui::get_cursor_screen_pos();
       bool clicked = gui::invisible_button("##connection_status", fan::vec2(box_width, font));
       if (gui::is_item_hovered()) {
-        std::string where = ecps_backend.ip + ":" + std::to_string(ecps_backend.port);
+        std::string where = gui.drop_down_server.current_name();
         if (!online || has_stats) {
           gui::set_mouse_cursor(gui::mouse_cursor_hand);
         }

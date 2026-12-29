@@ -339,7 +339,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_menu(con
     join_channel(channel.channel_id);
   }
   if (!mine) {
-    bool auto_join_on = gui_ptr->auto_join_host == channel.name;
+    bool auto_join_on = gui_ptr->auto_join_here() == channel.name;
     if (gui::menu_item(fan::tr("Join automatically"), {}, auto_join_on)) {
       gui_ptr->set_auto_join(auto_join_on ? std::string() : channel.name);
     }
@@ -449,9 +449,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
       if (gui::icon_button("##add_channel", icon_e::plus, fan::tr("New channel"), button)) {
         gui_ptr->new_channel_popup_requested = true;
       }
-      gui::same_line();
-      if (gui::icon_button("##connect_server", icon_e::server, fan::tr("Connect to a server"), button)) {
-        gui_ptr->drop_down_server.toggle_render_server_connect = true;
+      // a page has the one server it came from
+      if constexpr (!updater_t::from_server) {
+        gui::same_line();
+        if (gui::icon_button("##connect_server", icon_e::server, fan::tr("Servers"), button)) {
+          gui_ptr->drop_down_server.toggle_render_server_connect = true;
+        }
       }
       gui::spacing();
 
@@ -488,7 +491,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channels_content
         }
         if (ecps_backend.available_channels.empty()) {
           if (!ecps_backend.connected) {
-            if (gui::empty_state(icon_e::server, fan::tr("Not connected"), fan::tr("Connect to a server to see its channels"), fan::tr("Connect to a server"))) {
+            if (gui::empty_state(icon_e::server, fan::tr("Not connected"), fan::tr("Connect to a server to see its channels"), updater_t::from_server ? nullptr : fan::tr("Connect to a server"))) {
               gui_ptr->drop_down_server.toggle_render_server_connect = true;
             }
           }
@@ -632,7 +635,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_channel_details(
             gui::set_cursor_pos_y(header_y + header_button + gui::get_font_size() * 0.1f);
           }
           if (!ecps_backend.is_hosting_channel(gui_ptr->selected_channel_id) && !channel_name.empty()) {
-            bool auto_join_on = gui_ptr->auto_join_host == channel_name;
+            bool auto_join_on = gui_ptr->auto_join_here() == channel_name;
             if (gui::settings_switch(fan::tr("Join automatically"), &auto_join_on,
               fan::tr("Joins this channel by itself whenever its host is online, also after a restart"))) {
               gui_ptr->set_auto_join(auto_join_on ? channel_name : std::string());
@@ -2069,6 +2072,8 @@ void render_thread_t::ecps_gui_t::render() {
     if (auto* rt = get_render_thread()) {
       rt->screen_encoder.set_camera(stream_settings.share_camera, stream_settings.camera_device);
     }
+    // what is drawn from here on doesn't change under it
+    std::lock_guard<std::recursive_timed_mutex> lists(ecps_backend.lists_mutex);
     push_theme();
     render_shortcuts();
     render_update_toast();

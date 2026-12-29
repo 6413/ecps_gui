@@ -861,13 +861,13 @@ void ecps_backend_t::share_congestion_t::on_report(int percent) {
       cuts.fetch_add(1, std::memory_order_relaxed);
     }
 
-void ecps_backend_t::mark_disconnected(const char* reason) {
+void ecps_backend_t::mark_disconnected(const char* reason, bool comes_back) {
     if (!connected) {
       return;
     }
     // the channels we were in, joined again once the connection is back (connect() forgets them): without this only
     // a "Join automatically" channel came back, the rest needed a restart
-    {
+    if (comes_back) {
       std::lock_guard<std::mutex> lock(rejoin_mutex);
       // sharing: started again into the same channel once it is back (a server update restarts the server)
       if (auto* sharing = streaming_channel()) {
@@ -897,9 +897,9 @@ void ecps_backend_t::mark_disconnected(const char* reason) {
         }
       }
     }
-    lost_in_channel = !channel_info.empty();
-    lost_at_ns.store(fan::event::now());
-    lost_sound_due = true;
+    lost_in_channel = comes_back && !channel_info.empty();
+    lost_at_ns.store(comes_back ? fan::event::now() : 0);
+    lost_sound_due = comes_back;
     notify_sounds.quiet_people(std::chrono::seconds(6)); // everyone comes back at the same time
     connected = false;
     tcp_secure_ready = false;
@@ -1215,9 +1215,12 @@ void ecps_backend_t::forget_password(const std::string& channel_name) {
   }
 
 void ecps_backend_t::forget_channel(Protocol_ChannelID_t channel_id) {
-    channel_info.erase(std::remove_if(channel_info.begin(), channel_info.end(),
-      [&](const auto& channel) { return channel.channel_id.i == channel_id.i; }), channel_info.end());
-    channel_sessions.erase(channel_id.i);
+    {
+      auto lock = change_lists();
+      channel_info.erase(std::remove_if(channel_info.begin(), channel_info.end(),
+        [&](const auto& channel) { return channel.channel_id.i == channel_id.i; }), channel_info.end());
+      channel_sessions.erase(channel_id.i);
+    }
     {
       std::lock_guard<std::mutex> lock(chat_mutex);
       chat_messages.erase((std::uint32_t)channel_id.i);
@@ -1475,7 +1478,10 @@ bool ecps_backend_t::is_viewing_any_channel() const {
 void ecps_backend_t::channel_added(Protocol_ChannelID_t channel_id, channel_info_t ci) {
     ci.channel_id = channel_id;
     ci.joined_at.start();
-    channel_info.emplace_back(std::move(ci));
+    {
+      auto lock = change_lists();
+      channel_info.emplace_back(std::move(ci));
+    }
     voice_probes.set((std::uint32_t)channel_id.i, 0, 5);
     chat_probes.set((std::uint32_t)channel_id.i, 0,
       Protocol_MessageTraits::retries<ProtocolUDP::C2S_t::Channel_Chat_Probe_t>());

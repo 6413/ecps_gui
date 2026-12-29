@@ -256,7 +256,7 @@ void render_thread_t::ecps_gui_t::render_channel_password_controls(ecps_backend_
       std::string name = channel_manage_rename_input;
       write_to_config("channel_title", name);
       // the channel "Open automatically" opens was renamed: it keeps opening it under the new name
-      if (!auto_host_name.empty() && ecps_backend_t::channel_title_of(current_name) == auto_host_name) {
+      if (auto_opens_here() && !auto_host_name.empty() && ecps_backend_t::channel_title_of(current_name) == auto_host_name) {
         auto_host_name = ecps_backend_t::channel_title_of(name);
         write_to_config("auto_host_name", auto_host_name);
       }
@@ -517,12 +517,20 @@ void render_thread_t::ecps_gui_t::save_passwords_if_changed() {
 
 void render_thread_t::ecps_gui_t::set_auto_join(const std::string& host_name) {
     // one channel opens by itself, somebody's or ours: the last one chosen
+    if (!host_name.empty()) {
+      auto_join_server = ecps_backend.server_key();
+      write_to_config("auto_join_server", auto_join_server);
+    }
     one_channel::choose_join(host_name, auto_join_host, auto_host);
     write_to_config("auto_join", auto_join_host);
     write_to_config("auto_host", auto_host);
   }
 
 void render_thread_t::ecps_gui_t::set_auto_host(const std::string& channel_name, bool on) {
+    if (on) {
+      auto_join_server = ecps_backend.server_key();
+      write_to_config("auto_join_server", auto_join_server);
+    }
     one_channel::choose_host(on, auto_join_host, auto_host);
     write_to_config("auto_host", auto_host);
     write_to_config("auto_join", auto_join_host);
@@ -543,7 +551,7 @@ std::string render_thread_t::ecps_gui_t::auto_host_target() const {
   }
 
 bool render_thread_t::ecps_gui_t::auto_host_is(const std::string& channel_name) const {
-    if (!auto_host) {
+    if (!auto_host_here()) {
       return false;
     }
     return ecps_backend_t::channel_title_of(channel_name) == auto_host_target();
@@ -567,11 +575,32 @@ void render_thread_t::ecps_gui_t::remember_last_channel(const std::string& name)
     write_to_config("last_channel", name);
   }
 
+void render_thread_t::ecps_gui_t::forget_other_server() {
+    std::string server = ecps_backend.server_key();
+    if (server == channels_server) {
+      return;
+    }
+    if (!std::exchange(channels_server, server).empty()) {
+      resume_join.clear();
+      resume_select.clear();
+      resume_ids.clear();
+      resume_share.active = false;
+      reopen_own.clear();
+      left_channels.clear();
+      auto_shown.clear();
+      auto_host_next_try = {};
+      last_channel_queued = true;
+      remember_last_channel(std::string());
+      selected_channel_id = (std::uint16_t)-1;
+    }
+  }
+
 void render_thread_t::ecps_gui_t::update_auto_join() {
     // the new version is in our channel already and its host: "Open automatically" opened a second one for us
     if (updater.staying) {
       return;
     }
+    forget_other_server();
     // one who came by a stream link is there for that stream: no other channel is joined, nor is this one kept as the last
     if (ecps_backend.came_by_link()) {
       if (auto channel = ecps_backend.take_link_channel()) {
@@ -639,7 +668,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
     if (!reopen_own.empty() && (left_channels.count(reopen_own) || std::chrono::steady_clock::now() > reopen_own_until)) {
       reopen_own.clear();
     }
-    if (auto_join_host.empty() && resume_join.empty() && resume_select.empty() && !auto_host && reopen_own.empty()) {
+    if (auto_join_here().empty() && resume_join.empty() && resume_select.empty() && !auto_host_here() && reopen_own.empty()) {
       return;
     }
     // a channel asked for its password: no joins without it meanwhile, their failures would cancel the one with it
@@ -679,12 +708,12 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
 
     // Our own channel, "Open automatically": once the server's list is here, joined back when it still has it (it
     // keeps a channel its host left), made again when it doesn't. Not while an update's own resume does the same
-    if ((auto_host || !reopen_own.empty()) && !joins_beside && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
+    if ((auto_host_here() || !reopen_own.empty()) && !joins_beside && ecps_backend.channel_list_received && !(resume_share.active && resume_share.own) && now >= auto_host_next_try) {
       std::string own_name = reopen_own.empty() ? auto_host_target() : reopen_own;
       // only one channel at a time: not while in another, or going back to one the server has. Nor after one was left by hand
       bool waits = reopen_own.empty() && !left_channels.empty();
       for (const auto& channel : ecps_backend.available_channels) {
-        bool goes_there = channel.name == auto_join_host || std::find(resume_join.begin(), resume_join.end(), channel.name) != resume_join.end();
+        bool goes_there = channel.name == auto_join_here() || std::find(resume_join.begin(), resume_join.end(), channel.name) != resume_join.end();
         waits |= channel.name != own_name && !left_channels.count(channel.name) && goes_there && reopen_own.empty();
       }
       bool have_own = false, in_other = false;
@@ -726,7 +755,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
         else if (listed && now < resume_wait_until - std::chrono::seconds(20)) {
           auto_host_next_try = now + std::chrono::milliseconds(300);
         }
-        else if (auto_host && (reopen_own.empty() || !listed)) {
+        else if (auto_host_here() && (reopen_own.empty() || !listed)) {
           // made again under the name it had (the new-channel name may be another channel's)
           backend_queue([this, own_name]() -> fan::event::task_t {
             ecps_backend.own_channel_title = own_name;
@@ -797,7 +826,7 @@ void render_thread_t::ecps_gui_t::update_auto_join() {
       }
     }
     if (!pick && (resume_join.empty() || now >= resume_wait_until)) {
-      pick = find_joinable(auto_join_host);
+      pick = find_joinable(auto_join_here());
     }
     if (!busy && pick) {
       auto_join_tried[pick->name] = now;
@@ -1741,62 +1770,209 @@ void render_thread_t::ecps_gui_t::render_watch_picker(f32_t width) {
 
 // ---- gui/server_dialog.h
 
-void render_thread_t::ecps_gui_t::drop_down_server_t::render() {
+void render_thread_t::ecps_gui_t::drop_down_server_t::load(const std::string& ip, const std::string& port) {
       auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, drop_down_server);
+      if (gui_ptr->config.contains("servers") && gui_ptr->config["servers"].is_array()) {
+        for (const auto& entry : gui_ptr->config["servers"]) {
+          if (entry.is_object()) {
+            server_list::put(servers, {entry.value("name", std::string()), entry.value("ip", std::string()), entry.value("port", std::string())});
+          }
+        }
+      }
+      // the one from before there was a list, or picked by an older version since: does nothing when it is there
+      server_list::put(servers, {{}, ip, port});
+    }
 
-      bool contains_server = gui_ptr->config.contains("server");
-      static std::string ip = contains_server && gui_ptr->config["server"].contains("ip") ? gui_ptr->config["server"]["ip"] : "";
-      static std::string port = contains_server && gui_ptr->config["server"].contains("port") ? gui_ptr->config["server"]["port"] : "";
+void render_thread_t::ecps_gui_t::drop_down_server_t::save() {
+      fan::json list = fan::json::array();
+      for (const auto& server : servers) {
+        list.push_back({{"name", server.name}, {"ip", server.ip}, {"port", server.port}});
+      }
+      OFFSETLESS(this, ecps_gui_t, drop_down_server)->write_to_config("servers", list);
+    }
 
-      fan::json server_json = gui_ptr->config.contains("server") ? gui_ptr->config["server"] : fan::json();
+std::string render_thread_t::ecps_gui_t::drop_down_server_t::current_name() const {
+      std::string key = ecps_backend.server_key();
+      int i = server_list::find(servers, key);
+      return i == -1 || servers[i].name.empty() ? key : servers[i].name;
+    }
 
-      if (std::exchange(toggle_render_server_connect, false)) {
+void render_thread_t::ecps_gui_t::drop_down_server_t::switch_to(const server_list::server_t& server) {
+      auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, drop_down_server);
+      fan::json saved = fan::json::object();
+      saved["ip"] = server.ip;
+      saved["port"] = server.port;
+      gui_ptr->write_to_config("server", saved);
+      if (ecps_backend.connected && server.key() == ecps_backend.server_key()) {
+        return;
+      }
+      ecps_backend.forget_opened_link(); // its channel is on the server that is left
+      gui_ptr->backend_queue([server]() -> fan::event::task_t {
+        auto connected = co_await ecps_expected(ecps_backend.switch_server(server.ip, (std::uint16_t)server_list::port_of(server.port)));
+        if (!connected || !*connected) {
+          // not when yet another one was picked meanwhile
+          if (ecps_backend.server_key() == server.key() && !ecps_backend.connected) {
+            gui::notify("Could not connect to the server", gui::notice_e::problem, server.title());
+          }
+          co_return;
+        }
+        if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
+          co_return;
+        }
+        (void)co_await ecps_expected(ecps_backend.request_channel_list());
+      });
+    }
+
+void render_thread_t::ecps_gui_t::drop_down_server_t::render() {
+      if (std::exchange(toggle_render_server_connect, false) && !updater_t::from_server) {
+        view = servers.empty() ? view_e::form : view_e::list;
+        at = -1;
+        input = {};
         gui::open_dialog("##server_connect");
       }
-      if (gui::begin_dialog("##server_connect", icon_e::server, fan::tr("Connect to a server"))) {
-        // each name right over its field
-        gui::push_item_width(-1.f);
-        gui::text_disabled(fan::tr("Address"));
-        gui::input_text("##ip", &ip);
-        gui::text_disabled(fan::tr("Port"));
-        gui::input_text("##port", &port, gui::input_text_flags_chars_decimal);
-        gui::pop_item_width();
-        // a port is a number from 1 to 65535, anything else ended the program
-        unsigned port_number = 0;
-        auto [end, failed] = std::from_chars(port.data(), port.data() + port.size(), port_number);
-        bool valid = !ip.empty() && failed == std::errc() && end == port.data() + port.size() && port_number > 0 && port_number < 65536;
-        auto answer = gui::dialog_buttons(fan::tr("Connect"), fan::tr("Cancel"), valid);
-        if (answer == gui::dialog_answer_e::yes) {
-          {
-            if (ip.size()) {
-              server_json["ip"] = ip;
-            }
-            if (port.size()) {
-              server_json["port"] = port;
-            }
-            if (ip.size() && port.size()) {
-              ecps_backend.ip = ip;
-              ecps_backend.port = std::stoul(port);
-              gui_ptr->backend_queue([=]() -> fan::event::task_t {
-                auto connected = co_await ecps_expected(ecps_backend.connect(ip, string_to_number(port)));
-                if (!connected || !*connected) {
-                  gui::notify("Could not connect to the server", gui::notice_e::problem, ip + ":" + port);
-                  co_return;
-                }
-                if (auto logged = co_await ecps_expected(ecps_backend.login()); !logged) {
-                  co_return;
-                }
-                (void)co_await ecps_expected(ecps_backend.request_channel_list());
-                });
-            }
-          }
+      const char* title = view == view_e::list ? "Servers" : view == view_e::remove ? "Remove this server from the list?" :
+        servers.empty() ? "Connect to a server" : at == -1 ? "Add a server" : "Edit the server";
+      std::string text;
+      if (view == view_e::list && !ecps_backend.channel_info.empty()) {
+        text = fan::tr("Picking another server leaves the channel you are in");
+      }
+      else if (view == view_e::remove && at < (int)servers.size()) {
+        text = servers[at].title();
+      }
+      if (!gui::begin_dialog("##server_connect", icon_e::server, fan::tr(title), text, view == view_e::remove)) {
+        return;
+      }
+      switch (view) {
+      case view_e::list: render_list(); break;
+      case view_e::form: render_form(); break;
+      case view_e::remove: render_remove(); break;
+      }
+      gui::end_dialog();
+    }
 
-          gui_ptr->write_to_config("server", server_json);
+void render_thread_t::ecps_gui_t::drop_down_server_t::render_list() {
+      f32_t font = gui::get_font_size();
+      f32_t button = gui::get_frame_height();
+      f32_t gap = gui::get_style().ItemSpacing.x;
+      f32_t row = font * 2.7f;
+      f32_t between = gui::get_style().ItemSpacing.y;
+      std::string current = ecps_backend.server_key();
+      int picked = -1;
+      // more than six are scrolled
+      if (gui::begin_child("##servers", fan::vec2(0.f, std::min<std::size_t>(servers.size(), 6) * (row + between)))) {
+        f32_t width = gui::get_content_region_avail().x - (button + gap) * 2.f;
+        for (int i = 0; i < (int)servers.size(); ++i) {
+          const auto& server = servers[i];
+          bool is_current = server.key() == current;
+          gui::push_id(i);
+          fan::vec2 pos = gui::get_cursor_pos();
+          fan::vec2 screen = gui::get_cursor_screen_pos();
+          if (gui::selectable("##server", is_current, 0, fan::vec2(width, row))) {
+            picked = i;
+          }
+          auto* list = gui::get_window_draw_list();
+          f32_t left = font * 1.5f;
+          if (is_current) {
+            list->add_circle_filled(screen + fan::vec2(font * 0.75f, row * 0.5f), font * 0.22f, ecps_backend.connected ? 0xff60d060u : 0xff30b0ffu, 12);
+          }
+          list->add_text(screen + fan::vec2(left, row * 0.5f - font * 1.1f), 0xffffffffu, gui::fit_title(server.title(), width - left).c_str());
+          list->add_text(screen + fan::vec2(left, row * 0.5f + font * 0.1f), 0xffa0a0a0u, gui::fit_title(server.key(), width - left).c_str());
+
+          gui::set_cursor_pos(pos + fan::vec2(width + gap, (row - button) * 0.5f));
+          if (gui::icon_button("##edit_server", icon_e::edit, fan::tr("Edit"), button)) {
+            view = view_e::form;
+            at = i;
+            input = server;
+          }
+          gui::set_cursor_pos(pos + fan::vec2(width + gap * 2.f + button, (row - button) * 0.5f));
+          gui::begin_disabled(is_current);
+          if (gui::icon_button("##remove_server", icon_e::trash, is_current ? fan::tr("You are on this server, pick another one first") : fan::tr("Remove"), button)) {
+            view = view_e::remove;
+            at = i;
+          }
+          gui::end_disabled();
+          gui::set_cursor_pos(pos + fan::vec2(0.f, row + between));
+          gui::pop_id();
         }
-        if (answer != gui::dialog_answer_e::none) {
+        gui::dummy(fan::vec2(0.f, 0.f));
+      }
+      gui::end_child();
+
+      auto answer = gui::dialog_buttons(fan::tr("Add a server"), fan::tr("Close"));
+      if (picked != -1) {
+        switch_to(servers[picked]);
+        gui::close_current_popup();
+      }
+      else if (answer == gui::dialog_answer_e::yes) {
+        view = view_e::form;
+        at = -1;
+        input = {};
+      }
+      else if (answer == gui::dialog_answer_e::no) {
+        gui::close_current_popup();
+      }
+    }
+
+void render_thread_t::ecps_gui_t::drop_down_server_t::render_form() {
+      // each name right over its field
+      gui::push_item_width(-1.f);
+      gui::text_disabled(fan::tr("Name"));
+      gui::input_text("##server_name", &input.name);
+      gui::text_disabled(fan::tr("Address"));
+      gui::input_text("##ip", &input.ip);
+      gui::text_disabled(fan::tr("Port"));
+      gui::input_text("##port", &input.port, gui::input_text_flags_chars_decimal);
+      gui::pop_item_width();
+
+      server_list::server_t server = input;
+      bool valid = server_list::tidy(server);
+      int same = valid ? server_list::find(servers, server.key()) : -1;
+      if (same != -1 && same != at) {
+        gui::text_wrapped_disabled(fan::tr("This server is in the list already"));
+        valid = false;
+      }
+      bool first = servers.empty();
+      auto answer = gui::dialog_buttons(fan::tr(first ? "Connect" : "Save"), fan::tr("Cancel"), valid);
+      if (answer == gui::dialog_answer_e::yes) {
+        auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, drop_down_server);
+        std::string before = at == -1 ? std::string() : servers[at].key();
+        server_list::put(servers, server, at);
+        save();
+        // the same server at another address: the channel that opens by itself goes along, and so do we
+        if (!before.empty() && before != server.key()) {
+          if (gui_ptr->auto_join_server == before) {
+            gui_ptr->auto_join_server = server.key();
+            gui_ptr->write_to_config("auto_join_server", gui_ptr->auto_join_server);
+          }
+          if (before == ecps_backend.server_key()) {
+            switch_to(server);
+          }
+        }
+        if (first) {
+          switch_to(server);
           gui::close_current_popup();
         }
-        gui::end_dialog();
+        view = view_e::list;
+      }
+      else if (answer == gui::dialog_answer_e::no) {
+        if (first) {
+          gui::close_current_popup();
+        }
+        else {
+          view = view_e::list;
+        }
+      }
+    }
+
+void render_thread_t::ecps_gui_t::drop_down_server_t::render_remove() {
+      auto answer = gui::dialog_buttons(fan::tr("Remove"), fan::tr("Cancel"), true, true);
+      if (answer == gui::dialog_answer_e::yes && at >= 0 && at < (int)servers.size()) {
+        servers.erase(servers.begin() + at);
+        save();
+      }
+      if (answer != gui::dialog_answer_e::none) {
+        view = view_e::list;
+        at = -1;
       }
     }
 

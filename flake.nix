@@ -8,7 +8,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/0bb2eedc20e4739f29e8045034f2828ad7054f8f";
 
     # fan engine and the header-only repos its install.sh would clone
-    fan = { url = "github:6413/fan/a2c220aee0bef715ce49bc98f8fb0c378fed148f"; flake = false; };
+    fan = { url = "github:6413/fan/d6cc6cfee76894fbc869331f816076f59e9a871f"; flake = false; };
     WITCH = { url = "github:7244/WITCH/361b7c762417c7de5b5083e2bb2dad0a84121fba"; flake = false; };
     BCOL = { url = "github:7244/BCOL/48de3320c1de4e34f908b5546330e73e33953fbf"; flake = false; };
     BLL = { url = "github:7244/BLL/06ae42a7d8ec242a0fe5dd28d07bde3c4e52dd3a"; flake = false; };
@@ -48,6 +48,10 @@
         # what the update check should compare, the changes are only in that one build
         ecpsRev = self.rev or (pkgs.lib.removeSuffix "-dirty" (self.dirtyRev or "unknown"));
         fanRev = inputs.fan.rev or "unknown";
+        # 0 for a build with uncommitted changes: that one starts itself, never an update made in the app
+        # (asked from dirtyRev: without a lock file Nix leaves rev out of a clean one too)
+        ecpsTime = if self ? dirtyRev then 0 else self.lastModified or 0;
+        fanTime = inputs.fan.lastModified or 0;
         lunasvgSrc = inputs.lunasvg;
         box2dSrc = inputs.box2d;
         vulkanHeadersSrc = inputs.VulkanHeaders;

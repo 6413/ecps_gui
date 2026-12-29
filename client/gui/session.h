@@ -138,6 +138,15 @@
   std::uint32_t username_seen_seq = 0;
 
   std::string auto_join_host;
+  // config "auto_join_server": the server ("ip:port") the channel that opens by itself is on, somebody's or ours. On
+  // another one nothing opens, it may have a channel of the same name
+  std::string auto_join_server;
+  bool auto_opens_here() const { return auto_join_server == ecps_backend.server_key(); }
+  std::string auto_join_here() const { return auto_opens_here() ? auto_join_host : std::string(); }
+  bool auto_host_here() const { return auto_host && auto_opens_here(); }
+  // another server was picked: the channels to go back to were on the last one
+  std::string channels_server;
+  void forget_other_server();
   // config "last_channel": the channel (not our own) we were in when the program closed, joined first on the next
   // start, before the auto join one. Set when a channel is joined, cleared when it is left by hand
   std::string last_channel;

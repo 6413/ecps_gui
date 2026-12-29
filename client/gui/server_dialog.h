@@ -1,4 +1,4 @@
-// Part of ecps_gui_t, included inside the struct by gui.h: the server connect dialog and the stream settings the panel edits.
+// Part of ecps_gui_t, included inside the struct by gui.h: the list of servers and the stream settings the panel edits.
 
   struct drop_down_server_t {
 #undef This
@@ -7,6 +7,21 @@
     void render();
 
     bool toggle_render_server_connect = false;
+
+    // config "servers": [{"name", "ip", "port"}]. "server" is the one of them connected to at the start, the last one picked
+    std::vector<server_list::server_t> servers;
+    void load(const std::string& ip, const std::string& port);
+    void save();
+    void switch_to(const server_list::server_t& server);
+    // the name it has in the list, else its address
+    std::string current_name() const;
+
+    enum class view_e { list, form, remove } view = view_e::list;
+    int at = -1; // the one in the form or asked about, -1 a new one
+    server_list::server_t input;
+    void render_list();
+    void render_form();
+    void render_remove();
   }drop_down_server;
 
   struct stream_settings_t {

@@ -211,6 +211,7 @@ ecps_backend_t::ecps_backend_t() {
         });
         if (other_join) {
           auto request = base.ID;
+          auto lock = backend.change_lists();
           backend.channel_info.erase(std::remove_if(backend.channel_info.begin(), backend.channel_info.end(),
             [&](const auto& entry) { return entry.join_request_id == request; }), backend.channel_info.end());
           break;
@@ -289,7 +290,10 @@ ecps_backend_t::ecps_backend_t() {
       info.host_session_id = channel_info->HostSessionID;
       channels.push_back(info);
     }
-    backend.available_channels = std::move(channels);
+    {
+      auto lock = backend.change_lists();
+      backend.available_channels = std::move(channels);
+    }
     backend.channel_list_received = true;
   };
 
@@ -352,6 +356,7 @@ ecps_backend_t::ecps_backend_t() {
             auto left = backend.left_at_ns.find(s.username);
             if (left != backend.left_at_ns.end()) {
               if (now - left->second < backend.came_back_window_ns) {
+                auto lock = backend.change_lists();
                 backend.came_back_ns[s.username] = now;
               }
               backend.left_at_ns.erase(left);
@@ -360,7 +365,10 @@ ecps_backend_t::ecps_backend_t() {
         }
       }
     }
-    backend.channel_sessions[channel_id.i] = std::move(sessions);
+    {
+      auto lock = backend.change_lists();
+      backend.channel_sessions[channel_id.i] = std::move(sessions);
+    }
     {
       std::unordered_set<std::uint32_t> present;
       for (const auto& [id, list] : backend.channel_sessions) {

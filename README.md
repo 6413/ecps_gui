@@ -22,6 +22,12 @@ With Nix (any distro, NixOS included):
 nix run github:6413/ecps_gui
 ```
 
+Or installed, `ecps` then starts it. Updates made in the app stay, no need to upgrade the profile:
+
+```bash
+nix profile add github:6413/ecps_gui
+```
+
 On Arch and the distros built on it (Manjaro, EndeavourOS, CachyOS), as a pacman package:
 
 ```bash

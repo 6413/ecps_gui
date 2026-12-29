@@ -9,7 +9,8 @@
 //    `nix build` of the flake runs in the background, and when it finishes the client re-executes the new
 //    build, with the newest fan, by itself a second or so after it finishes, no reopening. The result is linked as
 //    ecps_update_result next to the settings, which keeps the build from being garbage collected.
-//    Progress is written to ecps_update.log
+//    Progress is written to ecps_update.log. The next start of the installed one opens that newer build
+//    (nix/start.sh), so an update also stays when ECPS was installed with `nix profile add`
 //  - Windows: the newest GitHub release (prereleases too) is compared with ecps_version. Update downloads its
 //    .7z/.zip with the curl.exe and tar.exe Windows has, copies the client folder over the folder this exe is in
 //    (the user's own files like config.json are kept), and restarts. The running exe can't be overwritten, so it is

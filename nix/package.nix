@@ -57,6 +57,9 @@
   # git commits of ecpsSrc and fanSrc, written to build-info for the update check
   ecpsRev ? "unknown",
   fanRev ? "unknown",
+  # when those commits were made, in seconds: nix/start.sh sees from them which build is newer. 0: not known
+  ecpsTime ? 0,
+  fanTime ? 0,
 }:
 
 let
@@ -213,19 +216,12 @@ clangStdenv.mkDerivation {
     # the piano the host plays a viewer's MIDI keyboard with, found through ECPS_PIANO_DIR below
     ln -s ${piano} $share/steinway-keys
     # which commits this build is from, the in-app update check compares them with the latest on GitHub
-    printf 'ecps=%s\nfan=%s\n' "${ecpsRev}" "${fanRev}" > $share/build-info
+    printf 'ecps=%s\nfan=%s\necps_time=%s\nfan_time=%s\n' "${ecpsRev}" "${fanRev}" \
+      "${toString ecpsTime}" "${toString fanTime}" > $share/build-info
     install -Dm644 fan/icons/ecps_logo.png $out/share/icons/hicolor/256x256/apps/ecps.png
 
-    # fan loads assets relative to the working directory and writes its settings
-    # there, so run from a writable per-user dir that links the read-only assets
-    cat > $out/bin/ecps <<EOF
-    #!${stdenv.shell}
-    dir="\''${XDG_DATA_HOME:-\$HOME/.local/share}/ecps"
-    mkdir -p "\$dir"
-    for f in $share/*; do ln -sfn "\$f" "\$dir/"; done
-    cd "\$dir"
-    exec $out/libexec/ecps "\$@"
-    EOF
+    # runs it from the user's own folder, or the update made in the app when that is newer
+    sed -e "s|@shell@|${stdenv.shell}|" -e "s|@out@|$out|g" ecps_gui/nix/start.sh > $out/bin/ecps
     chmod +x $out/bin/ecps
     # the file picker (send file) is a GTK file chooser, which aborts without its gsettings schemas
     wrapProgram $out/bin/ecps \

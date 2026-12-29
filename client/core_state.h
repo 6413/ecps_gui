@@ -25,6 +25,7 @@ using namespace fan::graphics;
 #include "notify_sounds.h"
 #include "arrivals.h"
 #include "one_channel.h"
+#include "server_list.h"
 
 // the gui fonts and their size are in fan's settings (Graphics), saved in fan_settings.json
 fan::graphics::gui::settings_menu_t* fan_settings_menu();

@@ -22,3 +22,4 @@ done
 bad=0; for j in $jobs; do wait $j || bad=1; done; [ $bad = 0 ]
 $cxx -fsanitize=address,undefined "$out"/*.o -o "$out/tests" -lcrypto
 "$out/tests" "$here" "$@"
+bash "$here/nix_start.sh"

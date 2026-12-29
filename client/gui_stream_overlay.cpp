@@ -896,6 +896,9 @@ void render_thread_t::ecps_gui_t::render_stream_empty_hint(fan::vec2 area) {
       gui::pop_id();
       return;
     }
+    if (action != 2 && updater_t::from_server) {
+      return; // a page has the one server it came from, it goes on trying by itself
+    }
     const char* label = action == 2 ? fan::tr("Show the channels") : fan::tr("Connect to a server");
     f32_t width = gui::calc_text_size(label).x + gui::get_style().FramePadding.x * 2.f;
     gui::set_cursor_pos_x((area.x - width) / 2);

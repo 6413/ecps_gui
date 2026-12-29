@@ -384,7 +384,38 @@ inline struct ecps_backend_t {
     }
   }
 
+  std::string server_key() const { return ip.empty() ? std::string() : ip + ":" + std::to_string(port); }
+
+  // Another server, picked by hand: this one is left, nothing of it (its channel, a share, the voice chat) comes back there
+  fan::event::runv_t<bool> switch_server(std::string to_ip, uint16_t to_port) {
+    if (to_ip != ip || to_port != port) {
+      mark_disconnected("another server was picked", false);
+      share_comes_back.store(false);
+      lost_sound_due = false;
+      std::lock_guard<std::mutex> lock(rejoin_mutex);
+      rejoin_after_reconnect.clear();
+      own_after_reconnect.clear();
+      reshare_after_reconnect.clear();
+    }
+    co_return co_await connect(to_ip, to_port);
+  }
+
+  // one try at a time: the supervisor waits for one that is on its way, and a later one takes the place of it
+  std::uint32_t connect_try = 0;
+  bool connecting = false;
+
   fan::event::runv_t<bool> connect(const std::string& ip, uint16_t port) {
+    struct trying_t {
+      ecps_backend_t& backend;
+      std::uint32_t nr;
+      bool is_last() const { return backend.connect_try == nr; }
+      ~trying_t() {
+        if (is_last()) {
+          backend.connecting = false;
+        }
+      }
+    } trying{*this, ++connect_try};
+    connecting = true;
     // chat is kept by channel id, and every server numbers its channels from the start: another server's channel 2
     // would show this one's messages. A reconnect to the same server keeps them (its history repeats them anyway)
     if (ip != this->ip || port != this->port) {
@@ -395,8 +426,11 @@ inline struct ecps_backend_t {
       chat_revision.fetch_add(1);
       lost_at_ns.store(0); // another server: nothing of the last one stays on screen
     }
-    this->ip = ip;
-    this->port = port;
+    {
+      auto lock = change_lists(); // the window reads the address too
+      this->ip = ip;
+      this->port = port;
+    }
 
     connected = false;
     tcp_secure_ready = false;
@@ -406,9 +440,12 @@ inline struct ecps_backend_t {
     task_udp_listen = {};
 
     pending_requests.clear();
-    channel_info.clear();
-    available_channels.clear();
-    channel_sessions.clear();
+    {
+      auto lock = change_lists();
+      channel_info.clear();
+      available_channels.clear();
+      channel_sessions.clear();
+    }
     arrivals.clear();
     channel_list_received = false;
     session_id = {};
@@ -427,7 +464,7 @@ inline struct ecps_backend_t {
       task_supervisor = supervise();
     }
     tcp_client.reset();
-    if (int connect_status = co_await tcp_client.connect(ip, port); connect_status != 0) {
+    if (int connect_status = co_await tcp_client.connect(ip, port); connect_status != 0 || !trying.is_last()) {
       co_return false;
     }
 
@@ -616,7 +653,8 @@ inline struct ecps_backend_t {
     }
     co_return true;
   }
-  void mark_disconnected(const char* reason);
+  // comes_back: where we were is gone back to once the connection is there again
+  void mark_disconnected(const char* reason, bool comes_back = true);
   // the new version takes over this one's session: the server is let go of, and not connected to again
   bool left_for_good = false;
   void leave_for_good();
@@ -657,6 +695,9 @@ inline struct ecps_backend_t {
           username_retry_at = 0;
           task_username_retry = send_set_username(desired_username);
         }
+        continue;
+      }
+      if (connecting) {
         continue;
       }
       if (!co_await connect(ip, port)) {
@@ -1516,6 +1557,13 @@ inline struct ecps_backend_t {
     fan::time::timer joined_at;
     int flag = 0;
   };
+  // The window draws from channel_info, available_channels, channel_sessions, came_back_ns, ip and port with this held, for all of
+  // its contents. The network thread takes it only while it changes them, with no other lock held and no co_await inside,
+  // and goes on without it when the window stands still (a file dialog): the connection must not wait for that
+  std::recursive_timed_mutex lists_mutex;
+  std::unique_lock<std::recursive_timed_mutex> change_lists() {
+    return std::unique_lock<std::recursive_timed_mutex>(lists_mutex, std::chrono::milliseconds(100));
+  }
   std::vector<channel_info_t> channel_info;
   // joins written to the server but not yet in channel_info: a second join of the same channel meanwhile is not sent
   std::vector<std::uint32_t> joins_on_the_way;
