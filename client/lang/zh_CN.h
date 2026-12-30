@@ -407,6 +407,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"WATCHING", "观看"},
   {"Stats over the picture", "在画面上显示统计信息"},
   {"Drag the box to move it", "拖动方框即可移动"},
+  {"Width x height, for example 1600x900", "宽 x 高，例如 1600x900"},
   {"FPS and bitrate are drawn over the picture", "在画面上显示 FPS 和码率"},
   {"Always show the bottom bar", "始终显示底部工具栏"},
   {"Off: it hides unless the mouse is near the bottom", "关闭时，只有鼠标移到底部附近才会出现"},

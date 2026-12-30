@@ -407,6 +407,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"WATCHING", "KATSELU"},
   {"Stats over the picture", "Tilastot kuvan päällä"},
   {"Drag the box to move it", "Vedä laatikkoa siirtääksesi sitä"},
+  {"Width x height, for example 1600x900", "Leveys x korkeus, esimerkiksi 1600x900"},
   {"FPS and bitrate are drawn over the picture", "FPS ja bittinopeus piirretään kuvan päälle"},
   {"Always show the bottom bar", "Näytä alapalkki aina"},
   {"Off: it hides unless the mouse is near the bottom", "Pois: se piiloutuu, ellei hiiri ole lähellä alareunaa"},

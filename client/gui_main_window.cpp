@@ -1253,7 +1253,8 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_encoder_row(rend
         const auto& config = rt->screen_encoder.config_;
         for (int i = 0; i < (int)encoder_names.size(); ++i) {
           const std::string& name = encoder_names[i];
-          if (in_use.empty() ? codec_of(name) == config.codec && name.starts_with("lib") == config.software_only : name == in_use) {
+          if (in_use.empty() ? codec_of(name) == config.codec && name.starts_with("lib") == config.software_only :
+            name == in_use || name + "_gpu" == in_use) {
             gui_ptr->stream_settings.selected_encoder = i;
             break;
           }

@@ -7,6 +7,10 @@
     uint32_t last_applied_width = 0;
     uint32_t last_applied_height = 0;
 
+    // "Custom" was picked: the box for a size of one's own is shown
+    bool custom_open = false;
+    std::string custom_text;
+
     void render_resolution_controls(bool with_aspect = true);
 
     // the aspect row alone, for the Advanced fold under the resolution it filters
@@ -19,6 +23,8 @@
 
   private:
     void render_aspect_row();
+
+    void render_custom_row();
 
     std::vector<resolution_system_t::resolution_t> get_filtered_resolutions();
 

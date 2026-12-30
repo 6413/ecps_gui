@@ -64,6 +64,7 @@ void render_thread_t::ecps_gui_t::resolution_gui_controls_t::render_resolution_c
             gui::push_id(i);
             if (gui::selectable(res_cstrings[i], i == selected_resolution)) {
               selected_resolution = i;
+              custom_open = false;
               apply_resolution(available_resolutions[i]);
             }
             if (i == selected_resolution) {
@@ -71,9 +72,46 @@ void render_thread_t::ecps_gui_t::resolution_gui_controls_t::render_resolution_c
             }
             gui::pop_id();
           }
+          if (gui::selectable((std::string(fan::tr("Custom")) + "##custom_resolution").c_str(), custom_open)) {
+            custom_open = true;
+            custom_text = std::to_string(current_width) + "x" + std::to_string(current_height);
+          }
           gui::end_combo();
         }
       });
+      if (custom_open) {
+        render_custom_row();
+      }
+    }
+
+// A size of one's own, taken when the box is left or with enter. What can't be read as a size changes nothing
+void render_thread_t::ecps_gui_t::resolution_gui_controls_t::render_custom_row() {
+      gui::settings_row(fan::tr("Custom"), [&] {
+        gui::input_text("##custom_resolution_size", &custom_text);
+        if (!gui::is_item_deactivated_after_edit()) {
+          return;
+        }
+        int numbers[2] = {}, count = 0;
+        bool in_number = false;
+        for (char c : custom_text) {
+          bool digit = c >= '0' && c <= '9';
+          if (digit && !in_number && ++count > 2) {
+            return;
+          }
+          if (digit) {
+            numbers[count - 1] = std::min(numbers[count - 1] * 10 + (c - '0'), 100000);
+          }
+          in_number = digit;
+        }
+        if (count != 2) {
+          return;
+        }
+        // the limits a saved size has to be in (gui_session.cpp), and even: the encoders take no other
+        int width = std::clamp(numbers[0], 160, 7680) & ~1, height = std::clamp(numbers[1], 120, 4320) & ~1;
+        custom_text = std::to_string(width) + "x" + std::to_string(height);
+        apply_preset_resolution(width, height);
+      });
+      settings_hint(fan::tr("Width x height, for example 1600x900"));
     }
 
 void render_thread_t::ecps_gui_t::resolution_gui_controls_t::apply_preset_resolution(int width, int height) {
@@ -538,13 +576,13 @@ void render_thread_t::ecps_gui_t::render_video_choice() {
       std::string codec_name = used.find("av1") != std::string::npos ? "AV1"
         : (used.find("265") != std::string::npos || used.find("hevc") != std::string::npos) ? "HEVC" : "H.264";
       bool used_gpu = used.find("nvenc") != std::string::npos || used.find("amf") != std::string::npos ||
-        used.find("qsv") != std::string::npos;
+        used.find("qsv") != std::string::npos || used.find("_gpu") != std::string::npos;
       // the rows above already say both; a line only when the encoder fell back to something else
       // (no name: not open yet, the capture is still starting)
       if (!used.empty() && (codec_name != names[video_codec] || used_gpu != encode_on_gpu)) {
         const char* where = used.find("nvenc") != std::string::npos ? "NVIDIA GPU"
           : used.find("amf") != std::string::npos ? "AMD GPU"
-          : used.find("qsv") != std::string::npos ? "Intel GPU" : fan::tr("CPU");
+          : used.find("qsv") != std::string::npos ? "Intel GPU" : fan::tr(used_gpu ? "GPU" : "CPU");
         settings_hint(fan::trf("Encoding {} on the {}", codec_name, where));
       }
     }
