@@ -461,6 +461,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Use default name", "使用默认名字"},
   {"Channel name", "频道名称"},
   {"Empty uses your name. You can rename it later in the channel's settings", "留空则使用你的名字。之后可以在频道设置中重命名"},
+  {"Password (optional)", "密码（可选）"},
   {"Create", "创建"},
   {"Channel password", "频道密码"},
   {"\"{}\" needs a password", "“{}”需要密码"},

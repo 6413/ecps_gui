@@ -8,7 +8,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd); out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 cxx=${CXX:-c++}
 if [ "${1:-}" = --server ]; then
-  shift; $cxx -std=c++20 -O1 "$here/server_live.cpp" -o "$out/live"; "$out/live" "$@"; exit
+  shift; $cxx -std=c++20 -O1 "$here/server_live.cpp" -o "$out/live" -lcrypto; "$out/live" "$@"; exit
 fi
 flags="-std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wno-builtin-macro-redefined"
 jobs=

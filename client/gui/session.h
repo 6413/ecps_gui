@@ -53,6 +53,7 @@
   ecps_backend_t::Protocol_ChannelID_t channel_manage_rename_channel{ (uint16_t)-1 };
   std::string channel_manage_rename_shown;
   bool channel_manage_rename_active = false;
+  std::string new_channel_password;
   bool new_channel_popup_requested = false;
   bool new_channel_popup_focus = false;
   bool password_prompt_show = false;

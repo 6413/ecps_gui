@@ -491,10 +491,12 @@ void render_thread_t::ecps_gui_t::update_channel_flags() {
     bool refresh = now - flags_sent_at > std::chrono::seconds(10);
     std::uint8_t wanted = wanted_channel_flags();
     for (const auto& channel : ecps_backend.channel_info) {
-      if (!ecps_backend.is_hosting_channel(channel.channel_id)) {
+      auto sent = sent_channel_flags.find((std::uint32_t)channel.channel_id.i);
+      // anyone who shares lets others at their computer, not only the host. Taking it back is sent after the share too
+      bool given = sent != sent_channel_flags.end() && sent->second != 0;
+      if (!ecps_backend.is_hosting_channel(channel.channel_id) && !channel.is_streaming && !given) {
         continue;
       }
-      auto sent = sent_channel_flags.find((std::uint32_t)channel.channel_id.i);
       if (!refresh && sent != sent_channel_flags.end() && sent->second == wanted) {
         continue;
       }

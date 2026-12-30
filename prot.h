@@ -111,6 +111,9 @@ struct ProtocolChannel {
         // The sharer lowers its bitrate until the reports stop. The server passes the flag on as it is, older
         // sharers don't look at this bit
         LossReport = 0x01 << 3,
+        // server to viewer: InputControl is that of the one it watches, who gets its input too. Without it (an older
+        // server) both are the channel's host
+        OfWatched = 0x01 << 4,
       };
     };
     struct StreamHeadFlag {

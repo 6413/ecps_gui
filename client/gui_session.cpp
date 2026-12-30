@@ -101,6 +101,7 @@ void render_thread_t::ecps_gui_t::render_username_popup() {
 void render_thread_t::ecps_gui_t::render_new_channel_popup() {
     if (new_channel_popup_requested) {
       new_channel_popup_requested = false;
+      new_channel_password.clear();
       new_channel_popup_focus = true;
       gui::open_dialog("##new_channel");
     }
@@ -121,18 +122,27 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
     }
     gui::push_item_width(-1.f);
     gui::input_text("##new_channel_name", &channel_rename_input);
+    gui::text_disabled(fan::tr("Password (optional)"));
+    gui::input_text("##new_channel_password", &new_channel_password, gui::input_text_flags_password);
     gui::pop_item_width();
     auto answer = gui::dialog_buttons(fan::tr("Create"), fan::tr("Cancel"));
     if (answer == gui::dialog_answer_e::yes) {
       std::string name = channel_rename_input;
       write_to_config("channel_title", name);
-      backend_queue([this, name]() -> fan::event::task_t {
+      backend_queue([this, name, password = new_channel_password]() -> fan::event::task_t {
         ecps_backend.own_channel_title = ecps_backend_t::channel_title_of(name);
         auto created = co_await ecps_expected(ecps_backend.channel_create());
         if (!created) {
           fan::print("Failed to create channel: " + created.error());
           gui::notify("Could not create the channel", gui::notice_e::problem, created.error());
           co_return;
+        }
+        // before anyone can come in
+        if (!ecps_backend_t::trim_password(password).empty()) {
+          if (auto set = co_await ecps_expected(ecps_backend.send_channel_password(*created, password)); !set) {
+            fan::print("Failed to set the channel password: " + set.error());
+            gui::notify("Could not set the password", gui::notice_e::problem, set.error());
+          }
         }
         auto joined = co_await ecps_expected(ecps_backend.channel_join(*created, true));
         if (!joined) {
@@ -153,6 +163,7 @@ void render_thread_t::ecps_gui_t::render_new_channel_popup() {
       });
     }
     if (answer != gui::dialog_answer_e::none) {
+      new_channel_password.clear();
       gui::close_current_popup();
     }
     gui::end_dialog();
@@ -1404,6 +1415,7 @@ std::string render_thread_t::ecps_gui_t::session_label(ecps_backend_t::Protocol_
 void render_thread_t::ecps_gui_t::set_watch_nobody() {
     ecps_backend.view_not_chosen.store(false);
     ecps_flick("watching nobody");
+    release_host_input();
     watch_nobody = true;
     watch_nobody_sent.clear();
     watch_return.clear();
@@ -1421,6 +1433,7 @@ void render_thread_t::ecps_gui_t::set_watch_nobody() {
 void render_thread_t::ecps_gui_t::set_watch(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source, bool by_itself) {
     ecps_flick("watching session {} in channel {} (before: {}session {} in channel {})", source, (int)channel_id.i,
       watch_active ? "" : "nothing, ", watch_source, watch_channel);
+    release_host_input(); // what is held goes up on the computer it was pressed on
     watch_nobody = false;
     watch_nobody_sent.clear();
     watch_active = true;
@@ -2422,8 +2435,9 @@ bool render_thread_t::ecps_gui_t::watching_host_of(ecps_backend_t::Protocol_Chan
 
 bool render_thread_t::ecps_gui_t::can_control_host() {
     return std::any_of(ecps_backend.channel_info.begin(), ecps_backend.channel_info.end(), [this](const auto& channel) {
-      return channel.is_viewing && watching_host_of(channel.channel_id) &&
-        (channel.flag & ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag::InputControl);
+      using flag_t = ecps_backend_t::ProtocolChannel::ScreenShare::ChannelFlag;
+      return channel.is_viewing && (channel.flag & flag_t::InputControl) &&
+        ((channel.flag & flag_t::OfWatched) || watching_host_of(channel.channel_id));
     });
   }
 
@@ -2507,8 +2521,17 @@ void render_thread_t::ecps_gui_t::forward_gamepad(bool allowed) {
     auto& pad = gamepad_forward;
     fan::gamepad_state_t state;
     pad.allowed = allowed;
-    bool here = allowed && window.get_gamepad(state);
+    // Steam's controllers are a mouse and keyboard again while nothing is played with them
+    bool focused = window.is_focused();
+    if (!allowed || !focused) {
+      window.release_gamepad();
+    }
+    bool here = allowed && (focused ? window.get_gamepad(state) : pad.seen);
     delay_meter.gamepad = !here ? 1 : pad.on ? 3 : 2;
+    if (bool was = std::exchange(pad.seen, here); allowed && (was != here || !pad.told)) {
+      pad.told = true;
+      fan::print("gamepad:", here ? "may be used on their computer:" : "none that can be used here.", window.gamepad_names());
+    }
     if (!window.is_focused()) {
       state = {}; // it plays something else meanwhile
     }
@@ -2522,6 +2545,7 @@ void render_thread_t::ecps_gui_t::forward_gamepad(bool allowed) {
       }
       pad.on = true;
       pad.sent_at = 0;
+      fan::print("gamepad: plays on their computer now:", window.gamepad_names());
       gui::notify(fan::tr("Your gamepad plays on their computer now"));
     }
     auto send = [&](std::uint8_t key, const fan::vec2si& data) { send_host_button(key, here, data); };

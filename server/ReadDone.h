@@ -426,10 +426,24 @@ case Protocol_C2S_t::Channel_ScreenShare_Share_InformationToViewSetFlag:{
   }
   auto Channel = &g_pile->ChannelList[ChannelID];
   auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  if(ChannelData->HostSessionID != SessionID){
-    goto StateDone_gt;
+  if(ChannelData->HostSessionID == SessionID){
+    ChannelData->Flag = Request->Flag;
   }
-  ChannelData->Flag = Request->Flag;
+  else{
+    /* any other sharer gives control of its own computer, the rest of the flags are the host's */
+    if(Channel->Type != Protocol::ChannelType_ScreenShare_e || !ScreenShare_IsMember(SessionID, ChannelID)){
+      goto StateDone_gt;
+    }
+    uint32_t Id = (uint32_t)SessionID.i;
+    bool Was = std::erase(ChannelData->ControlSharers, Id) != 0;
+    bool Now = Request->Flag & ProtocolChannel::ScreenShare::ChannelFlag::InputControl;
+    if(Now){
+      ChannelData->ControlSharers.push_back(Id);
+    }
+    if(Was == Now){
+      goto StateDone_gt;
+    }
+  }
   ScreenShare_FlagIsChanged(ChannelID);
 
   goto StateDone_gt;
@@ -478,9 +492,8 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseCoordinate:{
   if(IsChannelInvalid(ChannelID) == true){
     goto StateDone_gt;
   }
-  auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  if(!ScreenShare_CanControlHost(ChannelID, SessionID)){
+  Protocol_SessionID_t Source;
+  if(!ScreenShare_CanControl(ChannelID, SessionID, Source)){
     goto StateDone_gt;
   }
 
@@ -489,7 +502,7 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseCoordinate:{
   Payload.pos = Request->pos;
 
   Session::WriteCommand(
-    ChannelData->HostSessionID,
+    Source,
     0,
     Protocol_S2C_t::Channel_ScreenShare_Share_ApplyToHostMouseCoordinate,
     Payload);
@@ -504,9 +517,8 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion:{
   if(IsChannelInvalid(ChannelID) == true){
     goto StateDone_gt;
   }
-  auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  if(!ScreenShare_CanControlHost(ChannelID, SessionID)){
+  Protocol_SessionID_t Source;
+  if(!ScreenShare_CanControl(ChannelID, SessionID, Source)){
     goto StateDone_gt;
   }
 
@@ -515,7 +527,7 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseMotion:{
   Payload.Motion = Request->Motion;
 
   Session::WriteCommand(
-    ChannelData->HostSessionID,
+    Source,
     0,
     Protocol_S2C_t::Channel_ScreenShare_Share_ApplyToHostMouseMotion,
     Payload);
@@ -530,9 +542,8 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseButton:{
   if(IsChannelInvalid(ChannelID) == true){
     goto StateDone_gt;
   }
-  auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  if(!ScreenShare_CanControlHost(ChannelID, SessionID)){
+  Protocol_SessionID_t Source;
+  if(!ScreenShare_CanControl(ChannelID, SessionID, Source)){
     goto StateDone_gt;
   }
 
@@ -543,7 +554,7 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostMouseButton:{
   Payload.pos = Request->pos;
 
   Session::WriteCommand(
-    ChannelData->HostSessionID,
+    Source,
     0,
     Protocol_S2C_t::Channel_ScreenShare_Share_ApplyToHostMouseButton,
     Payload);
@@ -558,9 +569,8 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostKeyboard:{
   if(IsChannelInvalid(ChannelID) == true){
     goto StateDone_gt;
   }
-  auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
-  if(!ScreenShare_CanControlHost(ChannelID, SessionID)){
+  Protocol_SessionID_t Source;
+  if(!ScreenShare_CanControl(ChannelID, SessionID, Source)){
     goto StateDone_gt;
   }
 
@@ -570,7 +580,7 @@ case Protocol_C2S_t::Channel_ScreenShare_View_ApplyToHostKeyboard:{
   Payload.State = Request->State;
 
   Session::WriteCommand(
-    ChannelData->HostSessionID,
+    Source,
     0,
     Protocol_S2C_t::Channel_ScreenShare_Share_ApplyToHostKeyboard,
     Payload);
@@ -712,6 +722,7 @@ case Protocol_C2S_t::Channel_ScreenShare_View_Watch:{
   }
   if(Request->HasSource == 0){
     Session->Watching = 0;
+    ScreenShare_SendFlagTo(ChannelID, SessionID);
     goto StateDone_gt;
   }
   /* only someone in the channel can be watched */
@@ -721,6 +732,8 @@ case Protocol_C2S_t::Channel_ScreenShare_View_Watch:{
   Session->Watching = 1;
   Session->WatchChannel = ChannelID.i;
   Session->WatchSource = Request->Source.i;
+  /* what it may do is the new one's to say */
+  ScreenShare_SendFlagTo(ChannelID, SessionID);
 
   goto StateDone_gt;
 }

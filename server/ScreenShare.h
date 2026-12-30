@@ -100,6 +100,17 @@ Protocol_SessionID_t ScreenShare_WatchedSource(Protocol_SessionID_t Viewer, Prot
   return ChannelData->HostSessionID;
 }
 
+/* does it let its viewers use its mouse and keyboard */
+bool ScreenShare_AllowsControl(Protocol_ChannelID_t ChannelID, Protocol_SessionID_t Source){
+  auto ChannelData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[ChannelID].Buffer;
+  if(ChannelData->HostSessionID == Source){
+    return ChannelData->Flag & ProtocolChannel::ScreenShare::ChannelFlag::InputControl;
+  }
+  return std::find(ChannelData->ControlSharers.begin(), ChannelData->ControlSharers.end(), (uint32_t)Source.i) != ChannelData->ControlSharers.end();
+}
+
+void ScreenShare_FlagIsChanged(ChannelList_NodeReference_t ChannelID);
+
 void ScreenShare_FillStreamers(Protocol_ChannelID_t ChannelID, Protocol_S2C_t::Channel_ScreenShare_View_Streamers_t &Message){
   auto ChannelData = (Channel_ScreenShare_Data_t *)g_pile->ChannelList[ChannelID].Buffer;
   Message.ChannelID = ChannelID;
@@ -334,6 +345,10 @@ void ScreenShare_SetStreamer(Protocol_ChannelID_t ChannelID, Protocol_SessionID_
   }
   if(!Streaming){
     ChannelData->Streams.erase(Id);
+    /* control was given for this share, and the session id can be somebody else's later */
+    if(std::erase(ChannelData->ControlSharers, Id)){
+      ScreenShare_FlagIsChanged(ChannelID);
+    }
     if(!Explicit){
       std::erase(ChannelData->Announced, Id);
       ScreenShare_VoiceQuit(ChannelID, SessionID);
@@ -536,7 +551,11 @@ ScreenShare_SendFlagTo(
 
   Protocol_S2C_t::Channel_ScreenShare_View_InformationToViewSetFlag_t rest;
   rest.ChannelID = ChannelID;
-  rest.Flag = ChannelData->Flag;
+  using ChannelFlag = ProtocolChannel::ScreenShare::ChannelFlag;
+  rest.Flag = (ChannelData->Flag & ~ChannelFlag::InputControl) | ChannelFlag::OfWatched;
+  if(ScreenShare_AllowsControl(ChannelID, ScreenShare_WatchedSource(SessionID, ChannelID))){
+    rest.Flag |= ChannelFlag::InputControl;
+  }
   Session::WriteCommand(
     SessionID,
     0,
@@ -575,23 +594,21 @@ ScreenShare_CanSendMidiToHost(
   return false;
 }
 
-/* the flag alone isnt enough, anyone logged in can name any channel */
+/* the flag alone isnt enough, anyone logged in can name any channel. Source: whose computer it is, the one watched */
 bool
-ScreenShare_CanControlHost(
+ScreenShare_CanControl(
   ChannelList_NodeReference_t ChannelID,
-  Protocol_SessionID_t SessionID
+  Protocol_SessionID_t SessionID,
+  Protocol_SessionID_t &Source
 ){
   /* the link lets anyone who has it watch, not drive the machine */
   if(Link_IsGuest(ChannelID, SessionID)){
     return false;
   }
   auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
 
-  if(!(ChannelData->Flag & ProtocolChannel::ScreenShare::ChannelFlag::InputControl)){
-    return false;
-  }
-  if(ChannelData->HostSessionID == SessionID){
+  Source = ScreenShare_WatchedSource(SessionID, ChannelID);
+  if(Source == SessionID || !ScreenShare_AllowsControl(ChannelID, Source)){
     return false;
   }
 
@@ -612,16 +629,11 @@ ScreenShare_FlagIsChanged
   ChannelList_NodeReference_t ChannelID
 ){
   auto Channel = &g_pile->ChannelList[ChannelID];
-  auto ChannelSubData = (Channel_ScreenShare_Data_t *)Channel->Buffer;
 
   auto nr = Channel->SessionList.GetNodeFirst();
   ChannelSessionList_Node_t *n;
   for(; nr != Channel->SessionList.dst; nr = n->NextNodeReference){
     n = Channel->SessionList.GetNodeByReference(nr);
-    if(n->data.SessionID == ChannelSubData->HostSessionID){
-      /* lets dont send to self */
-      continue;
-    }
     ScreenShare_SendFlagTo(ChannelID, n->data.SessionID);
   }
 }

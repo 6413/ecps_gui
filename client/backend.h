@@ -1098,9 +1098,11 @@ inline struct ecps_backend_t {
   }
   // an empty password removes it
   fan::event::task_t channel_set_password(Protocol_ChannelID_t channel_id, std::string password) {
-    if (!channel_passwords_supported(channel_id)) {
-      co_return;
+    if (channel_passwords_supported(channel_id)) {
+      co_await send_channel_password(channel_id, password);
     }
+  }
+  fan::event::task_t send_channel_password(Protocol_ChannelID_t channel_id, std::string password) {
     password = trim_password(password);
     Protocol_C2S_t::SetChannelPassword_t rest;
     std::memset(&rest, 0, sizeof(rest));

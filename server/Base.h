@@ -194,6 +194,8 @@ struct Channel_ScreenShare_Data_t{
   /* sessions that say so themselves when they start and stop. The others (older clients) count as sharing
      while video comes from them */
   std::vector<uint32_t> Announced;
+  /* sharers other than the host who let their viewers use their mouse and keyboard, the host's own is in Flag */
+  std::vector<uint32_t> ControlSharers;
   std::vector<uint32_t> Voice;
   std::vector<uint32_t> VoiceAware;
   /* who in the voice chat muted their microphone, and the sessions that know to be told (Joined bit 4) */

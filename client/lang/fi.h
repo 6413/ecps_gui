@@ -461,6 +461,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Use default name", "Käytä oletusnimeä"},
   {"Channel name", "Kanavan nimi"},
   {"Empty uses your name. You can rename it later in the channel's settings", "Tyhjänä käytetään nimeäsi. Voit nimetä sen myöhemmin uudelleen kanavan asetuksista"},
+  {"Password (optional)", "Salasana (valinnainen)"},
   {"Create", "Luo"},
   {"Channel password", "Kanavan salasana"},
   {"\"{}\" needs a password", "”{}” vaatii salasanan"},

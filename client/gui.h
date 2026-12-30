@@ -407,7 +407,7 @@ struct ecps_gui_t {
 
   // the gamepad here that plays on the sharer's computer
   struct gamepad_forward_t {
-    bool on = false, allowed = false;
+    bool on = false, allowed = false, seen = false, told = false;
     fan::gamepad_state_t sent;
     std::uint64_t sent_at = 0, used_at = 0;
   } gamepad_forward;
