@@ -7,9 +7,23 @@
 
   // RGBA, red in the lowest byte: red, yellow, green, blue, white, black
   static constexpr std::uint32_t pen_colors[] = {0xff4040ffu, 0xff30d8ffu, 0xff50d040u, 0xffff9040u, 0xffffffffu, 0xff000000u};
-  static constexpr std::uint8_t pen_width = 5; // pixels on a screen 1080 high
-  bool pen_on = false;
+  // ready to draw whenever a stream is watched, until switched off with the pen button. This, the colour and the size
+  // are saved
+  bool pen_on = true;
   int pen_color = 0;
+  f32_t pen_size = 5.f; // pixels on a screen 1080 high
+  // where the host lets its viewers steer the mouse is for that, and a finger scrolls and zooms: there the pen is off
+  // until its button is clicked, for the one stream it was clicked on
+  bool pen_with_control = false;
+  std::uint64_t pen_asked_for = 0;
+  bool pen_must_be_asked();
+  // the stream watched now, 0 when it can't be drawn on
+  std::uint64_t pen_stream();
+  // the last thing drawn was a line, not a dot: a quick second line is no double click for full screen
+  bool pen_drew_line = false;
+  f32_t pen_wheel = 0.f; // a touchpad's small steps, added up to a whole colour
+  // the colours show while drawing and a while after, then fade
+  std::chrono::steady_clock::time_point pen_tools_until{};
   // the lines show on the shared screen itself too, in a window over everything that is left out of the share
   // (Windows). Saved, off at first
   bool draw_overlay = false;
@@ -21,6 +35,10 @@
     std::uint32_t channel = 0;
     std::uint32_t source = 0;
     std::uint32_t color = 0;
+    std::uint8_t width = 5;
+    // a click without moving: a dot, sent once it can't be the first half of a double click (full screen) any more
+    bool dot_waits = false;
+    std::chrono::steady_clock::time_point released_at;
     // drawn but not sent yet; after the first piece it starts with the last point sent, so the pieces join up
     std::vector<fan::vec2> pending;
     std::chrono::steady_clock::time_point sent_at;
@@ -36,20 +54,32 @@
 
   void pen_stop();
 
+  void pen_start(fan::vec2 at, std::uint32_t channel, std::uint32_t source);
+
+  // the pen draws when the mouse is pressed on the picture
+  bool pen_ready();
+  // the same, and there is a screen to draw on
+  bool pen_in_use();
+  void pen_switch(bool on);
+  void pen_show_tools();
+
   void pen_clear(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source);
 
   // the lines on Source's screen over a picture drawn at min, size big
   void draw_strokes(gui::draw_list_t* list, fan::vec2 min, fan::vec2 size, std::uint32_t source);
 
-  // the colours, clear and close, in a strip at the picture's left while the pen is on
-  void render_pen_tools(fan::vec2 frame_min, fan::vec2 frame_size, ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source);
+  // the colours, clear and close, in a strip at the picture's left. True with the mouse over it
+  bool render_pen_tools(fan::vec2 frame_min, fan::vec2 frame_size, ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source);
 
   // in both stream views, over the picture: the lines on the watched screen, and the pen while it is on.
-  // Drag with the left button to draw; with Ctrl held the stream zooms as usual
+  // Drag with the left button to draw, the wheel changes the size, with the button held the colour. With Ctrl held the
+  // stream zooms as usual
   void draw_pen();
+  // the lines viewers draw on your shared screen, over your own small preview in the corner
+  void draw_own_corner_strokes();
 
   // the bottom bar's pen button, only where drawing works
-  void render_pen_button(f32_t frame_height);
+  void render_pen_button(f32_t frame_height, f32_t gap = 8.f);
 
   // ---- the lines on the sharer's own screen (Windows) ---------------------------------------------------------
   // A see-through window over the shared screen that clicks go through, kept out of the capture so the viewers don't

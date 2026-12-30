@@ -975,9 +975,7 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
       // our own channel is joined like the others while the old version is still in it
       if (joins_beside && state.contains("hosted") && state["hosted"].is_array()) {
         bool give = true;
-      #if defined(_WIN32)
         give = update_swap().old_gives_host();
-      #endif
         for (const auto& name : state["hosted"]) {
           if (!give) {
             resume_picture = false; // joined once the old version is gone, the window doesn't wait for it
@@ -1047,18 +1045,12 @@ void render_thread_t::ecps_gui_t::load_resume_state() {
   }
 
 bool render_thread_t::ecps_gui_t::takes_over() {
-#if defined(_WIN32)
     return update_swap().active();
-#else
-    return false;
-#endif
   }
 
 void render_thread_t::ecps_gui_t::take_over() {
     took_over_at = std::chrono::steady_clock::now();
-#if defined(_WIN32)
     joins_beside = update_swap().old_stays();
-#endif
     ecps_backend.name_waits.store(joins_beside);
     load_resume_state();
     // the old version goes on meanwhile, so what this holds up isn't seen
@@ -2461,7 +2453,7 @@ void render_thread_t::ecps_gui_t::start_game_mode(bool full_screen) {
       return;
     }
     release_host_input();
-    pen_on = false;
+    pen_with_control = false;
     auto& window = owner->engine.window;
     // the mouse first: a browser wants a click for each, and full screen uses it up
     window.set_raw_mouse(full_screen); // a pointer is steered as fast as one's own
@@ -2496,7 +2488,7 @@ bool render_thread_t::ecps_gui_t::render_game_button(f32_t size, f32_t space_bef
 void render_thread_t::ecps_gui_t::double_click_fullscreen() {
     auto rt = get_render_thread();
     bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
-    if (!rt || !stream_shown || input_forward.captured || pen_on || !gui::is_mouse_double_clicked(0) || network_frame_helper.own_hovered ||
+    if (!rt || !stream_shown || input_forward.captured || (pen_drew_line && pen_in_use()) || !gui::is_mouse_double_clicked(0) || network_frame_helper.own_hovered ||
       gui::is_any_item_hovered() || gui::is_any_popup_open() || rt->network_frame.get_image() == owner->engine.default_texture) {
       return;
     }
@@ -2657,7 +2649,7 @@ void render_thread_t::ecps_gui_t::forward_input() {
     f64_t wheel = owner->engine.window.take_wheel(); // each frame: what was turned elsewhere is not theirs
     bool stream_shown = is_fullscreen_stream || window_handler.current_tab == 1;
     // while the pen is on the mouse draws, the host gets nothing
-    if (!rt || !stream_shown || pen_on || !can_control_host() || rt->network_frame.get_image() == owner->engine.default_texture) {
+    if (!rt || !stream_shown || pen_in_use() || !can_control_host() || rt->network_frame.get_image() == owner->engine.default_texture) {
       release_host_input();
       forward_gamepad(false);
       return;

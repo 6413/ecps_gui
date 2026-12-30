@@ -444,6 +444,10 @@ bool updater_t::waits_for_focus() const {
   }
 
 void updater_t::tick_restart() {
+    if (swap.state() != update_swap_t::state_e::none) {
+      tick_swap();
+      return;
+    }
 #if !defined(_WIN32)
     // the countdown keeps going meanwhile: run out, the restart comes as soon as the window is back in front
     if (state.load() == state_e::ready && waits_for_focus() && std::chrono::steady_clock::now() >= restart_at) {
@@ -454,52 +458,27 @@ void updater_t::tick_restart() {
       return;
     }
 #endif
-#if defined(_WIN32)
-    if (swap.state() != update_swap_t::state_e::none) {
-      tick_swap();
-      return;
-    }
-#endif
     if (state.load() == state_e::ready && !held.load() && std::chrono::steady_clock::now() >= restart_at) {
       restart();
     }
   }
 
-void updater_t::restart() {
 #if !defined(_WIN32)
-    std::string binary;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      binary = built_path + "/bin/ecps";
-    }
-    {
-      // what we were, for the "Updated from ... to ..." line the new process shows
-      std::ofstream marker(restarted_file, std::ios::trunc);
-      std::string was = build_short();
-      marker << (was.empty() ? std::string("v") + ecps_version : was) << '\n';
-      marker << '\n';
-      bool focused = window_focused && window_focused();
-      marker << (focused ? "1" : "0") << '\n';
-      fan::print(std::string("update: restarting, the window ") + (focused ? "has" : "does not have") + " the focus");
-    }
-    // only here, so a normal close or a crash never brings the old session back
-    if (collect_state) {
-      std::string state = collect_state();
-      if (!state.empty()) {
-        std::ofstream out(state_file, std::ios::trunc);
-        out << state;
-      }
-    }
-    if (before_restart) {
-      before_restart();
-    }
+std::string updater_t::new_program() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return built_path + "/bin/ecps";
+  }
+
+bool updater_t::start_new_version() {
+    std::string program = new_program();
     // the new process must not inherit our capture pipes, nobody would read them
     log_capture().restore();
-    execl(binary.c_str(), binary.c_str(), (char*)nullptr);
-    std::lock_guard<std::mutex> lock(mutex);
-    error_text = "could not start the new version";
-    state = state_e::build_failed;
-#else
+    execl(program.c_str(), program.c_str(), (char*)nullptr);
+    return false;
+  }
+#endif
+
+void updater_t::restart() {
     if (swap.state() != update_swap_t::state_e::none) {
       return; // on its way
     }
@@ -511,12 +490,16 @@ void updater_t::restart() {
     write_marker();
     window_pause = picture_pause = {};
     swap_began = std::chrono::steady_clock::now();
-    if (swap.start(exe_path().wstring(), exe_path().parent_path().wstring())) {
+  #if defined(_WIN32)
+    bool started = swap.start(exe_path().wstring(), exe_path().parent_path().wstring());
+  #else
+    bool started = swap.start(new_program(), log_capture().original(1), log_capture().original(2));
+  #endif
+    if (started) {
       fan::print("update: the new version gets ready beside this one");
       return;
     }
     restart_at_once();
-#endif
   }
 
 std::string updater_t::size_text(std::uint64_t bytes) {

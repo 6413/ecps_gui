@@ -6,8 +6,8 @@
 //    is an update. Without that (Windows, a dev build) it downloads client/version.h from the main branch
 //    and compares the number. Nothing is sent but those requests
 //  - updating (Linux, the Nix package) can't replace the binary, it is in the read-only store. Instead
-//    `nix build` of the flake runs in the background, and when it finishes the client re-executes the new
-//    build, with the newest fan, by itself a second or so after it finishes, no reopening. The result is linked as
+//    `nix build` of the flake runs in the background, and when it finishes the new build, with the newest
+//    fan, starts beside this one and takes its place (update_swap.h). When that fails this one becomes the new build. The result is linked as
 //    ecps_update_result next to the settings, which keeps the build from being garbage collected.
 //    Progress is written to ecps_update.log. The next start of the installed one opens that newer build
 //    (nix/start.sh), so an update also stays when ECPS was installed with `nix profile add`
@@ -81,7 +81,7 @@ struct updater_t {
   // freeze or crash a game running on the same GPU. Windows calls it once the new version is started, Linux just
   // before it replaces itself
   std::function<void()> before_restart;
-  // Windows, the new version takes over while this one is still open (update_swap.h): the settings that are only written
+  // The new version takes over while this one is still open (update_swap.h): the settings that are only written
   // now and then, and letting go of the server
   std::function<void()> save_settings;
   std::function<void()> leave_server;
@@ -237,7 +237,6 @@ struct updater_t {
   // GUI thread, every frame: a finished build restarts the program into itself after a short pause
   void tick_restart();
 
-#if defined(_WIN32)
   update_swap_t swap;
   int swaps_again = 0;
   std::chrono::steady_clock::time_point stay_until;
@@ -254,11 +253,20 @@ struct updater_t {
   }
   void write_marker() {
     std::ofstream marker(restarted_file, std::ios::trunc);
+  #if defined(_WIN32)
     marker << "v" << ecps_version << '\n';
     // an update restarts in the background, often during a game: the new version hands the focus back to it
     marker << (std::uintptr_t)GetForegroundWindow() << '\n';
     // in front on its monitor (other windows behind it, a game on another monitor): the new one comes up in front
     marker << (is_in_front_on_its_monitor((HWND)own_hwnd) ? "1" : "0") << '\n';
+  #else
+    // what we were, for the "Updated from ... to ..." line the new process shows
+    std::string was = build_short();
+    marker << (was.empty() ? std::string("v") + ecps_version : was) << "\n\n";
+    bool focused = window_focused && window_focused();
+    marker << (focused ? "1" : "0") << '\n';
+    fan::print(std::string("update: the window ") + (focused ? "has" : "does not have") + " the focus");
+  #endif
   }
   void write_state() {
     if (!collect_state) {
@@ -270,6 +278,7 @@ struct updater_t {
       out << text;
     }
   }
+#if defined(_WIN32)
   // one window takes the other's place: without Windows' own opening and closing animation, that looked like a restart
   static void window_animation(std::uintptr_t window, bool on) {
     BOOL off = !on;
@@ -295,6 +304,15 @@ struct updater_t {
     window_animation(own_window, true);
     cleanup_windows();
   }
+#else
+  // nothing of it on Linux: a hidden window there is really not on the screen, and no window knows its place
+  static void window_animation(std::uintptr_t, bool) {}
+  static void window_cloak(std::uintptr_t, bool) {}
+  static void print_place(const char*, std::uintptr_t) {}
+  static void old_version_gone(std::uintptr_t) {}
+#endif
+  // off the screen, it goes on drawing and sharing (Linux)
+  std::function<void()> hide_window;
   // what is seen of an update in this, the old window: the longest pause of the window and of the watched picture while
   // the new version starts beside it, and how long after its start that was
   struct pause_t {
@@ -332,11 +350,12 @@ struct updater_t {
         fan::print("update: longest pause in the old window while the new one started: the window " + window_pause.text() +
           ", the watched picture " + picture_pause.text() + ", go was said after " +
           std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(go_at - swap_began).count()) + " ms");
-        Sleep(120);
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
         only_shares = true;
         if (stop_sound) {
           stop_sound();
         }
+      #if defined(_WIN32)
         // the keyboard goes on to the new window, only this one may give it away
         if (GetForegroundWindow() == (HWND)own_hwnd) {
           if (HWND next = swap.other_window()) {
@@ -344,6 +363,11 @@ struct updater_t {
           }
         }
         ShowWindow((HWND)own_hwnd, SW_HIDE);
+      #else
+        if (hide_window) {
+          hide_window();
+        }
+      #endif
         stay_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
       }
       if (only_shares) {
@@ -396,27 +420,40 @@ struct updater_t {
       go_at = std::chrono::steady_clock::now();
       stay_until = go_at + std::chrono::seconds(10);
       fan::print("update: this one stays in the channel until the new one shows");
-      swap.go(true);
+      say_go(true);
       return;
     }
     if (leave_server) {
       leave_server();
     }
-    swap.go();
+    say_go(false);
     if (before_restart) {
       before_restart();
     }
     // this window keeps its last picture until then
     if (swap.wait_shown(std::chrono::seconds(4))) {
-      Sleep(100); // until the new window is really on the screen, a few refreshes: no hole between the two
+      std::this_thread::sleep_for(std::chrono::milliseconds(100)); // until the new window is really on the screen, a few refreshes: no hole between the two
     }
     else if (swap.is_gone()) {
       fan::print("update: the new version ended before its window was there, started again");
       write_marker();
       start_new_version();
     }
+    end_now();
+  }
+  void say_go(bool stays) {
+  #if defined(_WIN32)
+    swap.go(stays);
+  #else
+    swap.go(stays, window_focused && window_focused());
+  #endif
+  }
+  [[noreturn]] static void end_now() {
     log_capture().restore();
+  #if defined(_WIN32)
     TerminateProcess(GetCurrentProcess(), 0);
+  #endif
+    std::_Exit(0);
   }
   void end_after_swap() {
     if (leave_server) {
@@ -426,9 +463,9 @@ struct updater_t {
     if (before_restart) {
       before_restart();
     }
-    log_capture().restore();
-    TerminateProcess(GetCurrentProcess(), 0);
+    end_now();
   }
+#if defined(_WIN32)
   bool start_new_version() {
     std::filesystem::path exe = exe_path();
     std::wstring command = L"\"" + exe.wstring() + L"\"";
@@ -446,17 +483,26 @@ struct updater_t {
     CloseHandle(pi.hProcess);
     return true;
   }
+#else
+  std::string new_program();
+  // this process becomes the new version, only returns when that fails
+  bool start_new_version();
+#endif
   // this one ends first, its window is gone until the new one has its own
   void restart_at_once() {
     write_marker();
     write_state();
     fan::print("update: starting the new version, this one closes");
+  #if !defined(_WIN32)
+    if (before_restart) {
+      before_restart();
+    }
+  #endif
     if (start_new_version()) {
       if (before_restart) {
         before_restart();
       }
-      log_capture().restore();
-      TerminateProcess(GetCurrentProcess(), 0);
+      end_now();
     }
     std::error_code ec;
     std::filesystem::remove(restarted_file, ec);
@@ -464,7 +510,6 @@ struct updater_t {
     error_text = "the update is installed, but the new version did not start. Start it by hand";
     state = state_e::build_failed;
   }
-#endif
 
   // replaces this process with the new build. Only returns when that fails
   void restart();

@@ -891,12 +891,13 @@ bool render_thread_t::ecps_gui_t::update_side_peek(int side, f32_t width) {
     fan::vec2 m = gui::get_io().MousePos;
     f32_t distance = side == 2 ? m.x - side_view_min.x : side_view_max.x - m.x;
     bool out = side_peek[side] > 0.05f;
-    // a thin strip at the edge brings it, once it is there all of it keeps it. A game played on the other computer has
+    // the window's bottom corner brings it, once it is there all of it keeps it. Along the whole edge it came whenever the
+    // mouse passed there. A game played on the other computer has
     // the mouse for itself, and something dragged to the edge doesn't call it
-    bool near_edge = distance >= -2.f && distance <= (out ? width + 12.f : 10.f) && m.y >= side_view_min.y && m.y <= side_view_max.y &&
+    bool near_edge = distance >= -2.f && distance <= (out ? width + 12.f : side_corner) && m.y >= (out ? side_view_min.y : side_view_max.y - side_corner) && m.y <= side_view_max.y + 2.f &&
       !input_forward.game && (out || !fan::window::is_mouse_down(0));
     if (side_dropped[side]) {
-      side_dropped[side] = over && (out || (distance >= -2.f && distance <= 40.f));
+      side_dropped[side] = over && (out || (distance >= -2.f && distance <= side_corner + 8.f));
       near_edge = false;
     }
     if (near_edge || (side_called[side] && fan::window::is_mouse_clicked(0))) {
@@ -949,7 +950,7 @@ void render_thread_t::ecps_gui_t::render_side_strip_drag(const char* id, fan::ve
     if (active && gui::is_mouse_dragging(0, 4.f)) {
       side_strip_dragging = side;
       if (away) {
-        gui::set_tooltip(fan::tr("Let go to hide it. The mouse at this edge brings it back"));
+        gui::set_tooltip(fan::tr("Let go to hide it. The mouse in the bottom corner brings it back"));
       }
       else if (open) {
         gui::set_tooltip(fan::tr("Let go to open it"));

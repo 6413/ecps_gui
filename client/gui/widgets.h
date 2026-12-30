@@ -33,12 +33,12 @@
   struct network_frame_helper_t {
     #undef This
     #define This OFFSETLESS(this, ecps_gui_t, network_frame_helper) 
-    // Zoom: Ctrl+wheel over the stream zooms at the mouse (in full screen the wheel alone does), dragging with the
+    // Zoom: Ctrl+wheel over the stream zooms at the mouse (in full screen the wheel alone does while the pen is off), dragging with the
     // middle button (or Ctrl+left) moves the zoomed picture, Ctrl+middle click (in full screen the middle button)
     // goes back to the whole picture
     f32_t zoom = 1.f;
     fan::vec2 offset = 0;
-    static constexpr f32_t native_up_to = 1.04f; // an area this much bigger than the stream shows it at its own size
+    static constexpr f32_t native_up_to = 1.01f; // an area this much bigger than the stream shows it at its own size. More left gaps around it
 
     // the picture's center (in the stream area) and half size as last placed
     fan::vec2 shown_position = 0;

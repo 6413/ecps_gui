@@ -12,6 +12,8 @@
   std::uint32_t chat_seen_channel = (std::uint32_t)-1;
   bool chat_input_active = false;
   bool chat_focus_input = false;
+  // a letter typed with no text field in use opens the chat and is the first of the message
+  void type_into_chat();
 
   // ---- emojis: a picker beside the input, and :shortcodes: turned into emojis when a message is sent ------------
   std::vector<std::uint32_t> recent_emojis;   // newest first, kept in config.json
@@ -504,6 +506,9 @@
   f32_t side_peek[3] = {1.f, 1.f, 1.f};         // how far it is slid out, 0 to 1
   f32_t side_room[3] = {1.f, 1.f, 1.f};         // how much of its width the stream leaves to it: 1 pinned, 0 it lies over the stream
   // width: what of the side shows when it is slid out. True: it lies over the stream
+  // how much of the stream area a side slid out over it covers, at its left and right: what floats there moves aside
+  f32_t side_cover_left = 0.f, side_cover_right = 0.f;
+  static constexpr f32_t side_corner = 48.f; // how much of the bottom corner brings a tucked away side
   bool update_side_peek(int side, f32_t width);
   void tuck_side_away(int side);
   // a part of the strip of icons to drag it by: out over the edge it goes away, in it opens as wide as dragged

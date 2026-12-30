@@ -404,6 +404,7 @@ void render_thread_t::ecps_gui_t::save_theme() {
     saved["panel_opacity"] = theme.panel_opacity;
     saved["glow"] = theme.glow;
     saved["contrast"] = theme.contrast;
+    saved["people_opacity"] = theme.people_opacity;
     saved["style"] = theme.style;
     saved["background_image"] = background_image;
     saved["background_image_dim"] = background_image_dim;
@@ -420,6 +421,115 @@ void render_thread_t::ecps_gui_t::save_saved_themes() {
       list.push_back(entry.to_json());
     }
     write_to_config("saved_themes", list);
+  }
+
+void render_thread_t::ecps_gui_t::export_theme(const saved_theme_t& entry) {
+    std::string name;
+    for (char c : entry.name) {
+      name += (unsigned char)c < 0x20 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ? '_' : c;
+    }
+    fan::json j = entry.to_json();
+    j["ecps_theme"] = 1;
+    fan::graphics::save_file_named("json", name + ".json", "", [text = j.dump()](std::string_view target) {
+      std::filesystem::path to = ecps_backend_t::file_fs_path(std::string(target));
+      if (!to.has_extension()) {
+        to += ".json";
+      }
+      std::ofstream out(to, std::ios::binary | std::ios::trunc);
+      out << text;
+      out.close();
+      if (out) {
+        gui::notify(fan::tr("Theme exported"), gui::notice_e::done, ecps_backend_t::file_utf8(to.filename()));
+      }
+      else {
+        gui::notify(fan::tr("Could not save the theme"), gui::notice_e::problem);
+      }
+    });
+  }
+
+void render_thread_t::ecps_gui_t::take_picked_theme() {
+    std::string path;
+    {
+      std::lock_guard<std::mutex> lock(picked_theme_mutex);
+      path = std::exchange(picked_theme, std::string());
+    }
+    if (path.empty()) {
+      return;
+    }
+    std::filesystem::path from = ecps_backend_t::file_fs_path(path);
+    std::error_code error;
+    auto size = std::filesystem::file_size(from, error);
+    std::optional<saved_theme_t> read;
+    if (!error && size <= 1024 * 1024) {
+      std::ifstream in(from, std::ios::binary);
+      std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      auto j = ecps_parse_json(text);
+      // from_json throws on a value of another kind
+      try {
+        if (j && j->is_object() && (j->contains("accent") || j->contains("background"))) {
+          read = saved_theme_t::from_json(*j);
+          if (!j->contains("name") || read->name.empty()) {
+            read->name = ecps_backend_t::file_utf8(from.stem());
+          }
+        }
+      }
+      catch (...) {
+        read.reset();
+      }
+    }
+    if (!read) {
+      gui::notify(fan::tr("That is not a theme file"), gui::notice_e::problem);
+      return;
+    }
+    if (std::any_of(saved_themes.begin(), saved_themes.end(), [&](const auto& entry) { return entry.name == read->name; })) {
+      theme_asked = std::move(read);
+      gui::open_popup("##theme_asked");
+      return;
+    }
+    saved_themes.push_back(*read);
+    save_saved_themes();
+    gui::notify(fan::tr("Theme imported"), gui::notice_e::done, read->name);
+  }
+
+void render_thread_t::ecps_gui_t::render_theme_asked() {
+    if (!theme_asked) {
+      return;
+    }
+    if (!gui::begin_popup("##theme_asked")) {
+      theme_asked.reset(); // clicked away
+      return;
+    }
+    gui::text(fan::trf("You already have a theme named {}", theme_asked->name));
+    bool copy = gui::button(fan::tr("Make a copy##theme_copy"));
+    gui::same_line(0, 6.f);
+    bool replace = gui::button(fan::tr("Replace it##theme_replace"));
+    gui::same_line(0, 6.f);
+    bool cancel = gui::button(fan::tr("Cancel##theme_cancel"));
+    auto named = [&](const std::string& name) {
+      return std::find_if(saved_themes.begin(), saved_themes.end(), [&](const auto& entry) { return entry.name == name; });
+    };
+    if (copy) {
+      std::string name;
+      for (int n = 2; named(name = theme_asked->name + " (" + std::to_string(n) + ")") != saved_themes.end(); ++n) {}
+      saved_themes.push_back({name, theme_asked->value});
+    }
+    else if (replace) {
+      if (auto it = named(theme_asked->name); it != saved_themes.end()) {
+        it->value = theme_asked->value;
+      }
+      else {
+        saved_themes.push_back(*theme_asked);
+      }
+    }
+    if (copy || replace) {
+      save_saved_themes();
+      gui::notify(fan::tr("Theme imported"), gui::notice_e::done, copy ? saved_themes.back().name : theme_asked->name);
+    }
+    if (copy || replace || cancel) {
+      theme_asked.reset();
+      gui::close_current_popup();
+    }
+    gui::end_popup();
   }
 
 void render_thread_t::ecps_gui_t::load_saved_themes(const fan::json& saved) {
@@ -457,6 +567,7 @@ void render_thread_t::ecps_gui_t::load_theme(const fan::json& saved) {
     theme.panel_opacity = std::clamp((f32_t)saved.value("panel_opacity", (double)theme.panel_opacity), 0.3f, 1.f);
     theme.glow = std::clamp((f32_t)saved.value("glow", (double)theme.glow), 0.f, 1.5f);
     theme.contrast = std::clamp((f32_t)saved.value("contrast", (double)theme.contrast), 0.f, 1.f);
+    theme.people_opacity = std::clamp((f32_t)saved.value("people_opacity", (double)theme.people_opacity), 0.f, 1.f);
     theme.style = std::clamp(saved.value("style", 0), 0, 1);
     background_image = saved.value("background_image", std::string());
     background_image_dim = std::clamp((f32_t)saved.value("background_image_dim", 0.35), 0.f, 0.9f);
@@ -551,6 +662,9 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     settings_section_icon(icon_e::download, fan::tr("SAVED"));
     settings_group_begin();
     gui::settings_row(fan::tr("Name"), [&] {
+      // room for the button after it, also in a narrow panel
+      f32_t button = gui::calc_text_size(fan::tr("Save##save_theme"), nullptr, true).x + gui::get_style().FramePadding.x * 2.f;
+      gui::set_next_item_width(std::max(gui::get_content_region_avail().x - button - 6.f, 40.f));
       bool enter = gui::input_text("##save_theme_name", &theme_name_input, gui::input_text_flags_enter_returns_true);
       gui::same_line(0, 6.f);
       if (gui::button(fan::tr("Save##save_theme")) || (enter && !theme_name_input.empty())) {
@@ -561,11 +675,36 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
         theme_name_input.clear();
       }
     });
+    gui::settings_row(fan::tr("Theme file"), [&] {
+      f32_t right = gui::get_cursor_screen_pos().x + gui::get_content_region_avail().x;
+      if (gui::button(fan::tr("Import...##theme_import"))) {
+        fan::graphics::open_file("json", [this](std::string_view path) {
+          std::lock_guard<std::mutex> lock(picked_theme_mutex);
+          picked_theme = std::string(path);
+        });
+      }
+      f32_t button = gui::calc_text_size(fan::tr("Export...##theme_export"), nullptr, true).x + gui::get_style().FramePadding.x * 2.f;
+      if (gui::get_item_rect_max().x + 6.f + button <= right) {
+        gui::same_line(0, 6.f);
+      }
+      if (gui::button(fan::tr("Export...##theme_export"))) {
+        export_theme({theme_name_input.empty() ? std::string("ECPS theme") : theme_name_input, theme});
+      }
+      if (gui::is_item_hovered()) {
+        gui::set_tooltip(fan::tr("Saves the colours as they are now to a file. A background picture of your own is not in it"));
+      }
+    });
+    take_picked_theme();
+    render_theme_asked();
     for (std::size_t i = 0; i < saved_themes.size(); ++i) {
       gui::push_id((int)i);
       if (gui::button(saved_themes[i].name + "##saved_theme_use", fan::vec2(0, 0))) {
         theme = saved_themes[i].value;
         changed = true;
+      }
+      gui::same_line();
+      if (gui::button(fan::tr("Export##saved_theme_export"))) {
+        export_theme(saved_themes[i]);
       }
       gui::same_line();
       if (gui::button(fan::tr("x##saved_theme_delete"))) {
@@ -691,6 +830,9 @@ void render_thread_t::ecps_gui_t::render_theme_tab() {
     });
     gui::settings_row(fan::tr("Panels"), [&] {
       changed |= gui::slider("##theme_panels", &theme.panel_opacity, 0.3f, 1.f, gui::slider_flags_always_clamp);
+    });
+    gui::settings_row(fan::tr("User list"), [&] {
+      changed |= gui::slider("##theme_people", &theme.people_opacity, 0.f, 1.f, gui::slider_flags_always_clamp);
     });
     gui::settings_row(fan::tr("Glow"), [&] {
       changed |= gui::slider("##theme_glow", &theme.glow, 0.f, 1.5f, gui::slider_flags_always_clamp);
@@ -1533,6 +1675,7 @@ fan::json render_thread_t::ecps_gui_t::saved_theme_t::to_json() const {
       j["panel_opacity"] = value.panel_opacity;
       j["glow"] = value.glow;
       j["contrast"] = value.contrast;
+      j["people_opacity"] = value.people_opacity;
       j["style"] = value.style;
       return j;
     }
@@ -1552,6 +1695,7 @@ auto render_thread_t::ecps_gui_t::saved_theme_t::from_json(const fan::json& j) -
       out.value.panel_opacity = std::clamp((f32_t)j.value("panel_opacity", 0.72), 0.3f, 1.f);
       out.value.glow = std::clamp((f32_t)j.value("glow", 1.0), 0.f, 1.5f);
       out.value.contrast = std::clamp((f32_t)j.value("contrast", 0.0), 0.f, 1.f);
+      out.value.people_opacity = std::clamp((f32_t)j.value("people_opacity", 0.0), 0.f, 1.f);
       out.value.style = std::clamp(j.value("style", 0), 0, 1);
       return out;
     }

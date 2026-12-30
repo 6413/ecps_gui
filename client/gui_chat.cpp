@@ -1538,6 +1538,7 @@ void render_thread_t::ecps_gui_t::render_chat_tab(ecps_backend_t::Protocol_Chann
     bool shift = owner->engine.window.is_key_down(fan::key_left_shift) || owner->engine.window.is_key_down(fan::key_right_shift);
     gui::input_text_flags_t input_flags = shift ? 0 :
       (gui::input_text_flags_enter_returns_true | gui::input_text_flags_ctrl_enter_for_new_line);
+    input_flags |= gui::input_text_flags_caret_at_end;
     // with Shift held the field returns true for any change (Enter-returns-true is off then): only without it is it a send
     // Ctrl+Alt+Enter sends the text as a code block. Read before the field, which takes Ctrl+Enter as a new line
     bool alt = owner->engine.window.is_key_down(fan::key_left_alt) || owner->engine.window.is_key_down(fan::key_right_alt);
@@ -2919,7 +2920,7 @@ void render_thread_t::ecps_gui_t::render_side_panel_handle(fan::vec2 size, int s
       stored = std::clamp(side_drag_raw, side == 1 ? 150.f : 250.f, (side == 1 ? area.y : area.x) * 0.7f);
       will_hide = side_drag_raw < hide_below;
       if (will_hide) {
-        gui::set_tooltip(side == 1 ? fan::tr("Drop at the edge to hide; drag out to show") : fan::tr("Let go to hide it. The mouse at this edge brings it back"));
+        gui::set_tooltip(side == 1 ? fan::tr("Drop at the edge to hide; drag out to show") : fan::tr("Let go to hide it. The mouse in the bottom corner brings it back"));
       }
     }
     else if (side_panel_resizing && side_resizing_side == side && !fan::window::is_mouse_down(0)) {

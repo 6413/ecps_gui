@@ -178,6 +178,11 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
     int shape = people_dragging && people_shape == people_bar ? people_floating : people_shape;
     bool column = shape == people_list;
     fan::vec2 before = gui::get_cursor_screen_pos();
+    // beside a side panel that slid out over the stream, not under it
+    if (area_max.x - area_min.x > side_cover_left + side_cover_right + 120.f) {
+      area_min.x += side_cover_left;
+      area_max.x -= side_cover_right;
+    }
     fan::vec2 area = area_max - area_min;
 
     struct person_t {
@@ -234,6 +239,7 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       fan::vec2 inside = area_min + margin;
       fan::vec2 free(std::max(area.x - margin * 2.f - size.x, 0.f), std::max(area.y - margin * 2.f - size.y, 0.f));
       f32_t content_x = 0.f;
+      fan::vec2 box = size; // around the names, as a bar too: a strip over the whole width looked like a part of the window
       if (people_dragging) {
         at = fan::vec2(io.MousePos) - fan::vec2(std::min(people_grab.x, size.x * 0.5f), std::min(people_grab.y, size.y * 0.5f));
         at = fan::vec2(std::clamp(at.x, inside.x, inside.x + free.x), std::clamp(at.y, inside.y, inside.y + free.y));
@@ -241,6 +247,7 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       else if (docked) {
         at = area_min;
         content_x = std::max(std::round((area.x - size.x) * 0.5f), 0.f);
+        box = size;
         size = area;
       }
       else if (shape == people_bar) {
@@ -253,7 +260,9 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       at = fan::vec2(std::round(at.x), std::round(at.y));
 
       // let go at the top or bottom edge it is a bar there, anywhere else it floats
-      bool at_top = io.MousePos.y < area_min.y + height, at_bottom = io.MousePos.y > area_max.y - height;
+      // Only with the mouse at the very edge: a whole row's height of it kept the list from being put near the top
+      f32_t edge = std::round(font * 0.5f);
+      bool at_top = io.MousePos.y < area_min.y + edge, at_bottom = io.MousePos.y > area_max.y - edge;
       bool was_dragging = people_dragging;
       if (people_dragging) {
         if (at_top || at_bottom) {
@@ -287,8 +296,18 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
         save_ui_config();
       }
       auto* list = gui::get_window_draw_list();
-      std::uint32_t back = docked ? (gui::get_color_u32(gui::col_window_bg) & 0x00ffffffu) | 0xff000000u : hovered ? 0xd8101010u : 0xa8101010u;
-      list->add_rect_filled(at, at + size, back, docked ? 0.f : std::min(height * 0.5f, font * 0.8f));
+      if (theme.people_opacity > 0.f) {
+        fan::vec2 a = at + fan::vec2(content_x, 0.f);
+        std::uint32_t alpha = (std::uint32_t)(255.f * theme.people_opacity);
+        list->add_rect_filled(a, a + box, (alpha << 24) | 0x00101010u, std::min(height * 0.5f, font * 0.8f));
+      }
+      // a dark edge keeps the names readable on a bright picture
+      auto outlined = [&](fan::vec2 p, std::uint32_t color, const char* text) {
+        for (fan::vec2 by : {fan::vec2(-1.f, 0.f), fan::vec2(1.f, 0.f), fan::vec2(0.f, -1.f), fan::vec2(0.f, 1.f)}) {
+          list->add_text(p + by, 0xb0000000u, text);
+        }
+        list->add_text(p, color, text);
+      };
       // two rows of dots: what it is held by, though it can be dragged by any part of it
       fan::vec2 content = at + fan::vec2(content_x + pad, pad);
       std::uint32_t dots = hovered ? 0xc0ffffffu : 0x50ffffffu;
@@ -330,12 +349,12 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
           gui::draw_icon(list, icon_e::mic_muted, corner, font * 0.62f, 0xff8080ffu);
         }
         if (people_names) {
-          list->add_text(p + fan::vec2(picture + std::round(font * 0.4f), std::round((picture - font) * 0.5f)),
+          outlined(p + fan::vec2(picture + std::round(font * 0.4f), std::round((picture - font) * 0.5f)),
             watched ? gui::widget_palette.accent_hover : level > 0.02f ? 0xffffffffu : 0xffd0d0d0u, person.shown.c_str());
         }
       }
       if (left_out) {
-        list->add_text(content + more_at + fan::vec2(0.f, std::round((picture - font) * 0.5f)), 0xffa0a0a0u, more.c_str());
+        outlined(content + more_at + fan::vec2(0.f, std::round((picture - font) * 0.5f)), 0xffa0a0a0u, more.c_str());
       }
 
       bool under_shares = under && !under->me && among(sharing, under->id);

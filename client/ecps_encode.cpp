@@ -401,6 +401,17 @@ void run_encode_thread() {
       if (rt->screen_encoder.mdscr.take_target_window_closed()) {
         rt->ecps_gui.stream_source_lost.store(true);
       }
+    #else
+      if (rt->screen_encoder.capture_lost()) {
+        close_capture(rt->screen_encoder);
+        rt->ecps_gui.capture_armed = false;
+        rt->ecps_gui.stream_source_lost.store(true);
+        // the next read would open the share dialog again: until the share has stopped nothing is read
+        while (ecps_backend.is_streaming_to_any_channel() && !app_stopping.load() && !rt->should_stop.load()) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        continue;
+      }
     #endif
       if (!read_ok) {
       #if !defined(_WIN32)
@@ -637,6 +648,10 @@ void run_encode_thread() {
         if (rt->screen_encoder.screen_read()) {
           auto& geometry = rt->screen_encoder.mdscr.Geometry;
           rt->ecps_gui.store_capture_preview(rt->screen_encoder.screen_buffer, geometry.Resolution.x, geometry.Resolution.y, geometry.LineSize);
+        }
+        else if (rt->screen_encoder.capture_lost()) {
+          close_capture(rt->screen_encoder);
+          rt->ecps_gui.capture_armed = false;
         }
         else if (rt->screen_encoder.take_capture_open_failed()) {
           // the portal dialog was cancelled: stay cancelled instead of asking again every 100 ms

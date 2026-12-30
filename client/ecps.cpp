@@ -29,11 +29,9 @@ int main(int argc, char** argv) {
     if (arg.starts_with("--server=")) {
       ecps_backend.start_server = arg.substr(9);
     }
-#if defined(_WIN32)
     else if (arg.starts_with(update_swap_t::argument)) {
       update_swap().open(arg.substr(update_swap_t::argument.size()));
     }
-#endif
     else {
       ecps_backend.open_stream_link(arg);
     }

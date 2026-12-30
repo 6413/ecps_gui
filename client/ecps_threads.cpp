@@ -21,11 +21,16 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
   }
   fan::print("startup: decoder ready, drawing starts at " + std::to_string(startup_ms()) + " ms");
   bool picture_came = false;
-#if defined(_WIN32)
   // the longest time the watched picture stood still in the first seconds after an update
   updater_t::pause_t picture_stood;
   std::chrono::steady_clock::time_point picture_stood_from{};
-#endif
+  auto own_window = [&]() -> std::uintptr_t {
+  #if defined(_WIN32)
+    return (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle();
+  #else
+    return 0;
+  #endif
+  };
   while (!render_thread_instance.engine.should_close() && !render_thread_instance.should_stop.load()) {
     auto loop_from = std::chrono::steady_clock::now();
     {
@@ -174,12 +179,10 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       display_frame_count++;
       pacing_shown.mark(precise_now_ns());
       render_thread_instance.ecps_gui.picture_at = std::chrono::steady_clock::now();
-    #if defined(_WIN32)
       updater.picture_drawn();
       if (picture_stood_from != std::chrono::steady_clock::time_point{}) {
         picture_stood.mark(picture_stood_from);
       }
-    #endif
       if (display_fps_timer.elapsed() >= 1e+9) {
         render_thread_instance.displayed_fps = static_cast<float>(display_frame_count) * 1e+9 / display_fps_timer.elapsed();
         display_frame_count = 0;
@@ -251,23 +254,27 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
     static bool first_drawn = false;
     std::int64_t frame_began = first_drawn ? 0 : startup_ms();
-  #if defined(_WIN32)
     auto& own_gui = render_thread_instance.ecps_gui;
     bool takes_place = first_drawn && own_gui.takes_over() && (render_thread_instance.engine.window.flags & fan::window_t::flags::hidden) &&
       own_gui.took_over(picture_came);
     if (takes_place) {
-      updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), true);
+      updater_t::window_cloak(own_window(), true);
+    #if !defined(_WIN32)
+      // as the old one's window is now, that can have changed since this one started
+      bool focused = update_swap().old_focused();
+      updater.minimize_after_restart = !focused;
+      updater.restarted_at = std::chrono::steady_clock::now();
+      render_thread_instance.engine.window.set_focus_on_show(focused);
+    #endif
       render_thread_instance.engine.window.flags &= ~fan::window_t::flags::hidden; // opens with the frame drawn now
     }
     // a few pictures drawn into the open but cloaked window, then it comes on the screen complete
     static int cloaked_frames = 0;
     cloaked_frames = takes_place ? 1 : cloaked_frames ? cloaked_frames + 1 : 0;
-  #endif
     auto draw_from = std::chrono::steady_clock::now();
     auto contents_done = draw_from;
     sound_devices_ms = 0;
     render_thread_instance.render([&] { contents_done = std::chrono::steady_clock::now(); });
-  #if defined(_WIN32)
     // a slow frame in the first seconds after an update: which part of it took the time
     static std::chrono::steady_clock::time_point tell_slow_until{}, drawn_before{};
     {
@@ -335,21 +342,24 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
     if (cloaked_frames > 0 && cloaked_frames < 4) {
       // not on the screen yet. Its place among the other windows: right under the old version's
+    #if defined(_WIN32)
       if (cloaked_frames == 1) {
-        HWND own_window = (HWND)render_thread_instance.engine.window.get_win32_handle();
         HWND old_window = update_swap().other_window();
-        bool placed = update_swap_t::place_under(own_window, old_window);
+        bool placed = update_swap_t::place_under((HWND)own_window(), old_window);
         updater.old_window = placed ? (std::uintptr_t)old_window : 0;
         fan::print(std::string("update: the new window ") + (placed ? "is right under the old one" : "stays where Windows put it"));
       }
+    #endif
     }
     else if (cloaked_frames) {
       cloaked_frames = 0;
+    #if defined(_WIN32)
       if (updater.old_window) {
         // once more: a window may have been clicked meanwhile
-        update_swap_t::place_under((HWND)render_thread_instance.engine.window.get_win32_handle(), (HWND)updater.old_window);
+        update_swap_t::place_under((HWND)own_window(), (HWND)updater.old_window);
       }
-      updater_t::window_cloak((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle(), false);
+    #endif
+      updater_t::window_cloak(own_window(), false);
       shown_at = frame_at = std::chrono::steady_clock::now();
       tell_slow_until = shown_at + std::chrono::seconds(5);
       if (own_gui.watch_active) {
@@ -360,7 +370,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       fonts_first = gui::fonts_generation();
       update_swap().shown();
       own_gui.joins_beside = false; // sound, voice and the share start now
-      updater_t::print_place("new", (std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
+      updater_t::print_place("new", own_window());
       fan::print("update: took the old version's place " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - own_gui.took_over_at).count()) + " ms after it said go");
     }
@@ -383,10 +393,9 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     }
     else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
       own_gui.old_version_left();
-      updater_t::old_version_gone((std::uintptr_t)render_thread_instance.engine.window.get_win32_handle());
+      updater_t::old_version_gone(own_window());
       update_swap().close();
     }
-  #endif
     // the first frame drawn: how long the start took until the window showed, and the first frame's own share
     if (!first_drawn) {
       first_drawn = true;

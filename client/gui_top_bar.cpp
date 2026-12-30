@@ -16,6 +16,9 @@ void render_thread_t::ecps_gui_t::save_ui_config() {
     ui["video_codec"] = video_codec;
     ui["sharp_text"] = sharp_text;
     ui["draw_overlay"] = draw_overlay;
+    ui["pen_on"] = pen_on;
+    ui["pen_color"] = pen_color;
+    ui["pen_size"] = pen_size;
     ui["lossless"] = lossless;
     ui["decode_on_gpu"] = decode_on_gpu;
   ui["phone_upload"] = phone_upload_enabled;

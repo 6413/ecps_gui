@@ -208,6 +208,7 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
       render_fps_counter(stream_area.x);
       draw_host_cursor();
       draw_pen();
+      draw_own_corner_strokes();
 
       gui::pop_style_var(5);
       render_people(gui::get_window_pos(), gui::get_window_pos() + stream_area, false);
@@ -325,11 +326,16 @@ void render_thread_t::ecps_gui_t::render_fullscreen_stream() {
         f32_t button_spacing = 10.0f;
         f32_t margin = 20.0f;
 
-        int buttons = can_control_host() && has_picture ? 4 : 3;
+        bool pen_shown = has_picture && pen_stream() != 0;
+        int buttons = (can_control_host() && has_picture ? 4 : 3) + (pen_shown ? 1 : 0);
         f32_t settings_x = stream_area.x - (icon_size + 12.f) * buttons - button_spacing * (buttons - 1) - margin;
         f32_t settings_y = window_size.y - icon_size - margin;
         gui::set_cursor_pos(fan::vec2(settings_x, settings_y));
 
+        if (pen_shown) {
+          render_pen_button(icon_size + 12.f, 0.f);
+          gui::same_line(0, button_spacing);
+        }
         if (render_game_button(icon_size + 12.f, 0.f)) {
           gui::same_line(0, button_spacing);
         }
@@ -553,10 +559,10 @@ void render_thread_t::ecps_gui_t::pen_send(bool end) {
       return;
     }
     std::vector<fan::vec2> points = line.pending;
-    ecps_backend.on_draw_piece((std::uint32_t)ecps_backend.session_id.i, line.source, line.id, line.color, pen_width, 0, points);
+    ecps_backend.on_draw_piece((std::uint32_t)ecps_backend.session_id.i, line.source, line.id, line.color, line.width, 0, points);
     std::uint8_t flags = end ? ecps_backend_t::Protocol::DrawFlag_End : 0;
-    backend_queue([channel = line.channel, source = line.source, id = line.id, color = line.color, flags, points]() -> fan::event::task_t {
-      co_await ecps_backend.send_draw(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)channel }, source, id, color, pen_width, flags, points);
+    backend_queue([channel = line.channel, source = line.source, id = line.id, color = line.color, width = line.width, flags, points]() -> fan::event::task_t {
+      co_await ecps_backend.send_draw(ecps_backend_t::Protocol_ChannelID_t{ (uint16_t)channel }, source, id, color, width, flags, points);
     });
     fan::vec2 last = line.pending.back();
     line.pending.clear();
@@ -570,6 +576,56 @@ void render_thread_t::ecps_gui_t::pen_stop() {
       pen_send(true);
       pen_line = {};
     }
+  }
+
+void render_thread_t::ecps_gui_t::pen_start(fan::vec2 at, std::uint32_t channel, std::uint32_t source) {
+    pen_line = {};
+    pen_line.active = true;
+    pen_line.id = pen_next_id++;
+    pen_line.channel = channel;
+    pen_line.source = source;
+    pen_line.color = pen_colors[std::clamp(pen_color, 0, (int)std::size(pen_colors) - 1)];
+    pen_line.width = (std::uint8_t)std::clamp(std::round(pen_size), 1.f, 40.f);
+    pen_line.pending.push_back(at);
+    pen_line.sent_at = std::chrono::steady_clock::now();
+  }
+
+bool render_thread_t::ecps_gui_t::pen_ready() {
+    return pen_must_be_asked() ? pen_with_control && pen_asked_for == pen_stream() : pen_on;
+  }
+
+bool render_thread_t::ecps_gui_t::pen_must_be_asked() {
+    return can_control_host() || fan::window::is_touch_used();
+  }
+
+std::uint64_t render_thread_t::ecps_gui_t::pen_stream() {
+    ecps_backend_t::Protocol_ChannelID_t channel_id;
+    std::uint32_t source = 0;
+    return pen_target(channel_id, source) ? ((std::uint64_t)channel_id.i + 1) << 32 | source : 0;
+  }
+
+bool render_thread_t::ecps_gui_t::pen_in_use() {
+    ecps_backend_t::Protocol_ChannelID_t channel_id;
+    std::uint32_t source = 0;
+    return pen_ready() && pen_target(channel_id, source);
+  }
+
+void render_thread_t::ecps_gui_t::pen_switch(bool on) {
+    if (pen_must_be_asked()) {
+      pen_with_control = on;
+      pen_asked_for = pen_stream();
+    }
+    else {
+      pen_on = on;
+      save_ui_config();
+    }
+    if (on) {
+      pen_show_tools();
+    }
+  }
+
+void render_thread_t::ecps_gui_t::pen_show_tools() {
+    pen_tools_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(3000);
   }
 
 void render_thread_t::ecps_gui_t::pen_clear(ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
@@ -619,12 +675,12 @@ void render_thread_t::ecps_gui_t::draw_strokes(gui::draw_list_t* list, fan::vec2
       }
     }
     if (live) {
-      put(pen_line.pending, pen_line.color, pen_width, 1.f);
+      put(pen_line.pending, pen_line.color, pen_line.width, 1.f);
     }
     list->pop_clip_rect();
   }
 
-void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec2 frame_size, ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
+bool render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec2 frame_size, ecps_backend_t::Protocol_ChannelID_t channel_id, std::uint32_t source) {
     fan::vec2 restore = gui::get_cursor_screen_pos();
     f32_t button = gui::get_frame_height();
     f32_t gap = 6.f;
@@ -632,26 +688,28 @@ void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec
     f32_t height = (count + 2) * button + (count + 1) * gap + 12.f;
     fan::vec2 window_min = gui::get_window_pos();
     fan::vec2 window_max = window_min + gui::get_window_size();
-    f32_t x = std::max(frame_min.x, window_min.x) + 10.f;
+    f32_t x = std::max(frame_min.x, window_min.x + side_cover_left) + 10.f;
     f32_t top = std::max(frame_min.y, window_min.y);
     f32_t bottom = std::min(frame_min.y + frame_size.y, window_max.y);
     f32_t y = std::max(top + 10.f, (top + bottom - height) * 0.5f);
     auto* list = gui::get_window_draw_list();
-    list->add_rect_filled(fan::vec2(x, y), fan::vec2(x + button + 12.f, y + height), 0xb0101010u, 8.f);
+    fan::vec2 strip_min(x, y), strip_max(x + button + 12.f, y + height);
+    list->add_rect_filled(strip_min, strip_max, gui::with_style_alpha(0xb0101010u), 8.f);
     fan::vec2 at(x + 6.f, y + 6.f);
     for (std::size_t i = 0; i < count; ++i) {
       gui::set_cursor_screen_pos(at);
       gui::invisible_button(("##pen_color" + std::to_string(i)).c_str(), fan::vec2(button, button));
       if (gui::is_item_clicked()) {
         pen_color = (int)i;
+        save_ui_config();
       }
       bool hot = gui::is_item_hovered();
       fan::vec2 center = at + fan::vec2(button, button) * 0.5f;
       if ((int)i == pen_color) {
-        list->add_circle(center, button * 0.5f - 1.f, 0xffffffffu, 0, 2.f);
+        list->add_circle(center, button * 0.5f - 1.f, gui::with_style_alpha(0xffffffffu), 0, 2.f);
       }
-      list->add_circle_filled(center, button * (hot ? 0.36f : 0.32f), pen_colors[i]);
-      list->add_circle(center, button * (hot ? 0.36f : 0.32f), 0x80808080u, 0, 1.f);
+      list->add_circle_filled(center, button * (hot ? 0.36f : 0.32f), gui::with_style_alpha(pen_colors[i]));
+      list->add_circle(center, button * (hot ? 0.36f : 0.32f), gui::with_style_alpha(0x80808080u), 0, 1.f);
       at.y += button + gap;
     }
     gui::set_cursor_screen_pos(at);
@@ -661,9 +719,15 @@ void render_thread_t::ecps_gui_t::render_pen_tools(fan::vec2 frame_min, fan::vec
     at.y += button + gap;
     gui::set_cursor_screen_pos(at);
     if (gui::icon_button("##pen_close", icon_e::close, fan::tr("Stop drawing"), button, icon_style_e::overlay)) {
-      pen_on = false;
+      pen_switch(false);
     }
     gui::set_cursor_screen_pos(restore);
+    return gui::is_window_hovered() && gui::is_mouse_hovering_rect(strip_min, strip_max);
+  }
+
+void render_thread_t::ecps_gui_t::draw_own_corner_strokes() {
+    fan::vec2 size = network_frame_helper.own_max - network_frame_helper.own_min;
+    draw_strokes(gui::get_window_draw_list(), gui::get_window_pos() + network_frame_helper.own_min, size, (std::uint32_t)ecps_backend.session_id.i);
   }
 
 void render_thread_t::ecps_gui_t::draw_pen() {
@@ -680,7 +744,6 @@ void render_thread_t::ecps_gui_t::draw_pen() {
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     std::uint32_t source = 0;
     if (!pen_target(channel_id, source)) {
-      pen_on = false;
       pen_stop();
       // your own screen shown: the lines the viewers draw on it
       if (show_own_stream && ecps_backend.is_streaming_to_any_channel()) {
@@ -693,36 +756,103 @@ void render_thread_t::ecps_gui_t::draw_pen() {
       pen_stop();
     }
     draw_strokes(gui::get_window_draw_list(), frame_min, frame_size, source);
-    if (!pen_on) {
+    if (!pen_must_be_asked()) {
+      pen_with_control = false;
+    }
+    if (!pen_ready()) {
       pen_stop();
       return;
     }
-    render_pen_tools(frame_min, frame_size, channel_id, source);
+    auto now = std::chrono::steady_clock::now();
+    if (pen_line.active) {
+      pen_show_tools();
+    }
+    f32_t tools = std::clamp(std::chrono::duration<f32_t>(pen_tools_until - now).count() / 0.3f, 0.f, 1.f);
+    bool over_tools = false;
+    if (tools > 0.f) {
+      gui::push_style_var(gui::style_var_alpha, gui::get_style().Alpha * tools);
+      over_tools = render_pen_tools(frame_min, frame_size, channel_id, source);
+      gui::pop_style_var();
+      if (over_tools) {
+        pen_tools_until = std::max(pen_tools_until, now + std::chrono::milliseconds(3000));
+      }
+      if (!pen_ready()) { // its close button
+        pen_stop();
+        return;
+      }
+    }
 
     auto& io = gui::get_io();
     fan::vec2 mouse = gui::get_mouse_pos();
     fan::vec2 at((mouse.x - frame_min.x) / frame_size.x, (mouse.y - frame_min.y) / frame_size.y);
-    bool over = at.x >= 0.f && at.x <= 1.f && at.y >= 0.f && at.y <= 1.f && !gui::is_any_item_hovered() && !gui::is_any_popup_open();
-    if (over && !io.KeyCtrl) {
-      gui::set_mouse_cursor(gui::mouse_cursor_hand);
+    // always ready, so only on the bare picture: not on the own preview in the corner or anything lying over the stream
+    bool over = at.x >= 0.f && at.x <= 1.f && at.y >= 0.f && at.y <= 1.f && gui::is_window_hovered() && !over_tools &&
+      !network_frame_helper.own_hovered && !gui::is_any_item_hovered() && !gui::is_any_popup_open();
+    bool drawing = pen_line.active && !pen_line.dot_waits;
+
+    if (io.MouseWheel != 0.f && !io.KeyCtrl && (drawing || (over && now >= network_frame_helper.own_wheel_until))) {
+      if (drawing) {
+        pen_wheel += io.MouseWheel;
+        if (int steps = (int)pen_wheel) {
+          pen_wheel -= (f32_t)steps;
+          int count = (int)std::size(pen_colors);
+          pen_color = ((pen_color - steps) % count + count) % count;
+          // a line has one colour: the rest of it is a new one from where this one is
+          if (pen_line.sent_any || pen_line.pending.size() > 1) {
+            fan::vec2 last = pen_line.pending.back();
+            pen_stop();
+            pen_start(last, (std::uint32_t)channel_id.i, source);
+          }
+          else {
+            pen_line.color = pen_colors[pen_color];
+          }
+          save_ui_config();
+        }
+      }
+      else {
+        pen_size = std::clamp(pen_size + io.MouseWheel * std::max(1.f, pen_size * 0.12f), 1.f, 40.f);
+        save_ui_config();
+      }
+      pen_show_tools();
     }
-    auto now = std::chrono::steady_clock::now();
+    if (tools > 0.f && (over || drawing) && !io.KeyCtrl) {
+      // what it draws with: a circle as big as the line
+      f32_t radius = std::max(1.5f, std::round(pen_size) * frame_size.y / 1080.f) * 0.5f;
+      std::uint32_t color = pen_colors[std::clamp(pen_color, 0, (int)std::size(pen_colors) - 1)];
+      auto* list = gui::get_window_draw_list();
+      auto faded = [&](std::uint32_t c) { return (c & 0x00ffffffu) | ((std::uint32_t)((c >> 24) * tools) << 24); };
+      list->add_circle_filled(mouse, radius, faded(color));
+      list->add_circle(mouse, radius + 1.f, faded(color == 0xffffffffu ? 0xff000000u : 0xffffffffu), 0, 1.f);
+    }
+
+    if (pen_line.dot_waits) {
+      if (gui::is_mouse_double_clicked(0)) { // full screen, no dot
+        pen_line = {};
+        return;
+      }
+      if (!io.MouseClicked[0] && now - pen_line.released_at < std::chrono::milliseconds(350)) {
+        return;
+      }
+      pen_stop();
+    }
     if (!pen_line.active) {
       if (over && !io.KeyCtrl && io.MouseClicked[0]) {
-        pen_line = {};
-        pen_line.active = true;
-        pen_line.id = pen_next_id++;
-        pen_line.channel = (std::uint32_t)channel_id.i;
-        pen_line.source = source;
-        pen_line.color = pen_colors[std::clamp(pen_color, 0, (int)std::size(pen_colors) - 1)];
-        pen_line.pending.push_back(at);
-        pen_line.sent_at = now;
+        pen_wheel = 0.f;
+        pen_start(at, (std::uint32_t)channel_id.i, source);
+        pen_show_tools();
       }
       return;
     }
     at = fan::vec2(std::clamp(at.x, 0.f, 1.f), std::clamp(at.y, 0.f, 1.f));
     if (!io.MouseDown[0]) {
-      pen_stop();
+      pen_drew_line = pen_line.sent_any || pen_line.pending.size() > 1;
+      if (pen_drew_line) {
+        pen_stop();
+      }
+      else {
+        pen_line.dot_waits = true;
+        pen_line.released_at = now;
+      }
       return;
     }
     fan::vec2 last = pen_line.pending.back();
@@ -737,16 +867,17 @@ void render_thread_t::ecps_gui_t::draw_pen() {
     }
   }
 
-void render_thread_t::ecps_gui_t::render_pen_button(f32_t frame_height) {
+void render_thread_t::ecps_gui_t::render_pen_button(f32_t frame_height, f32_t gap) {
     ecps_backend_t::Protocol_ChannelID_t channel_id;
     std::uint32_t source = 0;
     if (!pen_target(channel_id, source, false)) {
       return;
     }
-    gui::same_line(0, 8.f);
+    if (gap > 0.f) {
+      gui::same_line(0, gap);
+    }
     // a server older than v1.1.21 doesn't pass the lines on: the pen shows, greyed, so it is clear why it does nothing
     if (!ecps_backend.draw_known(channel_id)) {
-      pen_on = false;
       gui::begin_disabled(true);
       gui::icon_button("##btn_pen", icon_e::edit, "", frame_height, icon_style_e::overlay);
       gui::end_disabled();
@@ -755,11 +886,11 @@ void render_thread_t::ecps_gui_t::render_pen_button(f32_t frame_height) {
       }
       return;
     }
-    if (gui::icon_button("##btn_pen", icon_e::edit, pen_on ? fan::tr("Stop drawing") : fan::tr("Draw on the stream: everyone watching it and the one sharing it see the lines"),
+    if (gui::icon_button("##btn_pen", icon_e::edit, pen_ready() ? fan::tr("Drawing is on: drag on the stream. The wheel changes the size, with the button held the colour. Click to turn it off") : fan::tr("Draw on the stream: everyone watching it and the one sharing it see the lines"),
       frame_height, icon_style_e::overlay)) {
-      pen_on = !pen_on;
+      pen_switch(!pen_ready());
     }
-    if (pen_on) {
+    if (pen_ready()) {
       fan::vec2 a = gui::get_item_rect_min();
       fan::vec2 b = gui::get_item_rect_max();
       gui::get_window_draw_list()->add_rect_filled(fan::vec2(a.x + 6.f, b.y - 2.f), fan::vec2(b.x - 6.f, b.y), accent_hover_u32, 1.f);

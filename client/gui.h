@@ -119,6 +119,9 @@ struct ecps_gui_t {
         video_codec = std::clamp(ui.value("video_codec", 2), 0, 2);
         sharp_text = ui.value("sharp_text", false);
         draw_overlay = ui.value("draw_overlay", false);
+        pen_on = ui.value("pen_on", pen_on);
+        pen_color = std::clamp(ui.value("pen_color", pen_color), 0, (int)std::size(pen_colors) - 1);
+        pen_size = std::clamp((f32_t)ui.value("pen_size", (double)pen_size), 1.f, 40.f);
         lossless = ui.value("lossless", false);
         decode_on_gpu = ui.value("decode_on_gpu", true);
         picture_compress = ui.value("picture_compress", false);
@@ -169,6 +172,7 @@ struct ecps_gui_t {
     };
     updater.window_focused = [this]() { return engine.window.is_focused(); };
     updater.minimize_window = [this]() { engine.window.minimize(); };
+    updater.hide_window = [this]() { engine.window.hide(); };
     updater.before_restart = []() {
       // the encode and decode threads stop first, nothing may be in the middle of using what is closed below
       stop_worker_threads();

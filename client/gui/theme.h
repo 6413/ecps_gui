@@ -160,6 +160,14 @@
   };
   std::vector<saved_theme_t> saved_themes;
   std::string theme_name_input;
+  // a theme file picked in the dialog, which runs on another thread
+  std::mutex picked_theme_mutex;
+  std::string picked_theme;
+  // read from a file, with the name of one that is there already: what to do is asked
+  std::optional<saved_theme_t> theme_asked;
+  void export_theme(const saved_theme_t& entry);
+  void take_picked_theme();
+  void render_theme_asked();
   bool backdrop_linear = true;
   bool theme_dirty = false;
 

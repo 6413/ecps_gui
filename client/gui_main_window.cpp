@@ -1553,7 +1553,10 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       f32_t stream_end = view_max.x - right_taken;
       f32_t stream_width = std::max(stream_end - x, 50.f);
       gui::set_cursor_screen_pos(fan::vec2(x, origin.y));
+      gui_ptr->side_cover_left = std::max(left_shown - left_taken, 0.f);
+      gui_ptr->side_cover_right = std::max(right_shown - right_taken, 0.f);
       render_stream_area("##stream_display_split", fan::vec2(stream_width, std::max(top_height, 50.f)));
+      gui_ptr->side_cover_left = gui_ptr->side_cover_right = 0.f;
       side_part(2, left, left_grip, left_shown, left_width);
       if (left && left_shown > 0.f) {
         edge(2, fan::vec2(view_min.x + left_shown, view_min.y));
@@ -1713,6 +1716,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::render_stream_area(cons
         }
         gui_ptr->draw_host_cursor();
         gui_ptr->draw_pen();
+        gui_ptr->draw_own_corner_strokes();
 
         // sharing at a smaller size because the graphics card's memory is full: a small note at the top of the stream
         // view (the toolbar is at the bottom). It fades out after 8 s and its X hides it; a new size shows it again.
@@ -2042,6 +2046,65 @@ void render_thread_t::ecps_gui_t::update_panel_keys() {
       set_fullscreen_stream(false);
       owner->engine.use_settings_key();
     }
+    type_into_chat();
+  }
+
+void render_thread_t::ecps_gui_t::type_into_chat() {
+    auto& io = gui::get_io();
+    if (io.InputQueueCharacters.empty() || io.WantTextInput || io.KeyCtrl || io.KeyAlt || io.KeySuper ||
+      is_mini_player || gui::is_any_item_active() || gui::is_any_popup_open()) {
+      return;
+    }
+    // called before the frame takes it: the network thread changes the channel lists
+    std::lock_guard<std::recursive_timed_mutex> lists(ecps_backend.lists_mutex);
+    // without a chat there is no box to type in
+    if (ecps_backend.channel_info.empty() || !ecps_backend.chat_known(selected_channel_id)) {
+      return;
+    }
+    // the keys are the host's while its computer is steered
+    if (can_control_host() && !pen_in_use()) {
+      return;
+    }
+    // a letter that is a key for something else, like push to talk
+    auto& actions = owner->engine.get_input_action();
+    for (const char* action : {action_push_to_talk, action_toggle_mute, action_toggle_deafen, action_toggle_chat, action_audio_mixer,
+      action_toggle_settings, action_toggle_channels, action_toggle_fullscreen, action_shortcuts, action_mini_player}) {
+      if (actions.exists(action) && actions.is_down(action)) {
+        return;
+      }
+    }
+    std::string typed;
+    bool letter = !chat_input.empty() && chat_focus_input; // the box is on its way: what follows the first letter too
+    for (auto c : io.InputQueueCharacters) {
+      std::uint32_t code = (std::uint32_t)c;
+      letter |= (code >= 'a' && code <= 'z') || (code >= 'A' && code <= 'Z') || (code >= 0xc0 && code != 0xd7 && code != 0xf7);
+      if (!letter || code < 0x20) {
+        continue;
+      }
+      if (code < 0x80) {
+        typed += (char)code;
+      }
+      else if (code < 0x800) {
+        typed += (char)(0xc0 | (code >> 6));
+        typed += (char)(0x80 | (code & 0x3f));
+      }
+      else if (code < 0x10000) {
+        typed += (char)(0xe0 | (code >> 12));
+        typed += (char)(0x80 | ((code >> 6) & 0x3f));
+        typed += (char)(0x80 | (code & 0x3f));
+      }
+    }
+    if (typed.empty()) {
+      return;
+    }
+    io.InputQueueCharacters.resize(0);
+    chat_input += typed;
+    if (chat_showing()) {
+      chat_focus_input = true;
+    }
+    else {
+      open_side_panel(side_chat);
+    }
   }
 
 void render_thread_t::ecps_gui_t::render() {
@@ -2273,7 +2336,8 @@ void render_thread_t::ecps_gui_t::network_frame_helper_t::setup_network_frame(fa
       bool over = gui::is_window_hovered() && mouse.x >= 0 && mouse.y >= 0 && mouse.x <= available_area.x && mouse.y <= available_area.y;
       bool ctrl = gui_ptr->owner->engine.window.is_key_down(fan::key_left_control) || gui_ptr->owner->engine.window.is_key_down(fan::key_right_control);
       // in full screen there is nothing else for the wheel to do: it zooms without Ctrl
-      bool zoom_mod = ctrl || fullscreen;
+      // (with the pen ready the wheel and the left button are the pen's)
+      bool zoom_mod = ctrl || (fullscreen && !gui_ptr->pen_in_use());
       if (over && rt->network_frame.get_image() != gui_ptr->owner->engine.default_texture) {
         gui::use_ctrl_wheel();
       }
@@ -2296,7 +2360,7 @@ void render_thread_t::ecps_gui_t::network_frame_helper_t::setup_network_frame(fa
       if (over && !own_dragging && !own_hovered && zoom > 1.f && (gui::is_mouse_dragging(2, 2.f) || (zoom_mod && gui::is_mouse_dragging(0, 2.f)))) {
         offset += fan::vec2(io.MouseDelta);
       }
-      if (over && zoom_mod && fan::window::is_mouse_clicked(2)) {
+      if (over && (ctrl || fullscreen) && fan::window::is_mouse_clicked(2)) {
         zoom = 1.f;
       }
       if (zoom <= 1.f) {
@@ -2308,8 +2372,8 @@ void render_thread_t::ecps_gui_t::network_frame_helper_t::setup_network_frame(fa
       offset = fan::vec2(std::clamp(offset.x, -limit.x, limit.x), std::clamp(offset.y, -limit.y, limit.y));
 
       // Close to its own size (an area up to 4% bigger than the stream): pixel for pixel instead,
-      // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft. Up to
-      // 12% left a wide empty border around a 1080p stream in a 1440p window: past 4% it fills the area.
+      // on whole pixels. Stretched a few percent, or on half a pixel, every letter of a text on it went soft. 4%
+      // and more left a border around it that looked like a mistake: past 1% it fills the area.
       // Not with a gap at the left and right of it: a side panel takes that (process_stream_settings), with none open
       // the picture is stretched over it
       fan::vec2 position = center + offset;

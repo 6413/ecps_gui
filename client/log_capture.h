@@ -48,6 +48,9 @@ struct log_capture_t {
   // otherwise inherit pipes nobody reads
   void restore();
 
+  // where stdout (1) or stderr (2) went before, -1 when there was nothing
+  int original(int fd) const { return originals[fd - 1]; }
+
   // chunks after cursor, up to about limit bytes, oldest first
   std::vector<chunk_t> read_since(std::uint64_t cursor, std::size_t limit);
 
