@@ -2913,8 +2913,10 @@ void render_thread_t::ecps_gui_t::render_side_panel_handle(fan::vec2 size, int s
       if (!side_panel_resizing) {
         side_panel_resizing = true;
         side_resizing_side = side;
-        side_drag_raw = stored;
-        side_size_before_drag = stored;
+        // from the width on the screen: what is stored can be wider (two open sides get less room each)
+        f32_t shown = side == 0 ? side_view_max.x - at.x : side == 2 ? at.x + size.x - side_view_min.x : stored;
+        side_drag_raw = side == 1 ? stored : std::min(stored, std::max(shown, 250.f));
+        side_size_before_drag = side_drag_raw;
       }
       side_drag_raw += side == 1 ? -delta.y : side == 0 ? -delta.x : delta.x;
       stored = std::clamp(side_drag_raw, side == 1 ? 150.f : 250.f, (side == 1 ? area.y : area.x) * 0.7f);
@@ -2933,8 +2935,11 @@ void render_thread_t::ecps_gui_t::render_side_panel_handle(fan::vec2 size, int s
         else {
           tuck_side_away(side);
         }
-        // the drag squeezed the size down to the smallest one: what comes back is the size it had before it
-        stored = std::max(side_size_before_drag, side == 1 ? 150.f : 250.f);
+        // the drag squeezed the size down to the smallest one: what comes back is the size it had before it. A side that
+        // slides out over the stream not wider than a quarter of the window: a wide one pushed away in one drag came
+        // back wide over the picture
+        stored = side == 1 ? std::max(side_size_before_drag, 150.f) :
+          std::clamp(side_size_before_drag, 250.f, std::max(250.f, (side_view_max.x - side_view_min.x) * 0.25f));
       }
       save_side_panel_layout();
     }

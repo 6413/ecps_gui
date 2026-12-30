@@ -199,7 +199,7 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
     {
       gui::text_scale_t small(people_text * people_scale);
       f32_t font = gui::get_font_size();
-      f32_t picture = std::round(font * 1.5f), pad = std::round(font * 0.35f), gap = std::round(font * 0.9f), grip = std::round(font * 0.8f);
+      f32_t picture = std::round(font * 1.5f), pad = std::round(font * 0.35f), gap = std::round(font * 0.9f), grip = std::round(font * 1.4f);
       height = picture + pad * 2.f;
       f32_t step = picture + pad;
       f32_t margin = docked ? 0.f : 8.f;
@@ -241,7 +241,7 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       f32_t content_x = 0.f;
       fan::vec2 box = size; // around the names, as a bar too: a strip over the whole width looked like a part of the window
       if (people_dragging) {
-        at = fan::vec2(io.MousePos) - fan::vec2(std::min(people_grab.x, size.x * 0.5f), std::min(people_grab.y, size.y * 0.5f));
+        at = fan::vec2(io.MousePos) - fan::vec2(std::clamp(people_grab.x, 0.f, size.x), std::clamp(people_grab.y, 0.f, size.y));
         at = fan::vec2(std::clamp(at.x, inside.x, inside.x + free.x), std::clamp(at.y, inside.y, inside.y + free.y));
       }
       else if (docked) {
@@ -289,7 +289,8 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       bool hovered = gui::is_item_hovered();
       if (gui::is_item_active() && !people_dragging && !was_dragging && gui::is_mouse_dragging(0, 4.f)) {
         people_dragging = true;
-        people_grab = fan::vec2(io.MousePos) - at - fan::vec2(content_x, 0.f);
+        // from where it was pressed: a quick start of the drag otherwise left the list behind the mouse
+        people_grab = fan::vec2(io.MousePos) - fan::vec2(gui::get_mouse_drag_delta(0, 0.f)) - at - fan::vec2(content_x, 0.f);
       }
       if (hovered && io.MouseWheel != 0.f) {
         people_scale = std::clamp(people_scale * std::pow(1.1f, io.MouseWheel), 0.7f, 2.f);
@@ -308,13 +309,8 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
         }
         list->add_text(p, color, text);
       };
-      // two rows of dots: what it is held by, though it can be dragged by any part of it
-      fan::vec2 content = at + fan::vec2(content_x + pad, pad);
-      std::uint32_t dots = hovered ? 0xc0ffffffu : 0x50ffffffu;
-      for (int k = 0; k < 6; ++k) {
-        list->add_circle_filled(content + fan::vec2(font * (0.1f + 0.25f * (k % 2)), picture * 0.5f + font * 0.27f * (k / 2 - 1)), std::max(1.f, font * 0.07f), dots, 8);
-      }
-      content.x += grip;
+      // some room at both sides of the names: dragged and right-clicked there without hitting a person
+      fan::vec2 content = at + fan::vec2(content_x + pad + grip * 0.5f, pad);
 
       const person_t* under = nullptr;
       for (const auto& person : people) {
@@ -384,9 +380,8 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       if (hovered && under) {
         gui::set_mouse_cursor(gui::mouse_cursor_hand);
       }
-      if (hovered && !people_dragging) {
-        people_tip = !under ? std::string(fan::tr("Drag to move it, to the top or bottom edge for a bar. The wheel makes it bigger or smaller. Click for more"))
-          : under->name + "\n" + (under->me ? fan::tr("Click for your profile") : under_shares ? fan::tr("Click: watch. Right-click: volume, mute, send a file")
+      if (hovered && under && !people_dragging) {
+        people_tip = under->name + "\n" + (under->me ? fan::tr("Click for your profile") : under_shares ? fan::tr("Click: watch. Right-click: volume, mute, send a file")
             : fan::tr("Click: profile. Right-click: volume, mute, send a file"));
       }
       else {

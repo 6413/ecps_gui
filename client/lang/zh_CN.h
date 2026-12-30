@@ -825,7 +825,6 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Hide the people", "隐藏成员"},
   {"Show the people small over the stream", "在直播上以小图显示成员"},
   {"Click: watch. Right-click: volume, mute, send a file", "点击:观看。右键:音量、静音、发送文件"},
-  {"Drag to move it, to the top or bottom edge for a bar. The wheel makes it bigger or smaller. Click for more", "拖动可移动,拖到上下边缘会变成横条。滚轮调整大小。点击查看更多"},
   {"Hide own preview", "隐藏自己的预览"},
   {"Reset place and size", "重置位置和大小"},
   {"Turn it back on in Stream settings", "可以在直播设置中重新打开"},
