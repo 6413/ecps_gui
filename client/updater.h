@@ -134,6 +134,7 @@ struct updater_t {
   // can't refuse it, so after an update it is minimized when it didn't have the focus before (a game did)
   std::function<bool()> window_focused;
   std::function<void()> minimize_window;
+  std::function<bool()> keeps_place; // the new window comes up where this one is, without taking the focus (KDE)
   bool minimize_after_restart = false;
   // this program's window, known from the first frame on (the restart saves whether it was in front)
   std::uintptr_t own_hwnd = 0;
@@ -229,9 +230,9 @@ struct updater_t {
   // how much of that time is left, 1 to 0
   float restart_time_left();
 
-  // Linux X11: a new window takes the focus from what is in front, a game, so the restart waits for the window to be
-  // in front again. Wayland compositors don't give a new window the focus unless asked to: there the countdown just
-  // runs out (waiting there left it at 0 for as long as a game was played)
+  // Linux: a new window can take the focus from what is in front, a game, and on Wayland it opens on the screen and
+  // desktop one is working on, not where this one is. So the restart waits for the window to be in front again. Not
+  // with KDE on Wayland, which puts it in this one's place (fan's window_t::take_place_of)
   bool waits_for_focus() const;
 
   // GUI thread, every frame: a finished build restarts the program into itself after a short pause

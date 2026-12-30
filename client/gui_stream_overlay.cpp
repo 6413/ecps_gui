@@ -202,7 +202,7 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
       f32_t picture = std::round(font * 1.5f), pad = std::round(font * 0.35f), gap = std::round(font * 0.9f), grip = std::round(font * 1.4f);
       height = picture + pad * 2.f;
       f32_t step = picture + pad;
-      f32_t margin = docked ? 0.f : 8.f;
+      f32_t margin = docked || shape != people_bar ? 0.f : 8.f; // floating it goes right into a corner
       // who fits, the rest is a number at the end
       fan::vec2 room = area - fan::vec2(margin * 2.f + pad * 2.f + grip + font * 2.f, margin * 2.f + pad * 2.f);
       fan::vec2 used = 0.f;
@@ -309,8 +309,15 @@ void render_thread_t::ecps_gui_t::render_people(fan::vec2 area_min, fan::vec2 ar
         }
         list->add_text(p, color, text);
       };
-      // some room at both sides of the names: dragged and right-clicked there without hitting a person
-      fan::vec2 content = at + fan::vec2(content_x + pad + grip * 0.5f, pad);
+      // some room around the names: dragged and right-clicked there without hitting a person. Near an edge without a
+      // box it is at the other side, the names come right to the edge (3 px for the dot and the ring of who speaks)
+      fan::vec2 spare(pad * 2.f + grip, pad * 2.f), part = 0.5f;
+      if (theme.people_opacity <= 0.f && !docked && shape != people_bar) {
+        part = fan::vec2(free.x > 0.f ? (at.x - inside.x) / free.x : 0.5f, free.y > 0.f ? (at.y - inside.y) / free.y : 0.5f);
+        part = fan::vec2(std::clamp(part.x, 0.f, 1.f), std::clamp(part.y, 0.f, 1.f));
+      }
+      f32_t least = std::min(3.f, pad);
+      fan::vec2 content = at + fan::vec2(content_x + std::round(least + (spare.x - least * 2.f) * part.x), std::round(least + (spare.y - least * 2.f) * part.y));
 
       const person_t* under = nullptr;
       for (const auto& person : people) {

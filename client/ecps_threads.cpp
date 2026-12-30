@@ -262,7 +262,13 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     #if !defined(_WIN32)
       // as the old one's window is now, that can have changed since this one started
       bool focused = update_swap().old_focused();
-      updater.minimize_after_restart = !focused;
+      // KDE on Wayland puts it where the old one is and leaves the focus where it was. Elsewhere on Wayland it opens
+      // where one is working now
+      bool placed = render_thread_instance.engine.window.take_place_of(update_swap().old_process());
+      if (render_thread_instance.engine.window.is_wayland()) {
+        fan::print(std::string("update: ") + (placed ? "KDE puts the new window where the old one is" : "the desktop picks the place of the new window"));
+      }
+      updater.minimize_after_restart = !focused && !placed;
       updater.restarted_at = std::chrono::steady_clock::now();
       render_thread_instance.engine.window.set_focus_on_show(focused);
     #endif
@@ -394,6 +400,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
     else if (own_gui.takes_over() && update_swap().is_gone() && !(render_thread_instance.engine.window.flags & fan::window_t::flags::hidden)) {
       own_gui.old_version_left();
       updater_t::old_version_gone(own_window());
+      render_thread_instance.engine.window.end_take_place();
       update_swap().close();
     }
     // the first frame drawn: how long the start took until the window showed, and the first frame's own share

@@ -438,8 +438,7 @@ bool updater_t::waits_for_focus() const {
 #if defined(_WIN32)
     return false;
 #else
-    const char* wayland = std::getenv("WAYLAND_DISPLAY");
-    return !(wayland && *wayland) && window_focused && !window_focused();
+    return window_focused && !window_focused() && !(keeps_place && keeps_place());
 #endif
   }
 

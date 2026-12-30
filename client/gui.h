@@ -172,6 +172,7 @@ struct ecps_gui_t {
     };
     updater.window_focused = [this]() { return engine.window.is_focused(); };
     updater.minimize_window = [this]() { engine.window.minimize(); };
+    updater.keeps_place = [this]() { return engine.window.can_take_place(); };
     updater.hide_window = [this]() { engine.window.hide(); };
     updater.before_restart = []() {
       // the encode and decode threads stop first, nothing may be in the middle of using what is closed below

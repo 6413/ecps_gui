@@ -235,6 +235,7 @@ struct update_swap_t {
   // after wait_go: it is still in its channel
   bool old_stays() const { return is_set(stay_flag); }
   bool old_focused() const { return is_set(focus_flag); }
+  int old_process() const { return other; }
   void shown() { set(shown_flag); }
   bool old_gives_host() const { return true; }
   void shares() { set(shares_flag); }
@@ -293,6 +294,7 @@ struct update_swap_t {
   void wait_go(std::chrono::milliseconds) {}
   bool old_stays() const { return false; }
   bool old_focused() const { return false; }
+  int old_process() const { return 0; }
   void shown() {}
   bool old_gives_host() const { return true; }
   void shares() {}

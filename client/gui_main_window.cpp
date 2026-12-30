@@ -1427,7 +1427,7 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       if (area.x < 100.f || area.y < 100.f) {
         return;
       }
-      // the side panels are attached to the window's edges, from the top bar down. The stream keeps its margins
+      // the side panels and the stream are attached to the window's edges, from the top bar down
       fan::vec2 view_min = gui::get_window_pos();
       fan::vec2 view_max = view_min + gui::get_window_size();
       if (!gui_ptr->ui_autohide) {
@@ -1435,6 +1435,9 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_stream_settings
       }
       gui_ptr->side_view_min = view_min;
       gui_ptr->side_view_max = view_max;
+      // no strip left above and under the stream: your own preview and the user list could not go to the very edge
+      origin.y = view_min.y;
+      area.y = view_max.y - view_min.y;
       bool right = !gui_ptr->panels_on(0).empty();
       bool bottom = !gui_ptr->panels_on(1).empty();
       bool left = !gui_ptr->panels_on(2).empty();
@@ -1586,13 +1589,12 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_no_stream_setti
   auto* gui_ptr = &*OFFSETLESS(this, ecps_gui_t, window_handler);
   auto& engine = gui_ptr->owner->engine;
 
-      fan::vec2 avail_size = gui::get_content_region_avail();
-      // the toolbar floats over the picture now, the stream gets the whole height
-      f32_t content_height = avail_size.y - gui::get_style().ItemSpacing.y;
-      f32_t side_padding = 12.0f;
-
-      gui::dummy(fan::vec2(side_padding, 0));
-      gui::same_line(0, 0);
+      // the stream gets all of the window under the top bar, as with side panels (process_stream_settings)
+      fan::vec2 view_min = gui::get_window_pos();
+      fan::vec2 view_max = view_min + gui::get_window_size();
+      if (!gui_ptr->ui_autohide) {
+        view_min.y += gui::get_frame_height() + 19.f;
+      }
 
       if (ecps_backend.channel_info.empty() && !ecps_backend.coming_back()) {
         if (auto rt = get_render_thread(); rt) {
@@ -1602,7 +1604,11 @@ void render_thread_t::ecps_gui_t::channel_list_window_t::process_no_stream_setti
           gui_ptr->clear_picture();
         }
       }
-      render_stream_area("##stream_display", fan::vec2(avail_size.x - (side_padding * 2), content_height));
+      // the window's own clip stops at half its padding
+      gui::push_clip_rect(view_min, view_max, false);
+      gui::set_cursor_screen_pos(view_min);
+      render_stream_area("##stream_display", view_max - view_min);
+      gui::pop_clip_rect();
     
 }
 
@@ -1857,7 +1863,7 @@ void render_thread_t::ecps_gui_t::render_update_toast() {
       return;
     }
     int seconds = updater.seconds_to_restart();
-    // Linux X11: once due, the restart waits for the window to be in front (the new one would take the focus from a game)
+    // Linux: once due, the restart waits for the window to be in front (updater_t::waits_for_focus)
     bool waits = seconds == 0 && updater.waits_for_focus();
     // above the panels and the stream, it ended up behind them and the restart came unannounced
     if (!gui::begin_corner_card("##update_toast", icon_e::download, fan::trf("Update {}", updater.latest()),
