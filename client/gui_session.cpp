@@ -2516,6 +2516,34 @@ void render_thread_t::ecps_gui_t::double_click_fullscreen() {
     }
   }
 
+// Watching, playing with a gamepad or being played by a viewer is nothing the computer notices: its screen saver came in
+// the middle of it. Once a second from the drawing loop, also while minimized
+void render_thread_t::ecps_gui_t::update_screen_awake() {
+    const char* why = nullptr;
+    std::uint64_t played = host_played_at.load(std::memory_order_relaxed);
+    if (ecps_backend.is_viewing_any_channel() && !owner->engine.window.is_minimized()) {
+      why = "watching a stream";
+    }
+    else if (played && fan::event::now() - played < 60'000'000'000ull) {
+      why = "a viewer plays here";
+    }
+    // a screen that went dark or is locked is all the others would see
+    else if (auto* sharing = ecps_backend.streaming_channel()) {
+      for (const auto& channel : ecps_backend.available_channels) {
+        if (channel.channel_id.i == sharing->channel_id.i && channel.user_count > 1) {
+          why = "sharing the screen";
+        }
+      }
+    }
+    static const char* now = nullptr;
+    if (std::exchange(now, why) == why) {
+      return;
+    }
+    bool ok = fan::window_t::keep_screen_on(why != nullptr, why ? why : "");
+    fan::print(!why ? std::string("screen: may go dark again") : ok ? std::string("screen: stays on, ") + why :
+      std::string("screen: this desktop can't be asked to keep it on"));
+  }
+
 void render_thread_t::ecps_gui_t::forward_gamepad(bool allowed) {
     auto& window = owner->engine.window;
     auto& pad = gamepad_forward;

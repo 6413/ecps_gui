@@ -437,6 +437,7 @@ void run_render_thread(std::promise<void>& render_thread_promise) {
       if (seconds >= 1.f) {
         draw_rate.fps.store(frames / seconds, std::memory_order_relaxed);
         draw_rate.slowest_ms.store(slowest_ms, std::memory_order_relaxed);
+        render_thread_instance.ecps_gui.update_screen_awake();
         frames = 0;
         slowest_ms = 0.f;
         second_start = now;

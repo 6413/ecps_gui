@@ -27,6 +27,7 @@
   void forward_input();
   // a gamepad needs no click: it goes over from its first button on while their computer may be controlled
   void forward_gamepad(bool allowed);
+  void update_screen_awake();
   void forward_motion(); // of the mouse, in game mode
   void forward_while_waiting(); // between two frames, some browsers draw only 30 a second
   void forward_early(int key, bool mouse_button, bool down); // the same for a key or a button, in game mode

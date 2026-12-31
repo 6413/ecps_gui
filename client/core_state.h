@@ -202,6 +202,8 @@ extern fan::window::input_injector_t host_input;
 // the gamepad of who controls this computer, plugged in here for its games. The driver for it is missing: told once
 extern fan::window::virtual_gamepad_t host_gamepad;
 extern std::atomic<bool> host_gamepad_missing;
+// when a viewer last did something on this computer (fan::event::now), 0 never
+extern std::atomic<std::uint64_t> host_played_at;
 
 struct audio_share_t {
   using header_t = ecps_backend_t::ScreenShare_AudioHeader_t;

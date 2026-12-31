@@ -396,6 +396,7 @@ draw_rate_t draw_rate;
 fan::window::input_injector_t host_input;
 fan::window::virtual_gamepad_t host_gamepad;
 std::atomic<bool> host_gamepad_missing {false};
+std::atomic<std::uint64_t> host_played_at {0};
 audio_share_t audio_share;
 voice_chat_t voice_chat;
 midi_host_t midi_host;

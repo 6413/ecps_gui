@@ -24,6 +24,7 @@ static bool host_allows_input(ecps_backend_t& backend, auto channel_id) {
     host_input.close();
     return false;
   }
+  host_played_at.store(fan::event::now(), std::memory_order_relaxed);
   static bool reported = false;
   if (!host_input.is_open() && !host_input.open()) {
     if (!reported) {
