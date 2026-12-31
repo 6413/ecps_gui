@@ -704,6 +704,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_zh_CN[] = {
   {"Click a line to copy it", "单击某一行即可复制"},
   {"Looking for MIDI keyboards...", "正在查找 MIDI 键盘…"},
   {"No MIDI keyboard found on this computer", "这台电脑上没有找到 MIDI 键盘"},
+  {"You are asked to allow your MIDI keyboard when you send it", "发送 MIDI 键盘时会请求使用许可"},
   {"Keyboard connected", "键盘已连接"},
   {"Connecting to the keyboard...", "正在连接键盘…"},
   {"Keyboard not connected", "键盘未连接"},

@@ -704,6 +704,7 @@ inline constexpr fan::i18n::entry_t ecps_strings_fi[] = {
   {"Click a line to copy it", "Napsauta riviä kopioidaksesi sen"},
   {"Looking for MIDI keyboards...", "Etsitään MIDI-koskettimistoja..."},
   {"No MIDI keyboard found on this computer", "Tältä tietokoneelta ei löytynyt MIDI-koskettimistoa"},
+  {"You are asked to allow your MIDI keyboard when you send it", "MIDI-koskettimiston käyttöön kysytään lupa, kun lähetät sen soittoa"},
   {"Keyboard connected", "Koskettimisto yhdistetty"},
   {"Connecting to the keyboard...", "Yhdistetään koskettimistoon..."},
   {"Keyboard not connected", "Koskettimistoa ei ole yhdistetty"},

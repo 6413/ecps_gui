@@ -178,7 +178,7 @@ bool render_thread_t::ecps_gui_t::midi_tab_wanted(ecps_backend_t::Protocol_Chann
       midi_scan_at = now + std::chrono::seconds(3);
       midi_io.request_scan();
     }
-    if (send_midi || send_midi_viewers || allow_midi || !midi_io.devices().empty()) {
+    if (send_midi || send_midi_viewers || allow_midi || midi_io.asks_first() || !midi_io.devices().empty()) {
       return true;
     }
     auto it = ecps_backend.channel_sessions.find(channel_id.i);
@@ -204,6 +204,9 @@ void render_thread_t::ecps_gui_t::render_midi_tab() {
     auto devices = midi_io.devices();
     if (!midi_io.has_scanned()) {
       gui::text_wrapped_disabled(fan::tr("Looking for MIDI keyboards..."));
+    }
+    else if (devices.empty() && midi_io.asks_first()) {
+      gui::text_wrapped_disabled(fan::tr("You are asked to allow your MIDI keyboard when you send it"));
     }
     else if (devices.empty()) {
       gui::text_wrapped_disabled(fan::tr("No MIDI keyboard found on this computer"));

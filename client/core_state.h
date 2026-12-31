@@ -18,7 +18,7 @@ using namespace fan::graphics;
 #include "expected_task.h"
 
 #include "midi/midi_synth.h"
-#include "midi/midi_input.h"
+#include <fan/audio/midi_input.h>
 #include "midi/midi_worker.h"
 #include "midi/midi_sac_bank.h"
 #include "frame_assembler.h"

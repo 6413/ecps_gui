@@ -12,12 +12,12 @@
 #include <thread>
 #include <vector>
 
-#include "midi_input.h"
+#include <fan/audio/midi_input.h>
 
 struct midi_worker_t {
   using callback_t = fan::audio::midi_input_t::callback_t;
 
-  // starts the thread, once. cb receives every note from every open keyboard, on a WinMM thread
+  // starts the thread, once. cb receives every note from every open keyboard, on another thread
   void start(callback_t cb) {
     if (started.exchange(true)) {
       return;
@@ -42,6 +42,7 @@ struct midi_worker_t {
   bool is_open() const { return open.load(); }
   bool has_scanned() const { return scanned.load(); }
   bool is_busy() const { return busy.load(); }
+  bool asks_first() const { return fan::audio::midi_input_t::asks_first(); }
 
   std::vector<std::string> devices() {
     std::lock_guard<std::mutex> lock(mutex);
@@ -55,18 +56,25 @@ private:
       dirty = true;
     }
     cv.notify_one();
+  #if defined(__linux__)
+    fan::audio::midi_os::wake();
+  #endif
   }
 
   void run() {
     fan::audio::midi_input_t input;
     auto retry_at = std::chrono::steady_clock::now();
     for (;;) {
+    #if defined(__linux__)
+      fan::audio::midi_os::wait(500); // the notes come in here
+    #else
       {
         std::unique_lock<std::mutex> lock(mutex);
         // wakes for a change, and twice a second to retry an open that failed
         cv.wait_for(lock, std::chrono::milliseconds(500), [this] { return dirty; });
         dirty = false;
       }
+    #endif
       bool want = wanted.load();
       auto now = std::chrono::steady_clock::now();
       if (want && !open.load() && now >= retry_at) {
