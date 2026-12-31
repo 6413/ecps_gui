@@ -830,28 +830,17 @@ void ecps_backend_t::share_congestion_t::on_ping(double ms, bool sharing) {
 
 void ecps_backend_t::share_congestion_t::on_report(int percent) {
       uint64_t now = fan::event::now();
+      std::uint64_t changed = changed_at.load(std::memory_order_relaxed);
+      if (loss_reports_t::from_change(now, changed)) {
+        return;
+      }
       last_report.store(now, std::memory_order_relaxed);
-      last_percent.store(std::max(percent, now - last_loss_second.load(std::memory_order_relaxed) < 700'000'000ull ?
-        last_percent.load(std::memory_order_relaxed) : 0), std::memory_order_relaxed);
-      // every viewer reports: the reports within 700 ms are the same second of loss
-      uint64_t previous = last_loss_second.load(std::memory_order_relaxed);
-      if (now - previous < 700'000'000ull) {
-        return;
-      }
-      last_loss_second.store(now, std::memory_order_relaxed);
-      if (now - previous > 2'500'000'000ull) {
+      last_percent.store(std::max(percent, reports.same_second(now) ? last_percent.load(std::memory_order_relaxed) : 0), std::memory_order_relaxed);
+      auto verdict = reports.judge(now, changed, sending_little.load(std::memory_order_relaxed), last_cut.load(std::memory_order_relaxed));
+      if (verdict == loss_reports_t::verdict_e::burst) {
         bursts.fetch_add(1, std::memory_order_relaxed);
-        return;
       }
-      // a still screen sends few packets: a handful lost read as 28%, and the bitrate went down though the line was
-      // nearly empty. Going back into the game then began with a bad picture
-      if (sending_little.load(std::memory_order_relaxed)) {
-        bursts.fetch_add(1, std::memory_order_relaxed);
-        return;
-      }
-      // what was already on its way is still lost and reported after a cut: counted again, one loss took the bitrate
-      // from 25.9 to 11.7 Mb/s in two seconds. A loss that really goes on cuts again after this
-      if (now - last_cut.load(std::memory_order_relaxed) < 2'500'000'000ull) {
+      if (verdict != loss_reports_t::verdict_e::lower) {
         return;
       }
       last_cut.store(now, std::memory_order_relaxed);

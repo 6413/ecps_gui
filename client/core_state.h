@@ -24,6 +24,7 @@ using namespace fan::graphics;
 #include "frame_assembler.h"
 #include "notify_sounds.h"
 #include "arrivals.h"
+#include "loss_reports.h"
 #include "one_channel.h"
 #include "server_list.h"
 

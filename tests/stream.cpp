@@ -193,6 +193,35 @@ TEST("even display") {
   check(late < 20, "of 900 frames, came after their time", late);
 }
 
+// The network stands still for 130 ms at some seconds, all that waited comes at once. How long the picture is held a while
+// after the last one, and the most a frame's time is off from the one before while that goes down
+static std::pair<double, double> held_after(std::vector<int> stalls, int seconds) {
+  playout_t playout;
+  std::uint64_t before = 0;
+  double worst = 0;
+  for (int i = 0; i < (stalls.back() + seconds) * 60; ++i) {
+    std::uint64_t at = 1000 * ms + i * 1000ull * ms / 60, came = at + (i % 3) * ms;
+    for (int s : stalls) {
+      std::uint64_t from = 1000 * ms + s * 1000ull * ms, to = from + 130 * ms;
+      came = at >= from && at < to ? to : came;
+    }
+    std::uint64_t due = playout.due(at, came);
+    if (i > (stalls.back() + 1) * 60) {
+      worst = std::max(worst, std::abs((double)(due - before) / ms - 1000.0 / 60));
+    }
+    before = due;
+  }
+  return {playout.margin_ms(), worst};
+}
+TEST("held after a stall") {
+  auto [once, off] = held_after({20}, 30);
+  check(held_after({20}, 5).first > 60, "5 s after a stall it is still held, ms", held_after({20}, 5).first);
+  check(once < 15, "30 s after a single stall, ms", once);
+  check(off < 3.5, "most a frame's time is off meanwhile, ms", off);
+  double often = held_after({20, 50, 80}, 25).first;
+  check(often > 60, "stalls that come every 30 s find it held, ms", often);
+}
+
 // another sharer's stream comes in the middle of this one: its first frame is told apart, so the viewer waits for a
 // whole picture of it even when the stream renews itself bit by bit
 TEST("another stream") {

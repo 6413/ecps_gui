@@ -230,7 +230,8 @@ inline struct ecps_backend_t {
   struct share_congestion_t {
     std::atomic<float> scale{1.f};
     std::atomic<uint64_t> last_report{0};   // fan::event::now time
-    std::atomic<uint64_t> last_loss_second{0};
+    loss_reports_t reports;                 // the network loop's alone
+    std::atomic<uint64_t> changed_at{0};    // the stream went out in another codec from here on (ecps_encode.cpp)
     std::atomic<uint64_t> last_cut{0};
     // next to nothing was sent in one of the last two seconds (a still screen, ecps_encode.cpp)
     std::atomic<bool> sending_little{false};

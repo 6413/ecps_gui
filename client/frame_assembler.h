@@ -698,12 +698,13 @@ struct playout_t {
   // slowest 1 in 200 of the last 8 s are waited for
   static constexpr std::size_t window = 512;
   static constexpr std::int64_t max_margin_ns = 120'000'000;
+  static constexpr std::uint64_t calm_ns = 60'000'000'000ull;
 
   void reset() {
     count = 0;
     at = 0;
-    have = false;
-    last_due = 0;
+    have = again = false;
+    last_due = jumped_at = 0;
   }
 
   // arrival on this clock, sender_ns on the sharer's: when to show it, on this clock
@@ -729,10 +730,22 @@ struct playout_t {
       }
       else {
         // a quarter ms each 250 ms: 1 ms a second, a frame shown 1/16 ms early each frame isn't seen. The margin comes
-        // down four times slower: motion comes and goes, the next burst of big frames shouldn't find it gone
+        // down four times slower while such waits come again: motion comes and goes, the next burst of big frames
+        // shouldn't find it gone. After a single one in calm_ns it goes within seconds, at most 10 ms a second (a frame
+        // 1/6 ms early): one stall of 130 ms kept the picture 115 ms behind for minutes
         std::int64_t step = 250'000;
+        if (want > margin + 20'000'000) {
+          if (arrival - jumped_at > 10'000'000'000ull) {
+            again = jumped_at && arrival - jumped_at < calm_ns;
+          }
+          jumped_at = arrival;
+        }
+        else if (again && arrival - jumped_at > calm_ns) {
+          again = false;
+        }
+        std::int64_t down = again ? step / 4 : std::clamp<std::int64_t>((margin - want) / 16, step / 4, step * 10);
         base = fastest < base ? std::max(fastest, base - step) : std::min(fastest, base + step);
-        margin = want > margin ? want : std::max(want, margin - step / 4);
+        margin = want > margin ? want : std::max(want, margin - down);
       }
       updated_at = arrival;
     }
@@ -757,4 +770,6 @@ private:
   bool have = false;
   std::int64_t base = 0, margin = 0, last_delay = 0;
   std::uint64_t updated_at = 0, last_due = 0;
+  std::uint64_t jumped_at = 0; // the margin last grew by much
+  bool again = false;          // and not long after the time before
 };

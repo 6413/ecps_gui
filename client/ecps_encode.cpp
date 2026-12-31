@@ -330,6 +330,7 @@ void run_encode_thread() {
     }
   };
 
+  std::string sent_codec;
   send_limit_t limit;
   // leaves this frame out when more went out than the bitrate allows, see send_limit_t
   auto within_limit = [&] {
@@ -492,6 +493,12 @@ void run_encode_thread() {
       size_t encoded_size = rt->screen_encoder.encode_read(&encoded_data);
 
       if (encoded_size > 0 && encoded_data) {
+        if (auto codec = rt->screen_encoder.encoder_.get_codec_name(); codec != sent_codec) {
+          if (!sent_codec.empty()) {
+            ecps_backend.share_congestion.changed_at.store(fan::event::now(), std::memory_order_relaxed);
+          }
+          sent_codec = codec;
+        }
         ++stats.frames;
         recent.add(encoded_size, rt->screen_encoder.current_packet_.is_keyframe);
         limit.sent(encoded_size);
